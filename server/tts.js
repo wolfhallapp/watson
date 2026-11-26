@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, DATA_DIR } from './config.js';
+import { withoutForeignCrashHandlers } from './crash-guard.js';
 
 const API = 'https://api.elevenlabs.io/v1';
 
@@ -223,7 +224,8 @@ let kokoroQueue = Promise.resolve();
 async function kokoroModel() {
   if (!kokoro) {
     kokoro = (async () => {
-      const { KokoroTTS } = await import('kokoro-js');
+      // kokoro-js loads phonemizer, whose crash handlers would turn any error into a silent exit 7.
+      const { KokoroTTS } = await withoutForeignCrashHandlers(() => import('kokoro-js'));
       // fp32, not q8 (12/12): on this CPU the full model is ~3x faster (a 100-character sentence 1.4 s instead of 4 s)
       // for ~240 MB more memory. KOKORO_DTYPE overrides it.
       return KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: process.env.KOKORO_DTYPE || 'fp32', device: 'cpu' });

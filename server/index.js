@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { installCrashGuard } from './crash-guard.js';
 import { DATA_DIR, ROOT, config } from './config.js';
 import { WatsonAgent, NIGHT, ROUTINE, APP_WALK, helperWatch } from './agent.js';
 import { answerApproval, onApprovalEvent, pendingApprovals } from './approvals.js';
@@ -35,6 +36,8 @@ import { startNightBoard } from './nightboard.js';
 import { startCookVoice } from './cookvoice.js';
 import { commercialFile, spaceImage, slideFile, photoFile } from './tv.js';
 import { createTvRoom } from './tv-room.js';
+
+installCrashGuard(); // log a crash's real error (the voices' phonemizer used to hide it behind exit 7)
 import { startUptimeWatch } from './uptime.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startNotionBackup } from './notion-backup.js';
