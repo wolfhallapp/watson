@@ -193,11 +193,13 @@ export function moonPhase(now = new Date()) {
   return { icon, name, toFull: name === 'Full moon' || toFull === 0 || toFull >= 29 ? 'Tonight' : toFull === 1 ? '1 day' : `${toFull} days` };
 }
 
-/** The next forecast periods (NWS) for the forecast card: name, temp, short text, rain chance. */
-export function forecastCard(periods = [], alerts = [], n = 6) {
+/** The next forecast periods (NWS) for the forecast card: name, temp, short text, rain chance.
+ *  alertsOk false (Wolf Hall v534: only the alerts call missed) sets alertsMissed, so an empty list isn't read as no warnings. */
+export function forecastCard(periods = [], alerts = [], n = 6, alertsOk = true) {
   const out = (periods || []).slice(0, n).filter((p) => Number.isFinite(Number(p?.temperature)))
     .map((p) => ({ name: p.name, temp: p.temperature, text: p.shortForecast, rain: Number(p?.probabilityOfPrecipitation?.value) || 0, day: !!p.isDaytime }));
-  return out.length ? { periods: out, alerts: [...new Set((alerts || []).map((a) => String(a?.event || '').trim()).filter(Boolean))].slice(0, 3) } : null;
+  const events = [...new Set((alerts || []).map((a) => String(a?.event || '').trim()).filter(Boolean))].slice(0, 3);
+  return out.length ? { periods: out, alerts: events, alertsMissed: alertsOk === false && !events.length } : null;
 }
 
 /** School for the girls (Jarrell ISD calendar): today, when they're back, the next days off. No attendance, ever. */
@@ -357,7 +359,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     petTip: petTipOfDay(now),
     sports: sports && sports.length ? sports : null,
     traffic: traffic || null,
-    forecast: forecastCard(wx?.periods, wx?.alerts),
+    forecast: forecastCard(wx?.periods, wx?.alerts, 6, wx?.alertsOk),
     sky: { ...sunTimes(now), moon: moonPhase(now) },
     school: school || null,
     space: space || null,
