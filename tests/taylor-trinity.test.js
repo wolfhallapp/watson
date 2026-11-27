@@ -112,7 +112,7 @@ test('the input: shared notes, history and the question', () => {
   assert.match(taylorTrinityInput({ question: 'x' }, null), /No shared church notes yet/);
 });
 
-test('only the Bible lookup is allowed', () => {
+test('only the Bible lookup and her memory tools are allowed', () => {
   assert.equal(taylorTrinityBlock('mcp__scripture__bible'), null);
   for (const t of ['Bash', 'Read', 'WebSearch', 'WebFetch', 'mcp__ledger__plant', 'mcp__watson__wolf_hall']) assert.ok(taylorTrinityBlock(t), t);
 });
@@ -146,4 +146,30 @@ test('checked at most every 30 seconds', async () => {
 test('the Workshop Helper tick runs it', () => {
   const src = fs.readFileSync(new URL('../server/workshop.js', import.meta.url), 'utf8');
   assert.match(src, /await import\('\.\/taylor-trinity\.js'\); await processTaylorTrinity\(\)/);
+});
+
+// 11/27 per Horace: Taylor's Trinity remembers what he asks her to, between conversations.
+test('her memory of Taylor: remember, no repeats, forget, capped, fed into each request, private file', async () => {
+  const { rememberNote, forgetNotes, readMemory, MEMORY_MAX, MEMORY_FILE } = await import('../server/taylor-trinity.js');
+  const os = await import('node:os'); const path = await import('node:path');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tt-mem-')), 'm.json');
+  assert.deepEqual(readMemory(file), []);
+  assert.equal(rememberNote('  Pray for his  mom\'s knee surgery on Dec 3 ', { file, now: new Date('2026-11-27T20:00:00Z') }).count, 1);
+  assert.equal(rememberNote('pray for his mom\'s knee surgery on Dec 3', { file }).already, true);
+  rememberNote('Memorizing Psalm 23', { file });
+  assert.deepEqual(readMemory(file).map((n) => n.note), ["Pray for his mom's knee surgery on Dec 3", 'Memorizing Psalm 23']);
+  assert.equal(readMemory(file)[0].at, '2026-11-27');
+  assert.equal(forgetNotes('psalm', { file }).removed, 1);
+  assert.equal(forgetNotes('nothing like this', { file }).removed, 0);
+  for (let i = 0; i < MEMORY_MAX + 5; i++) rememberNote('note ' + i, { file });
+  assert.equal(readMemory(file).length, MEMORY_MAX);
+  assert.equal(readMemory(file)[0].note, 'note 5', 'the oldest drop off first');
+  assert.equal(forgetNotes('everything', { file }).count, 0);
+  const s = taylorTrinityInput({ question: 'How is Mom?' }, null, [], [{ at: '2026-11-27', note: 'Mom has knee surgery Dec 3' }]);
+  assert.match(s, /What Taylor asked you to remember[\s\S]*- \(2026-11-27\) Mom has knee surgery Dec 3/);
+  assert.match(taylorTrinityInput({ question: 'x' }, null), /What Taylor asked you to remember[^\n]*\n\n\(Nothing yet\.\)/);
+  assert.match(taylorTrinitySystemPrompt(''), /You CAN remember things between conversations/);
+  assert.match(MEMORY_FILE, /[\\/]data[\\/]taylor-trinity-memory\.json$/, 'kept in data/, which git ignores');
+  assert.equal(taylorTrinityBlock('mcp__memory__remember'), null);
+  assert.equal(taylorTrinityBlock('mcp__memory__forget'), null);
 });

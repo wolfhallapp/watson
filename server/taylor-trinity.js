@@ -2,7 +2,7 @@
 // Taylor asks in Wolf Hall; the question waits there. This answers it on the PC as Trinity, in the same Churches of
 // Christ tradition as Horace's Trinity, from Scripture and the SHARED church notes only (round 3: never email; round 4:
 // nothing Horace marked private). It sees the waiting questions, its last few answers and the shared notes, nothing
-// else: not Taylor's own notes, not the prayer lists, not Horace's conversations. One tool: the Bible lookup.
+// else: not Taylor's own notes, not the prayer lists, not Horace's conversations. Tools: the Bible lookup, and (11/27) her memory of Taylor.
 // The worker reads Wolf Hall's master key in code here; the model never sees a key and has no other way out.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,42 @@ import { plainAnswer } from './workshop.js';
 const MODEL = process.env.WATSON_TAYLOR_TRINITY_MODEL || 'claude-sonnet-5-5';
 const EVERY_MS = 30000; // the Workshop Helper ticks every 15 s; Taylor's queue is checked every 30 s
 let lastCheck = 0;
+
+// 11/27 per Horace: "Taylor asked Trinity to remember something in a future convo and it said it couldn't. I want
+// Trinity to be able to for him." Her memory of Taylor lives only here on the PC (git-ignored data/), is read only by
+// Taylor's Trinity, and holds only what Taylor asked her to keep. She can save, forget and list; nothing else reads it.
+export const MEMORY_FILE = path.join(ROOT, 'data', 'taylor-trinity-memory.json');
+export const MEMORY_MAX = 100, NOTE_MAX = 400;
+export function readMemory(file = MEMORY_FILE) {
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(j.notes) ? j.notes.filter((n) => n && typeof n.note === 'string') : []; } catch { return []; }
+}
+function writeMemory(notes, file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify({ why: "Taylor's Trinity: things Taylor asked her to remember (private; only she reads this)", notes }, null, 1), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+/** Saves one note (trimmed, capped); the oldest drops off past MEMORY_MAX. A repeat isn't saved twice. */
+export function rememberNote(note, { file = MEMORY_FILE, now = new Date() } = {}) {
+  const n = String(note || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
+  if (!n) return { ok: false, why: 'empty' };
+  const notes = readMemory(file);
+  if (notes.some((x) => x.note.toLowerCase() === n.toLowerCase())) return { ok: true, already: true, count: notes.length };
+  notes.push({ at: now.toISOString().slice(0, 10), note: n });
+  while (notes.length > MEMORY_MAX) notes.shift();
+  writeMemory(notes, file);
+  return { ok: true, count: notes.length };
+}
+/** Forgets every note containing the words (case-insensitive); "everything" clears them all. */
+export function forgetNotes(match, { file = MEMORY_FILE } = {}) {
+  const m = String(match || '').trim().toLowerCase();
+  if (!m) return { ok: false, removed: 0 };
+  const notes = readMemory(file);
+  const keep = m === 'everything' ? [] : notes.filter((x) => !x.note.toLowerCase().includes(m));
+  const removed = notes.length - keep.length;
+  if (removed) writeMemory(keep, file);
+  return { ok: true, removed, count: keep.length };
+}
 
 /** Only Taylor's Trinity routes, nothing else in Wolf Hall. */
 export function taylorTrinityPathOk(p) { return p === '/trinity/pending' || /^\/trinity\/chat\/[a-z0-9]{8,32}$/.test(p); }
@@ -49,6 +85,12 @@ ${trinityTradition(paramsMd)}
 - The church's shared notes in each request: the Daily Bible Reading the church emails (with Jim's short devotionals), upcoming events, announcements and anything else Horace shared. That is ALL you know about the church and its members. You don't read anyone's email, and you know nothing of Horace's private notes or of Taylor's own notebook or prayers.
 - If Taylor asks about something not in the shared notes (a member's news, a time that isn't listed), say you don't have it and suggest he ask Horace or someone at church. Never guess.
 
+## Your memory of Taylor
+- You CAN remember things between conversations. When Taylor asks you to remember something (a prayer need, a study plan, a verse he's memorizing, a date, anything he wants you to keep), save it with the remember tool as one short, clear note in your own words, then tell him plainly you'll remember it. Never say you can't remember.
+- When he asks you to forget something, use the forget tool and tell him it's gone. If he asks what you remember, tell him from "What Taylor asked you to remember".
+- Save only what he asked you to keep (or clearly wants kept, like "keep me accountable on reading Acts"). Don't save other people's private matters he mentions in passing, and never anything about money.
+- Use what you remember naturally: follow up on a prayer need, pick up a study where you left off.
+
 ## How to answer
 - Plain text for a phone, and it may be read aloud in your voice: short paragraphs or short "- " lists, no headings, no tables, no bold, no links. Usually under 200 words; a study question may take up to 350.
 - Scripture first, with references. Warm, never preachy. You may pray with him when he asks (a short prayer in plain words).
@@ -58,7 +100,7 @@ ${trinityTradition(paramsMd)}
 }
 
 /** What the model sees for one question: the shared notes, the last few answers, the question. */
-export function taylorTrinityInput(req, church, history = []) {
+export function taylorTrinityInput(req, church, history = [], memory = []) {
   const c = church || {};
   const lines = [];
   if (c.today) lines.push(`Today's church reading: ${c.today.passage}${c.today.note ? ' (' + c.today.note + ')' : ''}`);
@@ -67,8 +109,10 @@ export function taylorTrinityInput(req, church, history = []) {
   for (const s of c.shared || []) lines.push(`${s.heading}:\n` + s.items.map((i) => '- ' + i).join('\n'));
   const notes = lines.join('\n\n').slice(0, 16000) || '(No shared church notes yet.)';
   const hist = history.map((h) => `Taylor asked: ${h.question}\nYou answered: ${String(h.answer || '').slice(0, 1200)}`).join('\n\n');
+  const mem = (memory || []).map((m) => `- (${m.at}) ${m.note}`).join('\n').slice(0, 12000);
   return `The church's shared notes${c.notesUpdated ? ' (updated ' + c.notesUpdated + ')' : ''}:\n\n${notes}\n\n---\n\n`
-    + (hist ? `Your recent conversation with Taylor (oldest first):\n\n${hist}\n\n---\n\n` : '')
+    + `What Taylor asked you to remember (oldest first):\n\n${mem || '(Nothing yet.)'}\n\n---\n\n`
+    + (hist ?`Your recent conversation with Taylor (oldest first):\n\n${hist}\n\n---\n\n` : '')
     + `Taylor asks: ${req.question}`;
 }
 
@@ -93,13 +137,30 @@ export function bibleTools(fetchImpl = fetch) {
     ],
   });
 }
-/** Only the Bible lookup; everything else is refused. */
+/** Her memory of Taylor: remember and forget (the notes themselves are already in each request). */
+export function memoryTools(file = MEMORY_FILE) {
+  return createSdkMcpServer({
+    name: 'memory',
+    version: '0.1.0',
+    instructions: 'Your memory of Taylor between conversations. Save only what he asks you to keep.',
+    tools: [
+      tool('remember', 'Save one short note Taylor asked you to remember in future conversations.',
+        { note: z.string().min(2).max(NOTE_MAX) },
+        async ({ note }) => { const r = rememberNote(note, { file }); return text(r.ok ? (r.already ? 'Already remembered.' : `Remembered (${r.count} notes kept).`) : 'Nothing to save.'); }),
+      tool('forget', 'Forget every saved note containing these words. Use "everything" only if Taylor asks to forget it all.',
+        { words: z.string().min(2).max(120) },
+        async ({ words }) => { const r = forgetNotes(words, { file }); return text(r.removed ? `Forgot ${r.removed} note(s).` : 'No saved note matched.'); }),
+    ],
+  });
+}
+const ALLOWED_TOOLS = new Set(['mcp__scripture__bible', 'mcp__memory__remember', 'mcp__memory__forget']);
+/** Only the Bible lookup and her memory of Taylor; everything else is refused. */
 export function taylorTrinityBlock(name) {
-  return name === 'mcp__scripture__bible' ? null : `Taylor's Trinity can only look up Bible passages (${name} is not allowed).`;
+  return ALLOWED_TOOLS.has(name) ? null : `Taylor's Trinity can only look up Bible passages and keep her notes for Taylor (${name} is not allowed).`;
 }
 
 /** Answers one question. Returns the answer text. */
-export async function runTaylorTrinity(req, church, history, { queryImpl = query, paramsFile = path.join(ROOT, 'knowledge', 'trinity.md') } = {}) {
+export async function runTaylorTrinity(req, church, history, { queryImpl = query, paramsFile = path.join(ROOT, 'knowledge', 'trinity.md'), memoryFile = MEMORY_FILE } = {}) {
   let params = ''; try { params = fs.readFileSync(paramsFile, 'utf8'); } catch { params = ''; }
   const dir = path.join(os.tmpdir(), 'watson-taylor-trinity'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const gate = async (input) => {
@@ -110,11 +171,11 @@ export async function runTaylorTrinity(req, church, history, { queryImpl = query
   const env = { ...process.env, CLAUDE_CODE_MAX_RETRIES: config.claudeMaxRetries, API_TIMEOUT_MS: config.apiTimeoutMs };
   for (const k of Object.keys(env)) if (/WORKER_KEY|HELPER_KEY|NOTION|SECRET|TOKEN|PASSWORD|ELEVEN|FMP|GMAIL/i.test(k) && !/^ANTHROPIC|^CLAUDE/.test(k)) delete env[k];
   const q = queryImpl({
-    prompt: taylorTrinityInput(req, church, history),
+    prompt: taylorTrinityInput(req, church, history, readMemory(memoryFile)),
     options: {
       cwd: dir, model: MODEL, effort: 'medium',
       systemPrompt: taylorTrinitySystemPrompt(params),
-      tools: [], mcpServers: { scripture: bibleTools() }, strictMcpConfig: true, settingSources: [],
+      tools: [], mcpServers: { scripture: bibleTools(), memory: memoryTools(memoryFile) }, strictMcpConfig: true, settingSources: [],
       permissionMode: 'default', maxTurns: 12,
       hooks: { PreToolUse: [{ hooks: [gate] }] },
       canUseTool: async (name, input) => { const why = taylorTrinityBlock(name); return why ? { behavior: 'deny', message: why } : { behavior: 'allow', updatedInput: input }; },
