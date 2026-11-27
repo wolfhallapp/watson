@@ -26,7 +26,7 @@ function icon(text, wet) {
  * Today's HIGH is always the daytime period that starts today and its LOW the night after it, so a 4 AM read
  * (first period "Overnight") or a 7 PM read (first period "Tonight") never passes a low off as the day's weather.
  */
-export function weatherLine(periods, alerts = [], now = new Date(), { label = 'Weather at the house', tz = TZ } = {}) {
+export function weatherLine(periods, alerts = [], now = new Date(), { label = 'Weather at the house', tz = TZ, alertsOk = true } = {}) {
   const ps = (periods || []).filter((p) => p && Number.isFinite(Number(p.temperature)) && dayOf(p));
   if (!ps.length) return null;
   const today = localDay(now, tz);
@@ -48,7 +48,8 @@ export function weatherLine(periods, alerts = [], now = new Date(), { label = 'W
   }
   if (nextDay) bits.push(`${nextDay.name} high ${nextDay.temperature}${pop(nextDay) >= 20 ? `, ${rain(nextDay)}` : ''}`);
   const events = [...new Set((alerts || []).map((a) => String(a?.event || '').trim()).filter(Boolean))];
-  bits.push(events.length ? `NWS alert: ${events.join(', ')}` : 'No alerts');
+  // Wolf Hall v534 sends alertsOk:false when only the alerts missed: an empty list then isn't "No alerts".
+  bits.push(events.length ? `NWS alert: ${events.join(', ')}` : alertsOk === false ? 'Alerts didn\'t load' : 'No alerts');
   return `${icon(String(lead.shortForecast || ''), pop(lead))} ${label} (National Weather Service): ${bits.join('. ')}.`;
 }
 
@@ -65,7 +66,7 @@ export async function houseWeather({ get = workerGet, now = new Date() } = {}) {
   if (r.status !== 200) throw new Error(`/property HTTP ${r.status}`);
   const d = JSON.parse(r.body);
   if (!d.ok || !d.weather?.ok) throw new Error(d.weather?.error || d.error || 'no forecast');
-  const line = weatherLine(d.weather.periods, d.weather.alerts, now);
+  const line = weatherLine(d.weather.periods, d.weather.alerts, now, { alertsOk: d.weather.alertsOk });
   if (!line) throw new Error('no forecast periods');
   return { line, short: weatherShort(d.weather.periods), periods: d.weather.periods || [], alerts: d.weather.alerts || [] };
 }

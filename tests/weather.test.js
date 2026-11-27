@@ -157,3 +157,19 @@ test('weatherLine: the town\'s own time zone decides "today" (a Mountain town at
   const line = weatherLine(mt, [], at('2026-11-24T05:30:00Z'), { label: 'Weather in Santa Fe, NM', tz: 'America/Denver' });
   assert.match(line, /^☀️ Weather in Santa Fe, NM \(National Weather Service\): Tonight low 30, clear\. Tuesday high 50\. No alerts\.$/);
 });
+
+test('Wolf Hall v534: when only the NWS alerts missed, the line says so instead of "No alerts"', async () => {
+  const now = at('2026-11-23T12:40:00Z');
+  const missed = await houseWeather({ get: propGet({ ok: true, weather: { ok: true, periods: MORNING, alerts: [], alertsOk: false } }), now });
+  assert.match(missed.line, /Today high 58/);
+  assert.match(missed.line, /Alerts didn't load\.$/);
+  assert.doesNotMatch(missed.line, /No alerts/);
+  // An older worker (no alertsOk) and a v534 answer with the alerts in both still say "No alerts".
+  for (const weather of [{ ok: true, periods: MORNING, alerts: [] }, { ok: true, periods: MORNING, alerts: [], alertsOk: true }]) {
+    assert.match((await houseWeather({ get: propGet({ ok: true, weather }), now })).line, /No alerts\.$/);
+  }
+  const opts = { branches: () => [], statePath: '/nonexistent/x.json', now, log: () => {}, place: async () => { throw new Error('offline'); } };
+  const lines = await prepareBriefingExtras({ construct: () => null, ...opts, get: async (p) => ({ status: 200, body: JSON.stringify(p === '/property' ? { ok: true, guard: [], care: [], weather: { ok: true, periods: MORNING, alerts: [], alertsOk: false } } : {}) }) });
+  const wx = lines.find((l) => /Weather at the house/.test(l));
+  assert.match(wx, /Alerts didn't load\.$/);
+});

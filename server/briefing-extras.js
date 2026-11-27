@@ -195,7 +195,7 @@ export async function prepareBriefingExtras({ get = workerGet, branches = waitin
   // house (the land's own point), and says so plainly when NWS didn't answer instead of leaving a gap to fill.
   let prop = null;
   try { prop = await getJson(get, '/property'); } catch (e) { log(`  Briefing extras: /property skipped (${e.message})`); }
-  lines.push((prop?.ok && prop.weather?.ok && weatherLine(prop.weather.periods, prop.weather.alerts, now)) || WEATHER_UNAVAILABLE);
+  lines.push((prop?.ok && prop.weather?.ok && weatherLine(prop.weather.periods, prop.weather.alerts, now, { alertsOk: prop.weather.alertsOk })) || WEATHER_UNAVAILABLE);
   await tryIt('trip weather', async () => {
     if (!tripWeatherDue(await getJson(get, '/away'), today)) return null;
     // Once it's due, a miss says so plainly (like the house line) so the briefing never fills it with a web guess.
