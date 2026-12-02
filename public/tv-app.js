@@ -39,7 +39,7 @@
     if (liveEl) { liveEl.dataset.done = '1'; liveEl = null; playing = false; }
   }
   function startLive(el, v) {
-    const next = () => { if (liveEl === el) { stopLive(); if (!night) show(idx + 1); } };
+    const next = () => { if (liveEl === el) { stopLive(); show(idx + 1); } };
     liveEl = el; playing = true; v.muted = true;
     liveTimer = setTimeout(next, 45000); // whatever happens, the TV moves on
     v.onplaying = () => { if (el.classList.contains('onair')) return; el.classList.add('onair'); clearTimeout(liveTimer); liveTimer = setTimeout(next, 20000); };
@@ -60,8 +60,8 @@
     const v = els[idx].querySelector('video');
     playing = false;
     if (v && v.classList.contains('cam')) {
-      if (els.length > 1 && (night || els[idx].dataset.done || !window.mpegts?.isSupported())) { show(idx + 1); return; }
-      if (!night && !els[idx].dataset.done) startLive(els[idx], v);
+      if (els.length > 1 && (els[idx].dataset.done || !window.mpegts?.isSupported())) { show(idx + 1); return; }
+      if (!els[idx].dataset.done) startLive(els[idx], v);
     } else if (v) {
       v.muted = !soundOn; v.currentTime = 0; playing = true;
       v.onended = v.onerror = () => { playing = false; show(idx + 1); };
@@ -178,7 +178,7 @@
     const h = new Date().getHours(); const n = h >= 23 || h < 6;
     if (n === night) return; night = n;
     document.body.classList.toggle('night', night);
-    if (night) { stopLive(); document.querySelectorAll('video').forEach((v) => v.pause()); }
+    if (night) document.querySelectorAll('video').forEach((v) => v.pause());
   }
   nightCheck(); setInterval(nightCheck, 60000);
   setTimeout(() => location.reload(), 6 * 3600000); // a fresh start every 6 hours
