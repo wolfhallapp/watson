@@ -31,15 +31,38 @@
   // Cards rotate every 10 seconds (commercials hold the screen until they end).
   let cards = [], idx = 0, timer = null;
   let playing = false;
+  // Live outdoor video (12/2, Horace: 20 seconds on its own among the slides and commercials). No sound.
+  let liveEl = null, livePlayer = null, liveTimer = null;
+  function stopLive() {
+    clearTimeout(liveTimer);
+    if (livePlayer) { try { livePlayer.destroy(); } catch (e) { /* */ } livePlayer = null; }
+    if (liveEl) { liveEl.dataset.done = '1'; liveEl = null; playing = false; }
+  }
+  function startLive(el, v) {
+    const next = () => { if (liveEl === el) { stopLive(); if (!night) show(idx + 1); } };
+    liveEl = el; playing = true; v.muted = true;
+    liveTimer = setTimeout(next, 45000); // whatever happens, the TV moves on
+    v.onplaying = () => { if (el.classList.contains('onair')) return; el.classList.add('onair'); clearTimeout(liveTimer); liveTimer = setTimeout(next, 20000); };
+    v.onended = v.onerror = next;
+    try {
+      const p = livePlayer = window.mpegts.createPlayer({ type: 'mpegts', isLive: true, hasAudio: false, url: new URL('tv/live.ts?t=' + encodeURIComponent(token), location.href).href }, { enableWorker: false, lazyLoad: false });
+      p.on(window.mpegts.Events.ERROR, () => setTimeout(next, 0));
+      p.attachMediaElement(v); p.load(); p.play()?.catch?.(() => {});
+    } catch (e) { setTimeout(next, 0); }
+  }
   function show(n) {
     const els = $('cards').children; if (!els.length) return;
+    stopLive();
     idx = (n + els.length) % els.length;
     [...els].forEach((c, i) => c.classList.toggle('on', i === idx));
     // A commercial holds the screen until it ends (muted until sound is on).
     [...els].forEach((c, i) => { const v = c.querySelector('video'); if (v && i !== idx) { v.pause(); } });
     const v = els[idx].querySelector('video');
     playing = false;
-    if (v) {
+    if (v && v.classList.contains('cam')) {
+      if (els.length > 1 && (night || els[idx].dataset.done || !window.mpegts?.isSupported())) { show(idx + 1); return; }
+      if (!night && !els[idx].dataset.done) startLive(els[idx], v);
+    } else if (v) {
       v.muted = !soundOn; v.currentTime = 0; playing = true;
       v.onended = v.onerror = () => { playing = false; show(idx + 1); };
       v.play().catch(() => { playing = false; });
@@ -97,7 +120,7 @@
       (s.photos || []).map((n) => '<div class="slide photo"><img src="tv/photo/' + encodeURIComponent(n) + '.jpg?t=' + t + '" alt=""></div>'),
       (s.commercials || []).map((n) => '<video class="ad" src="tv/media/' + encodeURIComponent(n) + '.mp4?t=' + t + '" playsinline preload="metadata"></video>'),
     ];
-    const media = [];
+    const media = s.live ? ['<div class="livetag"><i></i>LIVE · ' + esc(s.live) + '</div><div class="livewait">Looking outside...</div><video class="ad cam" playsinline muted></video>'] : [];
     for (let i = 0; lists.some((l) => i < l.length); i++) lists.forEach((l) => { if (i < l.length) media.push(l[i]); });
     cards = mixIn(cards, media);
     $('cards').innerHTML = cards.map((c) => '<section class="card">' + c + '</section>').join('');
@@ -155,7 +178,7 @@
     const h = new Date().getHours(); const n = h >= 23 || h < 6;
     if (n === night) return; night = n;
     document.body.classList.toggle('night', night);
-    if (night) document.querySelectorAll('video').forEach((v) => v.pause());
+    if (night) { stopLive(); document.querySelectorAll('video').forEach((v) => v.pause()); }
   }
   nightCheck(); setInterval(nightCheck, 60000);
   setTimeout(() => location.reload(), 6 * 3600000); // a fresh start every 6 hours

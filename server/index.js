@@ -32,6 +32,7 @@ import { startUptimeWatch } from './uptime.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startNotionBackup } from './notion-backup.js';
 import { snapshotFile, startBlinkPrune } from './blink.js';
+import { blinkLive } from './blink-live.js';
 
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = {
@@ -151,7 +152,15 @@ const server = http.createServer((req, res) => {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const ip = clientIp(req);
     if (lockedOut(ip) || !tokenOk(auth)) { noteFailure(ip, 'tv request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
-    tvState().then((s) => json(res, 200, s), (e) => json(res, 500, { error: e.message }));
+    tvState().then((s) => json(res, 200, { ...s, live: blinkLive.due() }), (e) => json(res, 500, { error: e.message }));
+    return;
+  }
+  // 20 seconds of live outdoor video on the TV: /tv/live.ts?t=<token> (server/blink-live.js picks the camera).
+  if (url.pathname === '/tv/live.ts') {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv live video with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    if (req.method !== 'GET') { res.writeHead(405, SECURITY_HEADERS).end(); return; }
+    blinkLive.stream(res, SECURITY_HEADERS);
     return;
   }
   // The TV's space picture (NASA's picture of the day, fetched by this PC): /tv/space.img?t=<token>.

@@ -64,6 +64,11 @@
   .login[hidden] { display: none; }
   video.ad { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; border-radius: 1.6vw; }
   .card:has(video.ad) { padding: 0; }
+  /* Live outdoor video (12/2) */
+  .livetag { position: absolute; left: 2vw; top: 2vw; z-index: 2; font-size: 1.8vw; color: #fff; background: rgba(0, 0, 0, .6); border-radius: .8vw; padding: .5vw 1.2vw; }
+  .livetag i { display: inline-block; width: 1vw; height: 1vw; border-radius: 50%; background: #ff3b3b; margin-right: .8vw; }
+  .livewait { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; font-size: 2.4vw; color: var(--g); }
+  .card.onair .livewait { display: none; }
   .slide { position: absolute; inset: 0; background: #000; border-radius: 1.6vw; overflow: hidden; }
   .slide img { width: 100%; height: 100%; object-fit: contain; }
   .card:has(.slide) { padding: 0; }

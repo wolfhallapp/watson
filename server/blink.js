@@ -3,7 +3,7 @@
 //  - Status for every camera; pictures from the outdoor cameras only; arm/disarm covers the whole system at once.
 //  - A disarm waits for Horace's yes (server/approvals.js), even in trust mode. Unattended routines get status only.
 //  - Pictures stay on this PC (data/blink/snapshots), reach only his Oracle screens, and delete after 7 days. They are
-//    never sent to Claude, Wolf Hall, the TV or another person's screen.
+//    never sent to Claude, Wolf Hall, the TV or another person's screen. (Live video on the TV is server/blink-live.js.)
 //  - Each kind of request at most once a minute: Blink can suspend accounts for unusual traffic.
 import fs from 'node:fs';
 import os from 'node:os';
