@@ -28,6 +28,17 @@
     step();
   })();
 
+  // Sound comes out of the kitchen TV, not the PC's speakers (Horace 12/2). The TV is the AMD graphics HDMI output; Chrome
+  // only names the outputs when the Oracle's page has the microphone allowed. Not found: the PC's default, as before.
+  let sink = '';
+  function route(el) { return sink && el.setSinkId ? el.setSinkId(sink).catch(() => {}) : Promise.resolve(); }
+  function routeAll() { document.querySelectorAll('video.ad:not(.cam)').forEach(route); }
+  async function findSink() {
+    try { sink = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audiooutput' && d.label.startsWith('Digital Audio (HDMI)'))?.deviceId || ''; } catch (e) { sink = ''; }
+    routeAll();
+  }
+  findSink(); navigator.mediaDevices?.addEventListener?.('devicechange', findSink);
+
   // 12/1 Horace: information cards 10 s, pictures 15 s, a commercial about every 2 minutes (it holds the screen until
   // it ends). Each pass through the deck takes the next slides, so thousands can take turns.
   let cards = [], idx = 0, timer = null, pass = 0, last = null;
@@ -146,6 +157,7 @@
     media.push(...ad);
     cards = mixIn(cards, media);
     $('cards').innerHTML = cards.map((c) => '<section class="card">' + c + '</section>').join('');
+    routeAll();
     show(idx);
   }
   async function load() {
@@ -170,7 +182,7 @@
         if (!r.ok) return;
         const a = new Audio(URL.createObjectURL(await r.blob()));
         document.querySelectorAll('video').forEach((v) => { v.volume = 0.25; });
-        await a.play(); await new Promise((res) => { a.onended = a.onerror = res; });
+        await route(a); await a.play(); await new Promise((res) => { a.onended = a.onerror = res; });
         document.querySelectorAll('video').forEach((v) => { v.volume = 1; });
       } catch (e) { /* the PC voice is busy or off */ }
     });
