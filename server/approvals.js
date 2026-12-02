@@ -29,6 +29,8 @@ const BASH_RULES = [
   [/\bnpm\s+publish\b/, 'high', 'publish a package'],
   [/\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete|edit)|issue\s+(create|close|comment)|api\s+-X)/, 'medium', 'change something on GitHub'],
   [/\bclaude\s+mcp\s+(add|remove)\b/, 'medium', 'change Claude Code connectors'],
+  // Blink (12/1): the camera helper and its sign-in are reached through the blink tool only, so a disarm can't skip his yes.
+  [/blink-auth\.json|blink_(ctl|signin)\.py|blink-venv\b|\bblinkpy\b/, 'high', 'use the Blink camera helper or its sign-in directly', true],
   [/(^|[\s>])[^\s]*\.env\b/, 'medium', 'touch a secrets (.env) file'],
 ];
 
@@ -78,6 +80,9 @@ function classifyAll(toolName, input) {
   if (toolName === 'Read' && /(^|\/)(\.env|\.wolfhall_deploy_env|\.git-credentials)$/.test(String(input.file_path || ''))) {
     return { level: 'medium', reason: 'read a file that holds secrets' };
   }
+  if ((toolName === 'Read' || toolName === 'Grep') && /blink-auth\.json/.test(String(input.file_path || input.path || ''))) return { level: 'high', reason: 'read the Blink sign-in', keep: true };
+  // Blink: every disarm waits for Horace's yes, even in trust mode (Horace 12/1, 4A).
+  if (toolName === 'mcp__watson__blink' && input.action === 'disarm') return { level: 'high', reason: 'disarm the whole Blink camera system', keep: true };
   if (SCHEDULING_TOOLS.has(toolName)) return { level: 'medium', reason: 'schedule something to run later' };
   // Wolf Hall v246: a reply goes to Jake and an add changes House Projects, so both wait for Horace's yes.
   // keep: true = asked even in trust mode (Horace, 2026-11-18: "only after your yes").

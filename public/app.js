@@ -230,6 +230,13 @@ function addScreen(item, { quiet = false } = {}) {
     : item.format === 'text' ? `<p>${esc(item.content).replace(/\n/g, '<br>')}</p>`
     : renderMarkdown(item.content);
   card.innerHTML = `<h3><span>${esc(item.title)}</span><time>${timeStr(item.at)}</time></h3><div class="md">${body}</div>`;
+  if (/^\/blink\/snap\/[a-z0-9-]+\.jpg$/.test(item.image || '')) {
+    const img = document.createElement('img');
+    img.alt = item.title; img.className = 'screen-img';
+    img.addEventListener('error', () => img.replaceWith(document.createTextNode('This picture has been deleted.')));
+    img.src = `${item.image}?t=${encodeURIComponent(token)}`;
+    card.querySelector('.md').append(img);
+  }
   box.prepend(card);
   while (box.children.length > 8) box.lastChild.remove();
   if (!quiet) {

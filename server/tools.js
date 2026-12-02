@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { memory, reminders, state } from './store.js';
 import { describeConnection } from './starlink.js';
+import { blink, statusText } from './blink.js';
 import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
 import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
@@ -336,6 +337,25 @@ export function createWatsonTools(send, currentSessionId = () => null) {
         async ({ speed_test = false }) => {
           const r = await describeConnection({ speedTest: speed_test });
           return text(`${r.text}\n\nDetails: ${JSON.stringify({ dish: r.dish, test: r.test })}`);
+        },
+      ),
+      tool(
+        'blink',
+        "Horace's Blink cameras. status: every camera, the hub, battery, and armed or not. arm / disarm: the whole system at once (all cameras, indoor and outdoor); only when Horace himself asks in this conversation, and a disarm also waits for his yes. snapshot: a new picture from one OUTDOOR camera, put on his Oracle screen (you don't see it; it deletes after 7 days). Indoor pictures are off. Never mention the cameras to anyone but Horace. Outdoor Front Door has motion off on purpose, and an offline indoor one is an old camera that isn't set up: neither is a problem to report.",
+        { action: z.enum(['status', 'arm', 'disarm', 'snapshot']), camera: z.string().max(80).optional().describe('For snapshot: the outdoor camera, e.g. "driveway".') },
+        async ({ action, camera }) => {
+          if (action === 'status') return text(statusText(await blink.status()));
+          if (action === 'snapshot') {
+            if (!camera) return text('Which outdoor camera?');
+            const r = await blink.snapshot(camera);
+            if (!r.ok) return { ...text(r.error), isError: true };
+            send({ type: 'screen', title: `${r.camera} (Blink)`, content: 'A new picture. It deletes after 7 days.', format: 'text', image: `/blink/snap/${r.file}`, at: new Date().toISOString() });
+            return text(`The new picture from ${r.camera} is on his screen. You can't see it.`);
+          }
+          const r = await blink.arm(action === 'arm');
+          if (!r.ok) return { ...text(r.error), isError: true };
+          if (r.already) return text(`It was already ${action}ed. Nothing was sent.`);
+          return text(r.confirmed ? `Blink confirms the whole system is ${action}ed.` : `Blink did NOT confirm the ${action}. Tell Horace to check the Blink app.`);
         },
       ),
       tool(

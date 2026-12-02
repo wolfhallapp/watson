@@ -276,3 +276,6 @@ button.ghost:hover { background: rgba(0, 255, 65, .08); }
 .jp-kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .jp-text { margin: 6px 0 10px; font-size: 16px; line-height: 1.4; }
 .jp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Blink pictures on the Oracle screen */
+.screen-img { display: block; max-width: 100%; height: auto; margin-top: 8px; border-radius: 8px; }

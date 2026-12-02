@@ -31,6 +31,7 @@ import { tvState, commercialFile, spaceImage, slideFile, photoFile } from './tv.
 import { startUptimeWatch } from './uptime.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startNotionBackup } from './notion-backup.js';
+import { snapshotFile, startBlinkPrune } from './blink.js';
 
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = {
@@ -190,6 +191,17 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': size });
       fs.createReadStream(f).pipe(res);
     }
+    return;
+  }
+  // Blink pictures for his Oracle screen: /blink/snap/<name>.jpg?t=<token> (an <img> can't send a header). Never cached.
+  const bsnap = url.pathname.match(/^\/blink\/snap\/([a-z0-9-]+\.jpg)$/);
+  if (bsnap) {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'blink picture with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    const f = snapshotFile(bsnap[1]);
+    if (!f) { res.writeHead(404, SECURITY_HEADERS).end('Not found'); return; }
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+    fs.createReadStream(f).pipe(res);
     return;
   }
   if (url.pathname.startsWith('/hub/')) { handleHub(req, res, url).catch((e) => json(res, 500, { error: e.message })); return; }
@@ -528,6 +540,7 @@ startRoutines({ main: agent, night: nightAgent, routine: routineAgent, trinity, 
 startUptimeWatch(); // 11/23: worker + site every 15 min, no AI; pushes Horace after 2 misses and when it's back
 const heartbeat = startHeartbeat(); // 11/24 (#114): a beat to the worker every 5 min; it pushes Horace if the PC goes quiet 20 min (Wolf Hall v362)
 startNotionBackup(); // 11/23: private nightly copy of every Wolf Hall database after 3 AM, 14 days (needs Wolf Hall v300)
+startBlinkPrune(); // 12/1: Blink pictures older than 7 days go, on start and daily
 startWorkshopHelper(); // Wolf Hall v248: answers House Projects questions from the app (its own locked-down session)
 startPersephoneBooks(); // Wolf Hall v378: Persephone's books on the Gambling screen, every 6 hours (code only, no AI)
 startLine({ agents: { oracle: agent, trinity } }); // Wolf Hall v376: the Oracle & Trinity deck (Horace: the real ones; Taylor: walled off)
