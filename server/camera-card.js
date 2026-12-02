@@ -22,6 +22,7 @@ export async function doJob(kind, cams = blink) {
   try {
     if (kind === 'status') {
       const r = await cams.status();
+      if (r.ok && r.cached) return { status: 'Failed', text: 'Blink was checked less than a minute ago. Try again in a minute.' }; // the kept answer must not look new
       return r.ok ? { status: 'Done', text: 'Checked with Blink.', snapshot: { systems: r.systems, hubs: r.hubs, cameras: r.cameras } } : { status: 'Failed', text: r.error };
     }
     const r = await cams.arm(kind === 'arm');
@@ -34,16 +35,21 @@ export async function doJob(kind, cams = blink) {
 }
 
 /** One look. True when a request was done. */
-export async function processCard({ fetcher = cardFetch, cams = blink, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
+const seen = new Set(); // requests this PC already took, so a stale read can't run one again
+export const MAX_AGE_MS = 2 * 60000;
+export async function processCard({ fetcher = cardFetch, cams = blink, now = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
   const p = await fetcher('GET', '/cameras/pending');
   if (p.status >= 400) throw new Error(`HTTP ${p.status}`);
   const job = p.json?.pending;
-  if (!job || !['status', 'arm', 'disarm'].includes(job.kind)) return false;
+  if (!job || seen.has(job.id) || !['status', 'arm', 'disarm'].includes(job.kind)) return false;
   const took = await fetcher('POST', '/cameras/job', { id: job.id, status: 'Working' });
   if (took.status !== 200 || !took.json?.ok) return false;
-  const report = { id: job.id, ...(await doJob(job.kind, cams)) };
+  seen.add(job.id);
+  // Checked again here: taking it can be slow. 2 minutes after his tap nothing starts.
+  const late = !(now() - Date.parse(job.at || '') <= MAX_AGE_MS);
+  const report = { id: job.id, ...(late ? { status: 'Failed', text: 'The house PC got to it too late, so nothing was done.' } : await doJob(job.kind, cams)) };
   for (let n = 1; n <= 3; n++) { // a report can be sent again safely; the Blink request is never sent twice
-    try { const r = await fetcher('POST', '/cameras/job', report); if (r.status < 500) return true; } catch { /* again */ }
+    try { const r = await fetcher('POST', '/cameras/job', report); if (r.status < 400 || r.status === 409) return true; } catch { /* again */ }
     await wait(3000 * n);
   }
   log.warn?.('[cameras] the result could not be sent to Wolf Hall');

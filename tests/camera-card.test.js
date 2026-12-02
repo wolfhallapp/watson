@@ -27,28 +27,28 @@ test('nothing waiting: Blink is not touched', async () => {
 });
 
 test('takes it first, then does it once, then reports', async () => {
-  const c = cams({ ok: true, armed: false, confirmed: true, already: false }), w = worker({ id: 'cm1', kind: 'disarm' });
+  const c = cams({ ok: true, armed: false, confirmed: true, already: false }), w = worker({ id: 'cm11', kind: 'disarm', at: new Date().toISOString() });
   assert.equal(await processCard({ fetcher: w.fetcher, cams: c, wait }), true);
   assert.deepEqual(c.log, ['disarm']);
   assert.equal(w.sent[0].status, 'Working');
-  assert.deepEqual(w.sent[1], { id: 'cm1', status: 'Done', text: 'Blink confirms every camera is disarmed.', armed: false });
+  assert.deepEqual(w.sent[1], { id: w.sent[0].id, status: 'Done', text: 'Blink confirms every camera is disarmed.', armed: false });
 });
 
 test('a request the worker will not hand over is never run, and neither is an unknown one', async () => {
-  let c = cams({ ok: true }), w = worker({ id: 'cm1', kind: 'disarm' }, { take: 409 });
+  let c = cams({ ok: true }), w = worker({ id: 'cm12', kind: 'disarm', at: new Date().toISOString() }, { take: 409 });
   assert.equal(await processCard({ fetcher: w.fetcher, cams: c }), false); assert.deepEqual(c.log, []);
-  c = cams({ ok: true }); w = worker({ id: 'cm1', kind: 'snapshot' });
+  c = cams({ ok: true }); w = worker({ id: 'cm13', kind: 'snapshot', at: new Date().toISOString() });
   assert.equal(await processCard({ fetcher: w.fetcher, cams: c }), false); assert.deepEqual(c.log, []);
 });
 
 test('a report that fails is sent again; Blink is not', async () => {
-  const c = cams({ ok: true, armed: true, confirmed: true }), w = worker({ id: 'cm1', kind: 'arm' }, { reports: ['down', 500, 200] });
+  const c = cams({ ok: true, armed: true, confirmed: true }), w = worker({ id: 'cm14', kind: 'arm', at: new Date().toISOString() }, { reports: ['down', 500, 200] });
   await processCard({ fetcher: w.fetcher, cams: c, wait, log: quiet });
   assert.deepEqual(c.log, ['arm']); assert.equal(w.sent.length, 4);
 });
 
 test('what each answer says', async () => {
-  assert.deepEqual(await doJob('status', cams({ ok: true, systems: [1], hubs: [], cameras: [], cached: true, extra: 1 })), { status: 'Done', text: 'Checked with Blink.', snapshot: { systems: [1], hubs: [], cameras: [] } });
+  assert.deepEqual(await doJob('status', cams({ ok: true, systems: [1], hubs: [], cameras: [], extra: 1 })), { status: 'Done', text: 'Checked with Blink.', snapshot: { systems: [1], hubs: [], cameras: [] } });
   assert.deepEqual(await doJob('status', cams({ ok: false, error: 'busy' })), { status: 'Failed', text: 'busy' });
   assert.deepEqual(await doJob('arm', cams({ ok: true, armed: false, confirmed: false })), { status: 'Failed', text: 'Blink did NOT confirm the arm. Check the Blink app.', armed: false });
   assert.match((await doJob('arm', cams({ ok: true, armed: true, already: true, confirmed: true }))).text, /already armed/);
@@ -57,4 +57,14 @@ test('what each answer says', async () => {
 
 test('slow when idle, quicker right after a request', () => {
   assert.equal(cardDelay(1e9, -Infinity), IDLE_MS); assert.equal(cardDelay(1e9, 1e9 - 1000), QUICK_MS);
+});
+
+test('late, seen before or a kept answer: never passed off as done', async () => {
+  let c = cams({ ok: true, armed: false, confirmed: true }), w = worker({ id: 'late1', kind: 'disarm', at: new Date(Date.now() - 125000).toISOString() });
+  await processCard({ fetcher: w.fetcher, cams: c, wait }); assert.deepEqual(c.log, []); assert.match(w.sent[1].text, /nothing was done/);
+  c = cams({ ok: true, armed: true, confirmed: true }); w = worker({ id: 'twice1', kind: 'arm', at: new Date().toISOString() });
+  await processCard({ fetcher: w.fetcher, cams: c, wait }); await processCard({ fetcher: w.fetcher, cams: c, wait }); assert.deepEqual(c.log, ['arm']);
+  c = cams({ ok: true, armed: true, confirmed: true }); w = worker({ id: 'retry1', kind: 'arm', at: new Date().toISOString() }, { reports: [429, 200] });
+  await processCard({ fetcher: w.fetcher, cams: c, wait, log: quiet }); assert.equal(w.sent.length, 3);
+  const r = await doJob('status', cams({ ok: true, cached: true, systems: [], hubs: [], cameras: [] })); assert.equal(r.status, 'Failed'); assert.equal(r.snapshot, undefined);
 });
