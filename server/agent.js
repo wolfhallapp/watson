@@ -191,6 +191,7 @@ export function unattendedBlock(toolName, input = {}) {
   if (/^mcp__claude_ai_(Gmail|Google_Calendar|Google_Drive)__/.test(toolName) && !/(search|list|get|read|download)/.test(toolName)) return 'changing email, calendar or Drive';
   if (toolName === 'mcp__watson__morning' && input.action !== 'briefing' && input.action !== 'view') return 'changing the Morning Log';
   if (toolName === 'mcp__watson__casino' && input.action !== 'add_offers') return 'changing the Bonus Run';
+  if (toolName === 'mcp__watson__sleep_monitors') return 'blacking out the desk monitors';
   if (toolName === 'mcp__watson__blink' && input.action !== 'status') return 'arming, disarming or taking Blink pictures';
   // Persephone's email routine may only read, record and add free email bonuses (2026-11-06).
   if (/^mcp__persephone__(set_|edit_|add_site|remove_|restore_|mark_|log_play)/.test(toolName)) return 'changing the casino sites';

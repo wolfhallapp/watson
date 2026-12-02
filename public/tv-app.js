@@ -63,7 +63,7 @@
       if (els.length > 1 && (els[idx].dataset.done || !window.mpegts?.isSupported())) { show(idx + 1); return; }
       if (!els[idx].dataset.done) startLive(els[idx], v);
     } else if (v) {
-      v.muted = !soundOn; v.currentTime = 0; playing = true;
+      v.muted = !soundOn || night; v.currentTime = 0; playing = true;
       v.onended = v.onerror = () => { playing = false; show(idx + 1); };
       v.play().catch(() => { playing = false; });
     }
@@ -137,7 +137,7 @@
   }
   load();
   setInterval(load, 2 * 60000); // picks up the next set of slides and photos soon after it changes
-  if (!timer) timer = setInterval(() => { if (!playing && !night) show(idx + 1); }, 10000); // 11/24 Horace: every 10 seconds
+  if (!timer) timer = setInterval(() => { if (!playing) show(idx + 1); }, 10000); // 11/24 Horace: every 10 seconds
 
   // ── The Oracle's voice on the TV (her designed voice, through the PC). Chrome needs one click before sound. ──
   let soundOn = false, talking = Promise.resolve();
@@ -172,13 +172,12 @@
     say("It's " + (h % 12 || 12) + " o'clock." + w);
   }, 15000);
 
-  // ── Night mode, 11 PM to 6 AM: just a dim clock, so it doesn't light up the house. ──
+  // ── Quiet hours, 11 PM to 6 AM: the TV keeps going all night (Horace 12/2) but silently. ──
   let night = false;
   function nightCheck() {
     const h = new Date().getHours(); const n = h >= 23 || h < 6;
     if (n === night) return; night = n;
-    document.body.classList.toggle('night', night);
-    if (night) document.querySelectorAll('video').forEach((v) => v.pause());
+    document.querySelectorAll('video').forEach((v) => { v.muted = !soundOn || night; });
   }
   nightCheck(); setInterval(nightCheck, 60000);
   setTimeout(() => location.reload(), 6 * 3600000); // a fresh start every 6 hours
