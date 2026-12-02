@@ -1,12 +1,14 @@
 // Live outdoor video on the house TV (Horace 12/2/2026): 20 seconds at a time, mixed in with the slides and commercials,
 // Driveway and Backyard only, taking turns, no sound. scripts/blink/blink_live.py gets it from Blink and this passes it
 // straight to the TV page. Nothing is saved.
-//  - Each start wakes a battery camera, so there is at most one every EVERY_MS for the whole house, even after a failure.
+//  - Each start wakes a battery camera, so there is at most one every EVERY_MS for the whole house, even after a failure,
+//    and none once Horace says it's time to sleep (server/monitors.js).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT, DATA_DIR } from './config.js';
+import { sleeping } from './monitors.js';
 
 export const LIVE_CAMERAS = ['Driveway', 'Backyard'];
 export const EVERY_MS = 30 * 60000;
@@ -20,9 +22,9 @@ function startHelper(camera) {
 }
 
 /** run, now and ready are swapped in tests. */
-export function makeLive({ run = startHelper, now = Date.now, ready = () => fs.existsSync(AUTH_FILE), every = EVERY_MS, cameras = LIVE_CAMERAS } = {}) {
+export function makeLive({ run = startHelper, now = Date.now, ready = () => fs.existsSync(AUTH_FILE), asleep = sleeping, every = EVERY_MS, cameras = LIVE_CAMERAS } = {}) {
   let last = -Infinity, turn = 0, child = null;
-  const due = () => (!child && ready() && now() - last >= every ? cameras[turn % cameras.length] : null);
+  const due = () => (!child && ready() && !asleep() && now() - last >= every ? cameras[turn % cameras.length] : null);
   return {
     /** The camera whose turn it is, or null when it's too soon. */
     due,

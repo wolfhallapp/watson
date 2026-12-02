@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { makeLive, EVERY_MS, LIVE_CAMERAS } from '../server/blink-live.js';
 
-function setup({ ready = true } = {}) {
+function setup({ ready = true, asleep = false } = {}) {
   const o = { t: 1e12, runs: [], kids: [] };
   const run = (camera) => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.killed = []; c.kill = (s) => c.killed.push(s); o.runs.push(camera); o.kids.push(c); return c; };
-  o.live = makeLive({ run, now: () => o.t, ready: () => ready });
+  o.live = makeLive({ run, now: () => o.t, ready: () => ready, asleep: () => asleep });
   o.res = () => { const r = new EventEmitter(); Object.assign(r, { code: 0, headers: null, body: [], ended: false, headersSent: false,
     writeHead(c, h) { r.code = c; r.headers = h; r.headersSent = true; return r; }, write(d) { r.body.push(d); }, end() { r.ended = true; } }); return r; };
   return o;
@@ -58,6 +58,12 @@ test('when the TV page goes away the helper is told to stop', () => {
 
 test('nothing happens without a Blink sign-in', () => {
   const o = setup({ ready: false }), r = o.res();
+  assert.equal(o.live.due(), null); o.live.stream(r);
+  assert.equal(r.code, 409); assert.deepEqual(o.runs, []);
+});
+
+test('no camera is woken after "time to sleep"', () => {
+  const o = setup({ asleep: true }), r = o.res();
   assert.equal(o.live.due(), null); o.live.stream(r);
   assert.equal(r.code, 409); assert.deepEqual(o.runs, []);
 });
