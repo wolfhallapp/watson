@@ -5,6 +5,7 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { memory, reminders, state } from './store.js';
 import { describeConnection } from './starlink.js';
 import { blink, statusText } from './blink.js';
+import { dimMonitors } from './monitors.js';
 import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
 import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
@@ -338,6 +339,14 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           const r = await describeConnection({ speedTest: speed_test });
           return text(`${r.text}\n\nDetails: ${JSON.stringify({ dish: r.dish, test: r.test })}`);
         },
+      ),
+      tool(
+        'sleep_monitors',
+        "Black out Horace's two desk monitors (the kitchen TV stays on; any mouse move or key wakes them). Use it only when Horace himself says it's time to sleep, at the PC or from his phone, not for a plain good night. No confirmation needed.",
+        {},
+        async () => (await dimMonitors()
+          ? text('Both desk monitors are going dark. The kitchen TV stays on.')
+          : { ...text("The monitor dimmer isn't answering on the PC, so the monitors are still on. Tell Horace."), isError: true }),
       ),
       tool(
         'blink',

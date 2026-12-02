@@ -68,9 +68,5 @@
   .slide img { width: 100%; height: 100%; object-fit: contain; }
   .card:has(.slide) { padding: 0; }
   #hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: 3vh; font-size: 1.2vw; color: var(--g2); opacity: .7; letter-spacing: .1em; }
-  body.night #cards, body.night .wx, body.night #hint, body.night footer { display: none; }
-  body.night #rain { opacity: .06; }
-  body.night .tv { opacity: .35; place-content: center; }
-  body.night header { justify-content: center; text-align: center; }
   .login form { font-size: 1.4vw; color: var(--g); display: grid; gap: 1.5vh; width: 40vw; }
   .login input, .login button { font: inherit; padding: 1vh 1vw; background: #001a0c; color: #fff; border: 1px solid var(--g2); border-radius: .5vw; }
