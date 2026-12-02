@@ -310,8 +310,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     packing: tripTodo(away),
     shipped: (() => { try { return shippedFrom(progress()); } catch { return null; } })(),
     commercials: slidesNow(commercials(commercialsDir), now, 3, 10), // three a pass, so all 30 take turns
-    // 11/24 (Horace: "show more slides per pass"): eight slides and four photos a pass, a new set every 10 minutes.
-    slides: slidesNow(approvedSlides(slidesDir, slidesList), now, 8, 10),
+    // 12/1 (Horace: "thousands of slides"): 60 slides every 30 minutes (the page takes the next ones each pass) and four photos.
+    slides: slidesNow(approvedSlides(slidesDir, slidesList), now, 60, 30),
     photos: slidesNow(tvPhotos(photosDir), now, 4, 10),
   };
 }

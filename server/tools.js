@@ -342,11 +342,11 @@ export function createWatsonTools(send, currentSessionId = () => null) {
       ),
       tool(
         'sleep_monitors',
-        "Black out Horace's two desk monitors (the kitchen TV stays on; any mouse move or key wakes them). Use it only when Horace himself says it's time to sleep, at the PC or from his phone, not for a plain good night. No confirmation needed.",
+        "Black out Horace's two desk monitors (the kitchen TV stays on; any mouse move or key wakes them) and rest the TV's live cameras for the night. Use it only when Horace himself says it's time to sleep, at the PC or from his phone, not for a plain good night. No confirmation needed.",
         {},
         async () => (await dimMonitors()
-          ? text('Both desk monitors are going dark. The kitchen TV stays on.')
-          : { ...text("The monitor dimmer isn't answering on the PC, so the monitors are still on. Tell Horace."), isError: true }),
+          ? text('Both desk monitors are going dark and the live cameras are resting. The kitchen TV stays on.')
+          : { ...text("The monitor dimmer isn't answering on the PC, so the monitors are still on and the TV still plays the live cameras. Tell Horace."), isError: true }),
       ),
       tool(
         'blink',

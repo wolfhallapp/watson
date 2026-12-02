@@ -84,13 +84,13 @@ if ($TestOne) {
   Start-Sleep 1; $n = Get-Sceptres | Where-Object { $_.dev -eq $dev }; 'after ' + [Mon]::GetB($n.h); return
 }
 $created = $false; $mutex = New-Object System.Threading.Mutex($true, 'WatsonMonitorDim', [ref]$created); if (-not $created) { return }
-$dark = $false; $at = Get-Date; $go = Join-Path $env:LOCALAPPDATA 'monitor-dim.go'
+$dark = $false; $at = Get-Date; $go = Join-Path $env:LOCALAPPDATA 'monitor-dim.go'; $slept = Join-Path $env:LOCALAPPDATA 'monitor-sleep.at'
 if (Test-Path $go) { Remove-Item $go -Confirm:$false }   # an old command never fires at start
 try {
   while ($true) {
     $idle = [Mon]::IdleSeconds()
     $said = Test-Path $go
-    if ($said) { Remove-Item $go -Confirm:$false }
+    if ($said) { [IO.File]::WriteAllText($slept, 'asleep'); Remove-Item $go -Confirm:$false }   # the time tells the TV to leave the cameras alone (server/monitors.js)
     if (-not $dark -and ($said -or ($IdleMinutes -gt 0 -and $idle -ge $IdleMinutes * 60))) { Dim (Get-Sceptres); $dark = $true; $at = Get-Date }
     elseif ($dark -and $idle -lt 3 -and ((Get-Date) - $at).TotalSeconds -ge 10) { Restore; $dark = $false }
     [System.Windows.Forms.Application]::DoEvents()

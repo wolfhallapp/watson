@@ -28,27 +28,33 @@
     step();
   })();
 
-  // Cards rotate every 10 seconds (commercials hold the screen until they end).
-  let cards = [], idx = 0, timer = null;
+  // 12/1 Horace: information cards 10 s, pictures 15 s, a commercial about every 2 minutes (it holds the screen until
+  // it ends). Each pass through the deck takes the next slides, so thousands can take turns.
+  let cards = [], idx = 0, timer = null, pass = 0, last = null;
   let playing = false;
+  function next() {
+    const n = $('cards').children.length;
+    if (n && idx + 1 >= n && last) { pass++; idx = 0; render(last); } else show(idx + 1);
+  }
+  function arm(isPic) { clearTimeout(timer); timer = setTimeout(() => { if (!playing) next(); }, isPic ? 15000 : 10000); }
   // Live outdoor video (12/2, Horace: 20 seconds on its own among the slides and commercials). No sound.
   let liveEl = null, livePlayer = null, liveTimer = null;
   function stopLive() {
     clearTimeout(liveTimer);
     if (livePlayer) { try { livePlayer.destroy(); } catch (e) { /* */ } livePlayer = null; }
-    if (liveEl) { liveEl.dataset.done = '1'; liveEl = null; playing = false; }
+    if (liveEl) { liveEl.dataset.done = '1'; liveEl = null; playing = false; if (last) last.live = null; } // a later pass never repeats it (batteries)
   }
   function startLive(el, v) {
-    const next = () => { if (liveEl === el) { stopLive(); show(idx + 1); } };
-    liveEl = el; playing = true; v.muted = true;
-    liveTimer = setTimeout(next, 45000); // whatever happens, the TV moves on
-    v.onplaying = () => { if (el.classList.contains('onair')) return; el.classList.add('onair'); clearTimeout(liveTimer); liveTimer = setTimeout(next, 20000); };
-    v.onended = v.onerror = next;
+    const done = () => { if (liveEl === el) { stopLive(); next(); } };
+    clearTimeout(timer); liveEl = el; playing = true; v.muted = true;
+    liveTimer = setTimeout(done, 45000); // whatever happens, the TV moves on
+    v.onplaying = () => { if (el.classList.contains('onair')) return; el.classList.add('onair'); clearTimeout(liveTimer); liveTimer = setTimeout(done, 20000); };
+    v.onended = v.onerror = done;
     try {
       const p = livePlayer = window.mpegts.createPlayer({ type: 'mpegts', isLive: true, hasAudio: false, url: new URL('tv/live.ts?t=' + encodeURIComponent(token), location.href).href }, { enableWorker: false, lazyLoad: false });
-      p.on(window.mpegts.Events.ERROR, () => setTimeout(next, 0));
+      p.on(window.mpegts.Events.ERROR, () => setTimeout(done, 0));
       p.attachMediaElement(v); p.load(); p.play()?.catch?.(() => {});
-    } catch (e) { setTimeout(next, 0); }
+    } catch (e) { setTimeout(done, 0); }
   }
   function show(n) {
     const els = $('cards').children; if (!els.length) return;
@@ -59,14 +65,18 @@
     [...els].forEach((c, i) => { const v = c.querySelector('video'); if (v && i !== idx) { v.pause(); } });
     const v = els[idx].querySelector('video');
     playing = false;
+    document.body.classList.toggle('full', !!els[idx].querySelector('.ad, .slide'));
     if (v && v.classList.contains('cam')) {
-      if (els.length > 1 && (els[idx].dataset.done || !window.mpegts?.isSupported())) { show(idx + 1); return; }
-      if (!els[idx].dataset.done) startLive(els[idx], v);
+      if (els.length > 1 && (els[idx].dataset.done || !window.mpegts?.isSupported())) { next(); return; }
+      if (!els[idx].dataset.done) startLive(els[idx], v); else arm(false);
     } else if (v) {
-      v.muted = !soundOn || night; v.currentTime = 0; playing = true;
-      v.onended = v.onerror = () => { playing = false; show(idx + 1); };
-      v.play().catch(() => { playing = false; });
-    }
+      // 12/1 Horace: sound on all day. Chrome may refuse sound until the site is allowed or someone clicks; then it plays muted.
+      clearTimeout(timer); v.muted = night; v.currentTime = 0; playing = true;
+      v.onended = v.onerror = () => { if (playing && els[idx] && els[idx].contains(v)) { playing = false; next(); } };
+      v.play().then(() => { if (!v.muted) { soundOn = true; $('hint').hidden = true; } })
+        .catch((e) => { if (e.name !== 'NotAllowedError') throw e; v.muted = true; return v.play(); })
+        .catch(() => { if (els[idx] && els[idx].contains(v)) { playing = false; arm(false); } });
+    } else arm(!!els[idx].querySelector('.slide'));
     $('dots').innerHTML = [...els].map((_, i) => '<i class="' + (i === idx ? 'on' : '') + '"></i>').join('');
   }
   // One picture or commercial after every few information cards, spread evenly; never two back to back
@@ -79,8 +89,13 @@
     return out;
   }
   window.__tvMixIn = mixIn;
+  // A soft blurred copy fills the sides of a picture that isn't widescreen, so there are no black bars.
+  function withBackdrop(html) { return html.replace(/<img ([^>]*)>/, '<img class="bg" $1><img $1>'); }
   function daysLabel(n) { return n === 0 ? 'TODAY' : n === 1 ? 'DAY' : 'DAYS'; }
+  // The k-th to k+n-th of a list, wrapping around.
+  function take(list, start, n) { return list.length ? Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]) : []; }
   function render(s) {
+    last = s;
     $('wx').textContent = s.weather || '';
     $('wk').textContent = (s.week || '').replace(/^Weather:\s*/i, '');
     cards = [];
@@ -116,12 +131,19 @@
     // take turns, and each lands between information cards, never two in a row.
     const t = encodeURIComponent(token);
     const lists = [
-      (s.slides || []).map((n) => '<div class="slide"><img src="tv/slide/' + encodeURIComponent(n) + '.png?t=' + t + '" alt=""></div>'),
-      (s.photos || []).map((n) => '<div class="slide photo"><img src="tv/photo/' + encodeURIComponent(n) + '.jpg?t=' + t + '" alt=""></div>'),
+      (s.slides || []).map((n) => '<div class="slide"><img src="tv/slide/' + encodeURIComponent(n) + '.png?t=' + t + '" alt=""></div>').map(withBackdrop),
+      (s.photos || []).map((n) => '<div class="slide photo"><img src="tv/photo/' + encodeURIComponent(n) + '.jpg?t=' + t + '" alt=""></div>').map(withBackdrop),
       (s.commercials || []).map((n) => '<video class="ad" src="tv/media/' + encodeURIComponent(n) + '.mp4?t=' + t + '" playsinline preload="metadata"></video>'),
     ];
     const media = s.live ? ['<div class="livetag"><i></i>LIVE · ' + esc(s.live) + '</div><div class="livewait">Looking outside...</div><video class="ad cam" playsinline muted></video>'] : [];
-    for (let i = 0; lists.some((l) => i < l.length); i++) lists.forEach((l) => { if (i < l.length) media.push(l[i]); });
+    // Two slides then a family photo, and after every four pictures one commercial; the deck has room for one between
+    // each pair of information cards (the live video takes one of the places).
+    const room = Math.max(0, cards.length - 1 - media.length), ads = Math.floor(room / 5), pics = room - ads;
+    const nPhotos = Math.min(lists[1].length, Math.floor(pics / 3)), nSlides = pics - nPhotos;
+    const sl = take(lists[0], pass * nSlides, nSlides), ph = take(lists[1], pass * nPhotos, nPhotos), ad = take(lists[2], pass * ads, ads);
+    const pictures = []; while (sl.length || ph.length) { if (sl.length) pictures.push(sl.shift()); if (sl.length) pictures.push(sl.shift()); if (ph.length) pictures.push(ph.shift()); }
+    pictures.forEach((p, i) => { media.push(p); if (i % 4 === 3 && ad.length) media.push(ad.shift()); });
+    media.push(...ad);
     cards = mixIn(cards, media);
     $('cards').innerHTML = cards.map((c) => '<section class="card">' + c + '</section>').join('');
     show(idx);
@@ -137,7 +159,6 @@
   }
   load();
   setInterval(load, 2 * 60000); // picks up the next set of slides and photos soon after it changes
-  if (!timer) timer = setInterval(() => { if (!playing) show(idx + 1); }, 10000); // 11/24 Horace: every 10 seconds
 
   // ── The Oracle's voice on the TV (her designed voice, through the PC). Chrome needs one click before sound. ──
   let soundOn = false, talking = Promise.resolve();
