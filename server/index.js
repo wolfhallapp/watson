@@ -33,6 +33,7 @@ import { startHeartbeat } from './heartbeat.js';
 import { startNotionBackup } from './notion-backup.js';
 import { snapshotFile, startBlinkPrune } from './blink.js';
 import { blinkLive } from './blink-live.js';
+import { startCameraCard } from './camera-card.js';
 
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = {
@@ -549,6 +550,7 @@ startRoutines({ main: agent, night: nightAgent, routine: routineAgent, trinity, 
 startUptimeWatch(); // 11/23: worker + site every 15 min, no AI; pushes Horace after 2 misses and when it's back
 const heartbeat = startHeartbeat(); // 11/24 (#114): a beat to the worker every 5 min; it pushes Horace if the PC goes quiet 20 min (Wolf Hall v362)
 startNotionBackup(); // 11/23: private nightly copy of every Wolf Hall database after 3 AM, 14 days (needs Wolf Hall v300)
+startCameraCard(); // 12/2: the Wolf Hall Cameras card (Horace only): status, arm and disarm he taps in the app
 startBlinkPrune(); // 12/1: Blink pictures older than 7 days go, on start and daily
 startWorkshopHelper(); // Wolf Hall v248: answers House Projects questions from the app (its own locked-down session)
 startPersephoneBooks(); // Wolf Hall v378: Persephone's books on the Gambling screen, every 6 hours (code only, no AI)

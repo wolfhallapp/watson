@@ -1,0 +1,72 @@
+// The Wolf Hall Cameras card (v751, Horace 12/2/2026). Horace taps Check, Arm or Disarm in the app; the request waits in
+// his own row until this loop takes it (GET /cameras/pending, master key), does it with the same Blink helper the Oracle
+// uses and reports back (POST /cameras/job). Horace only; status and arm/disarm only, never a picture or video.
+//  - It takes a request (Working) BEFORE touching Blink, and the worker lets each be taken once and never after 2 minutes,
+//    so nothing runs twice or late (a disarm asked while this PC was off never happens hours after).
+//  - The yes for a disarm is his tap on "Disarm every camera?" in the app.
+import { WORKER_URL, workerKey } from './knowledge.js';
+import { blink } from './blink.js';
+
+export async function cardFetch(method, p, body, { fetchImpl = fetch, key = workerKey } = {}) {
+  if (p !== '/cameras/pending' && p !== '/cameras/job') throw new Error('The Cameras card only reaches its own routes');
+  const r = await fetchImpl(WORKER_URL + p, {
+    method, headers: { 'X-Worker-Key': key(), 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+  });
+  let json = null; try { json = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, json };
+}
+
+/** Does one request with Blink. Returns the report (without the id). */
+export async function doJob(kind, cams = blink) {
+  try {
+    if (kind === 'status') {
+      const r = await cams.status();
+      return r.ok ? { status: 'Done', text: 'Checked with Blink.', snapshot: { systems: r.systems, hubs: r.hubs, cameras: r.cameras } } : { status: 'Failed', text: r.error };
+    }
+    const r = await cams.arm(kind === 'arm');
+    const armed = typeof r.armed === 'boolean' ? { armed: r.armed } : {};
+    if (!r.ok) return { status: 'Failed', text: r.error, ...armed };
+    if (r.already) return { status: 'Done', text: `It was already ${kind}ed. Nothing was sent.`, ...armed };
+    return r.confirmed ? { status: 'Done', text: `Blink confirms every camera is ${kind}ed.`, ...armed }
+      : { status: 'Failed', text: `Blink did NOT confirm the ${kind}. Check the Blink app.`, ...armed };
+  } catch (e) { return { status: 'Failed', text: `The house PC couldn't finish (${e.name}). Check the Blink app.` }; }
+}
+
+/** One look. True when a request was done. */
+export async function processCard({ fetcher = cardFetch, cams = blink, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
+  const p = await fetcher('GET', '/cameras/pending');
+  if (p.status >= 400) throw new Error(`HTTP ${p.status}`);
+  const job = p.json?.pending;
+  if (!job || !['status', 'arm', 'disarm'].includes(job.kind)) return false;
+  const took = await fetcher('POST', '/cameras/job', { id: job.id, status: 'Working' });
+  if (took.status !== 200 || !took.json?.ok) return false;
+  const report = { id: job.id, ...(await doJob(job.kind, cams)) };
+  for (let n = 1; n <= 3; n++) { // a report can be sent again safely; the Blink request is never sent twice
+    try { const r = await fetcher('POST', '/cameras/job', report); if (r.status < 500) return true; } catch { /* again */ }
+    await wait(3000 * n);
+  }
+  log.warn?.('[cameras] the result could not be sent to Wolf Hall');
+  return true;
+}
+
+export const IDLE_MS = 30000, QUICK_MS = 10000, QUICK_FOR_MS = 5 * 60000;
+export const cardDelay = (now, lastMs) => (now - lastMs < QUICK_FOR_MS ? QUICK_MS : IDLE_MS);
+let started = false;
+export function startCameraCard({ run = processCard, now = Date.now, log = console } = {}) {
+  if (started || process.env.WATSON_CAMERA_CARD === 'off') return false;
+  started = true;
+  let last = -Infinity, said = '';
+  const tick = async () => {
+    let wait = null;
+    try { if (await run()) last = now(); said = ''; } catch (e) {
+      if (/429/.test(e.message)) wait = 120000;
+      else if (/HTTP 404/.test(e.message)) wait = 600000; // Wolf Hall v751 isn't live yet
+      if (said !== e.message && !/fetch failed|aborted|timeout/i.test(e.message)) log.warn?.('[cameras]', e.message);
+      said = e.message;
+    }
+    setTimeout(tick, wait || cardDelay(now(), last)).unref?.();
+  };
+  setTimeout(tick, 6000).unref?.();
+  return true;
+}
