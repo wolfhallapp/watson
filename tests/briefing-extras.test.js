@@ -190,7 +190,7 @@ test('sign-off: a Matrix quote and the same ESV verse the kitchen TV shows', asy
 
 test('sign-off: the morning briefing adds it after the extras, even when there are none', async () => {
   const brief = ROUTINES.find((r) => r.key === 'morningBriefing');
-  assert.match(brief.extra.toString(), /extrasPrompt\(await prepareBriefingExtras\(\)\), signOffPrompt\(\)\]\.filter\(Boolean\)/);
+  assert.match(brief.extra.toString(), /lines = await prepareBriefingExtras\(\)[\s\S]*systemLine\(sys\)[\s\S]*\[extrasPrompt\(lines\), signOffPrompt\(\)\]\.filter\(Boolean\)/); // 12/3: plus the 🧭 System line
   const { signOffPrompt } = await import('../server/briefing-extras.js');
   assert.equal([extrasPrompt([]), signOffPrompt()].filter(Boolean).join('\n\n'), signOffPrompt());
 });

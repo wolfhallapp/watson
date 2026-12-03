@@ -9,6 +9,7 @@ import { dimMonitors } from './monitors.js';
 import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
 import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
+import { refreshSystemState, savedSystemState, renderSystemState } from './system-state.js';
 import { currentSelf, herSelfAction } from './oracle-self.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
@@ -343,6 +344,19 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           } catch (e) {
             return { ...text(`Could not reach the app: ${e.message}`), isError: true };
           }
+        },
+      ),
+      tool(
+        'system_state',
+        'The state of the whole system (12/3, Horace 3A): every agent (last active, when Horace last spoke to it, any question waiting on him), the Night Shift (queue, newest report, branches waiting for his red pill), Wolf Hall (live vs repo version, uncommitted work, failing tests) and the Oracle repo. view = the copy saved this morning; refresh = check again now (tests:true also runs every Wolf Hall test, about 6 minutes). Returns markdown: put it on screen and say the "Needs you" part in a sentence or two. Read-only.',
+        { action: z.enum(['view', 'refresh']), tests: z.boolean().optional() },
+        async ({ action, tests = false }) => {
+          if (action === 'view') {
+            const s = savedSystemState();
+            if (s) return text(renderSystemState(s));
+          }
+          const r = await refreshSystemState({ tests });
+          return text(r.md);
         },
       ),
       tool(

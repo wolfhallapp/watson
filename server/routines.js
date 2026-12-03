@@ -7,7 +7,8 @@ import { state } from './store.js';
 import { DATA_DIR, ROOT } from './config.js';
 import { prepareWeeklyLedger, LEDGER_DIR } from './ledger.js';
 import { prepareWeeklyTrends, TRENDS_DIR } from './trends.js';
-import { prepareBriefingExtras, extrasPrompt, signOffPrompt } from './briefing-extras.js';
+import { prepareBriefingExtras, extrasPrompt, signOffPrompt, centralDay } from './briefing-extras.js';
+import { refreshSystemState, savedSystemState, systemLine } from './system-state.js';
 import { checkSignins } from './signin-watch.js';
 import { uploadChurchFeed } from './church-feed.js';
 import { eveningNote } from './evening-note.js';
@@ -249,6 +250,15 @@ export const ROUTINES = [
     ].join(' '),
   },
   {
+    // State of the system (12/3, Horace 3A): code only, before the briefing. Every agent, the Night Shift, both repos
+    // and the Wolf Hall tests (about 6 minutes), saved to data/system-state.json/.md; the briefing gets one 🧭 line.
+    // Not awaited, so the slow test run never holds up the other routines.
+    key: 'systemState',
+    hour: 6, minute: 0, untilHour: 11,
+    tuesday: { hour: 2, minute: 45 }, // before the 3:15 Tuesday briefing
+    run: () => { refreshSystemState().then((r) => console.log('  ' + r.line)).catch((e) => console.log(`  System state failed: ${e.message}`)); },
+  },
+  {
     // Sign-in watch for deploys (night shift 11/23): 6 PM daily, code only. If wrangler or Netlify says it is
     // signed out on the PC, Horace gets one push so he can sign in before the next deploy.
     key: 'signinWatch',
@@ -332,7 +342,12 @@ export const ROUTINES = [
     // 11/23 (Night Shift #53): The Land, Taylor's Ram, Jake's Accountant and the red-pill count, worked out in code
     // (read-only) and added only when there's something to say. It never throws, so it can't hold up the briefing.
     // 11/24 (Night Shift #124): then the sign-off, a Matrix quote and the ESV verse of the day (worked out in code).
-    extra: async () => [extrasPrompt(await prepareBriefingExtras()), signOffPrompt()].filter(Boolean).join('\n\n'),
+    extra: async () => {
+      const lines = await prepareBriefingExtras();
+      const sys = savedSystemState(); // this morning's system check (12/3), if it finished in time
+      if (sys && sys.day === centralDay()) lines.push(systemLine(sys));
+      return [extrasPrompt(lines), signOffPrompt()].filter(Boolean).join('\n\n');
+    },
     prompt: [
       '[Oracle routine, not from Horace. Work quietly: do not use show_on_screen and keep your reply to one short line.]',
       'Prepare today\'s morning briefing for Horace. Gather what your Morning section lists for the briefing:',
