@@ -165,7 +165,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/usage/report') { handleUsage(req, res, url); return; }
   if (url.pathname.startsWith('/self/')) {
     const ip = clientIp(req);
-    const authOk = (r) => { const ok = !lockedOut(ip) && tokenOk(String(r.headers.authorization || '').replace(/^Bearers+/i, '')); if (!ok) noteFailure(ip, 'her-self request with a bad token'); return ok; };
+    const authOk = (r) => { const ok = !lockedOut(ip) && tokenOk(String(r.headers.authorization || '').replace(/^Bearer\s+/i, '')); if (!ok) noteFailure(ip, 'her-self request with a bad token'); return ok; };
     handleSelf(req, res, url, { self: herSelf, authOk, json, readJson }).catch((e) => json(res, e.status || 500, { error: e.message }));
     return;
   }

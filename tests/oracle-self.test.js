@@ -198,6 +198,11 @@ test('the server refuses to start with an edited core (exit 78) and run.sh doesn
   const src = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
   assert.match(src, /herSelf = await defaultSelf\(\)/);
   assert.match(src, /CoreError\) process\.exit\(78\)/);
+  // 12/3 bug: the /self route's header pattern lost its \s ("Bearers+"), so Horace's real token got 401 and counted
+  // as failed logins. The route must strip "Bearer " exactly as every other route does.
+  const route = src.slice(src.indexOf("startsWith('/self/')"), src.indexOf("startsWith('/self/')") + 400);
+  assert.ok(route.includes(String.raw`replace(/^Bearer\s+/i, '')`), 'the /self route strips "Bearer " correctly');
+  assert.doesNotMatch(src, /Bearers\+/);
   const lib = fs.readFileSync(path.join(ROOT, 'scripts', 'run-lib.sh'), 'utf8');
   assert.match(lib, /\[ "\$1" = 78 \] && return 1/);
 });
