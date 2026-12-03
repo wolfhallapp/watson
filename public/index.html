@@ -22,15 +22,16 @@
       <span>The Oracle</span>
     </div>
     <div class="top-actions">
-      <a class="navlink" href="architect.html" title="Go to the Architect and the Construct">Architect</a>
-      <a class="navlink" href="trinity.html" title="Go to Trinity, your spiritual advisor">Trinity</a>
-      <a class="navlink" href="morpheus.html" title="Go to Morpheus, your guide and journal">Morpheus</a>
-      <a class="navlink" href="keymaster.html" title="Go to the Keymaster, your accountant">Keymaster</a>
-      <a class="navlink" href="persephone.html" title="Go to Persephone, keeper of your casino">Persephone</a>
-      <a class="navlink" href="hub.html" title="The Construct Hub: quests, XP and ranks">Hub</a>
-      <a class="navlink" href="budget.html" title="The Budget Construct: what-if charts of your budget">Budget</a>
-      <a class="navlink" href="usage.html" title="What uses your Claude allowance, by day and by job">Usage</a>
-      <a class="navlink" href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo">Her</a>
+      <!-- One door (front-door step 3, 12/3): Horace talks only to her; the other agents' pages still work at their own addresses. -->
+      <details id="door-menu" class="door-menu">
+        <summary class="navlink" title="Her page, usage and the budget">More</summary>
+        <nav class="door-menu-list" aria-label="More pages">
+          <a href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo">Her</a>
+          <a href="usage.html" title="What uses your Claude allowance, by day and by job">Usage</a>
+          <a href="budget.html" title="The Budget Construct: what-if charts of your budget">Budget</a>
+          <button id="menu-activity" type="button" title="What she is doing: files read, commands run">Activity</button>
+        </nav>
+      </details>
       <span id="conn" class="pill pill-off">Connecting…</span>
       <button id="btn-new" class="ghost" title="Start a new conversation">New chat</button>
       <button id="btn-settings" class="ghost icon" title="Settings" aria-label="Settings">⚙</button>
@@ -74,7 +75,6 @@
         <button data-tab="convo" class="active" role="tab">Conversation</button>
         <button data-tab="screen" role="tab">Screen <b id="screen-dot" class="dot" hidden></b></button>
         <button data-tab="morning" role="tab">Morning</button>
-        <button data-tab="activity" role="tab">Activity</button>
         <button data-tab="reminders" role="tab">Remind</button>
       </nav>
 
@@ -88,7 +88,6 @@
       <nav class="tabs desktop-tabs" role="tablist">
         <button data-tab="screen" class="active" role="tab">Screen</button>
         <button data-tab="morning" role="tab">Morning</button>
-        <button data-tab="activity" role="tab">Activity</button>
         <button data-tab="reminders" role="tab">Reminders</button>
       </nav>
       <div id="tab-screen" class="panel tab-panel active">
@@ -111,7 +110,7 @@
       <div class="approval-kicker" id="approval-level">Needs your OK</div>
       <h2 id="approval-title"></h2>
       <pre id="approval-detail"></pre>
-      <p class="approval-say">Say <b>"yes"</b> or <b>"no"</b>, or tap.</p>
+      <p id="approval-say" class="approval-say">Say <b>"yes"</b> or <b>"no"</b>, or tap.</p>
       <div class="approval-buttons">
         <button id="ap-no" class="danger">No</button>
         <button id="ap-always" class="ghost" hidden>Yes, for this session</button>

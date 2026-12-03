@@ -6,15 +6,19 @@ import crypto from 'node:crypto';
 import { ROOT, config } from './config.js';
 import { workerGetWrites } from './knowledge.js';
 
-// [pattern, level, plain-English reason, keep]. Checked against Bash commands.
+// [pattern, level, plain-English reason, keep, always]. Checked against Bash commands.
 // keep = still asks in trust mode (it deletes or discards something).
+// always = deploys and pushes (front-door step 3, 12/3): asks every time whatever the trust setting, and never
+// offers "Yes, for this session", so his "deploy" or "free your mind" is his own tap on the PC each time.
+const ALWAYS = true;
 const BASH_RULES = [
   [/\bwrangler\b[^|;&]*\bdelete\b/, 'high', 'delete something on Cloudflare', true],
-  [/\bwrangler\b(?![^|;&]*--dry-run)[^|;&]*\b(deploy|rollback|publish)\b/, 'high', 'deploy or change the live Cloudflare worker'],
+  [/\bwrangler\b(?![^|;&]*--dry-run)[^|;&]*\b(deploy|rollback|publish)\b/, 'high', 'deploy or change the live Cloudflare worker', true, ALWAYS],
   [/\bwrangler\b[^|;&]*\bsecret\b/, 'high', 'change a Cloudflare worker secret'],
   [/\bwrangler\b[^|;&]*\b(kv|r2|d1)\b[^|;&]*\b(put|delete|execute|create)\b/, 'high', 'change Cloudflare storage'],
-  [/\bnetlify\b[^|;&]*\bdeploy\b/, 'high', 'deploy the site to Netlify'],
-  [/\bgit\s+push\b/, 'high', 'push code to GitHub'],
+  [/\bnetlify\b[^|;&]*\bdeploy\b/, 'high', 'deploy the site to Netlify', true, ALWAYS],
+  // Also `git -C dir push` and `git --no-pager push`, but not a commit message that mentions "push".
+  [/\bgit(\s+-[Cc]\s+\S+|\s+--[\w-]+(=\S+)?)*\s+push\b/, 'high', 'push code to GitHub', true, ALWAYS],
   [/\bgit\s+(reset\s+--hard|clean\s+-\w*f|branch\s+-D|rebase|filter-branch|stash\s+(drop|clear))\b/, 'medium', 'discard or rewrite git history or changes', true],
   [/\bgit\s+(checkout|restore)\s+(--\s+)?\.(\s|$)/, 'medium', 'discard uncommitted changes', true],
   [/\brm\s+-\w*[rR]/, 'high', 'delete files or folders', true],
@@ -26,7 +30,7 @@ const BASH_RULES = [
   [/\bsudo\b/, 'high', 'run a command as administrator'],
   [/\b(shutdown|reboot|mkfs|dd\s+if=)\b/, 'high', 'run a system-level command', true],
   [/\bgh\s+repo\s+delete\b/, 'high', 'delete a GitHub repo', true],
-  [/\bnpm\s+publish\b/, 'high', 'publish a package'],
+  [/\bnpm\s+publish\b/, 'high', 'publish a package', true, ALWAYS],
   [/\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete|edit)|issue\s+(create|close|comment)|api\s+-X)/, 'medium', 'change something on GitHub'],
   [/\bclaude\s+mcp\s+(add|remove)\b/, 'medium', 'change Claude Code connectors'],
   // Blink (12/1): the camera helper and its sign-in are reached through the blink tool only, so a disarm can't skip his yes.
@@ -59,6 +63,9 @@ export function classify(toolName, input = {}, { trust = config.trust } = {}) {
   return risk.keep ? risk : null;
 }
 
+/** True for deploys and pushes: they ask every time, and "Yes, for this session" is never offered. */
+export function alwaysAsks(toolName, input = {}) { return !!classifyAll(toolName, input)?.always; }
+
 /** For tools Claude Code itself would ask about: null in trust mode unless it sends or deletes. */
 export function trustAllows(toolName, input = {}) {
   if (!config.trust) return false;
@@ -68,7 +75,7 @@ export function trustAllows(toolName, input = {}) {
 function classifyAll(toolName, input) {
   if (toolName === 'Bash') {
     const cmd = String(input.command || '');
-    for (const [re, level, reason, keep] of BASH_RULES) if (re.test(cmd)) return { level, reason, keep: !!keep };
+    for (const [re, level, reason, keep, always] of BASH_RULES) if (re.test(cmd)) return { level, reason, keep: !!keep, ...(always ? { always: true } : {}) };
     return null;
   }
   if (FILE_TOOLS.has(toolName)) {
@@ -139,6 +146,7 @@ export function onApprovalEvent(fn) { broadcast = fn; }
  */
 export function requestApproval({ toolName, input, level, reason, canAlways = false, signal, who = 'The Oracle' }) {
   const id = crypto.randomUUID();
+  if (alwaysAsks(toolName, input)) canAlways = false; // a deploy or push is his tap every time
   const info = {
     id, toolName, level, reason, canAlways, who,
     title: `${who} wants to ${reason}`,
@@ -160,9 +168,13 @@ export function requestApproval({ toolName, input, level, reason, canAlways = fa
   });
 }
 
-export function answerApproval(id, approved, always = false) {
+/**
+ * Only Horace's PC may answer (front-door step 3, his answer 1C on 12/3). index.js passes fromPc, worked out from
+ * the connection itself, never from anything the page says. Any other answer is refused and the card stays open.
+ */
+export function answerApproval(id, approved, always = false, { fromPc = false } = {}) {
   const p = pending.get(id);
-  if (!p) return false;
+  if (!p || !fromPc) return false;
   p.finish({ approved: !!approved, always: !!always && p.info.canAlways });
   return true;
 }

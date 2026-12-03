@@ -362,6 +362,7 @@ function shouldSpeakFor(origin) {
 }
 
 // ── Approvals ──
+let canApprove = true; // the server says so in its welcome (true only on Horace's PC)
 function showApproval() {
   const a = approvals[0];
   if (!a) { $('approval').hidden = true; renderState(); return; }
@@ -370,11 +371,21 @@ function showApproval() {
   $('approval-level').textContent = a.level === 'high' ? 'High risk: needs your OK' : 'Needs your OK';
   $('approval-title').textContent = a.title;
   $('approval-detail').textContent = a.detail;
-  $('ap-always').hidden = !a.canAlways;
+  // Approvals come only from Horace's PC (front-door step 3, his answer 1C on 12/3). Other devices see the card but can only hide it.
+  $('ap-always').hidden = !a.canAlways || !canApprove;
+  $('ap-yes').hidden = !canApprove;
+  $('ap-no').textContent = canApprove ? 'No' : 'Hide';
+  $('approval-say').innerHTML = canApprove ? 'Say <b>"yes"</b> or <b>"no"</b>, or tap.' : 'Approve this on the PC. Only the PC can approve.';
   $('approval-more').textContent = approvals.length > 1 ? `${approvals.length - 1} more waiting after this one.` : '';
   renderState();
 }
 function answerApproval(id, approved, always = false) {
+  if (!canApprove) { // a phone or another device: hide it here; the PC still has it
+    approvals = approvals.filter((a) => a.id !== id);
+    if (approved) addMsg('system', 'Approvals only count from the PC. It is still waiting there.');
+    showApproval();
+    return;
+  }
   send({ type: 'approve', id, approved, always });
   approvals = approvals.filter((a) => a.id !== id);
   voice.speak(approved ? 'Okay.' : 'Okay, I won\'t.', { wakeAfter: false });
@@ -390,7 +401,17 @@ $('ap-always').onclick = () => approvals[0] && answerApproval(approvals[0].id, t
 const peer = { from: AGENT === 'oracle' ? 'architect' : 'oracle', busy: false, last: null };
 const seenKey = (k) => 'seen.' + k;
 const unread = () => !!peer.last && peer.last.at > (store.get(seenKey(peer.from), '') || '');
+// One door (front-door step 3, 12/3): the Oracle's page shows only her, never the Architect's banner.
+const showPeer = AGENT !== 'oracle';
+// The small "More" menu (Oracle page only) closes on a tap outside it or Esc.
+const doorMenu = $('door-menu');
+if (doorMenu) {
+  document.addEventListener('click', (e) => { if (doorMenu.open && !doorMenu.contains(e.target)) doorMenu.open = false; });
+  // Capture phase, so closing the menu doesn't also stop the Oracle (Esc's usual job).
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && doorMenu.open) { e.stopImmediatePropagation(); doorMenu.open = false; doorMenu.querySelector('summary').focus(); } }, true);
+}
 function renderPeer() {
+  if (!showPeer) return;
   let bar = $('peer-banner');
   if (!bar) {
     bar = document.createElement('div');
@@ -415,6 +436,7 @@ function renderPeer() {
   } else bar.hidden = true;
 }
 function onPeer(ev) {
+  if (!showPeer) return;
   if (ev.kind === 'busy') { peer.busy = !!ev.busy; renderPeer(); return; }
   if (ev.kind !== 'say') return;
   peer.last = { at: ev.at, text: ev.text };
@@ -455,6 +477,7 @@ function interrupt() { voice.stopSpeaking(); if (busy) send({ type: 'interrupt' 
 function setConn(on, text) {
   connected = on;
   $('conn').textContent = text;
+  $('conn').title = text; // on small phones the pill is only a dot
   $('conn').className = 'pill ' + (on ? 'pill-on' : 'pill-off');
 }
 
@@ -504,6 +527,7 @@ function onEvent(ev) {
       for (const h of ev.history || []) addMsg(h.role, h.text, h.at);
       $('screen').innerHTML = ev.screens?.length ? '' : `<p class="empty">Diffs, code and lists ${P.name} shows you will appear here.</p>`;
       for (const s of ev.screens || []) addScreen(s, { quiet: true });
+      canApprove = ev.canApprove !== false;
       approvals = ev.approvals || [];
       showApproval();
       renderReminders(ev.reminders || []);
@@ -737,3 +761,6 @@ renderState();
 connect();
 if (settings.micOn && settings.mode === 'handsfree') voice.setEnabled(true);
 if (settings.headset) setHeadsetButton(true); // may wait for the first tap if the browser blocks autoplay
+
+// The Activity panel lives in the "More" menu now (front-door step 3, his answer 7A on 12/3).
+$('menu-activity')?.addEventListener('click', () => { showTab('activity'); const m = $('door-menu'); if (m) m.open = false; });

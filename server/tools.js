@@ -10,6 +10,8 @@ import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
 import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
 import { currentSelf, herSelfAction } from './oracle-self.js';
+import { CREW, SUBRUN_OK, crewHandoff, weekPctFromState } from './crew.js';
+import { recentUtterances } from './utterances.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -426,6 +428,36 @@ export function createWatsonTools(send, currentSessionId = () => null) {
         'Cancel a reminder by its id (from list_reminders).',
         { id: z.string() },
         async ({ id }) => { const ok = reminders.remove(id); send({ type: 'reminders_changed' }); return text(ok ? 'Cancelled.' : 'No reminder with that id.'); },
+      ),
+      // The crew bridge (front-door step 3, 12/3): she is his only door and hands work to the specialists in code.
+      tool(
+        'his_words',
+        "List Horace's last few messages from his PC that can still back a handoff (under 2 hours old, not used yet), each with its id. Use the id as crew_handoff's approvalRef when he OK'd that exact action. Words he said on his phone don't count.",
+        {},
+        async () => {
+          const list = recentUtterances(6);
+          return text(list.length ? list.map((u) => `${u.id} (${formatLocal(new Date(u.at))}): "${u.text.slice(0, 300)}"`).join('\n') : 'Nothing from his PC in the last 2 hours that could back a handoff.');
+        },
+      ),
+      tool(
+        'crew_handoff',
+        `Hand a piece of work, a question or a change request to one of the crew specialists (${Object.values(CREW).filter((c) => c.name !== 'Oracle').map((c) => c.name).join(', ')}). In one call, code writes the specialist's inbox file, the add-only line in crew\\handoffs.md, the Crew Board card (via crew\\board-outbox.jsonl, which Ghost copies) and the Crew Ledger entry (via crew\\ledger-outbox.jsonl). Set run true to have the specialist do it now as a short sub-run and answer you here: allowed for ${[...SUBRUN_OK].map((k) => CREW[k].name).join(', ')} on read or own-record jobs, never past 80% of the week. Deploys, pushes and money moves are always a waiting card for his own session and never run. Put numbers in exactly as the source shows them.`,
+        {
+          to: z.string().describe('The specialist, e.g. "Keymaster" or "Mifune"'),
+          title: z.string().max(90).optional().describe('Short card title'),
+          ask: z.string().min(8).describe('What you want done, in plain words'),
+          builtOn: z.string().describe('The live version, or the balance and the time you read it, or "nothing live" for a plain question'),
+          sources: z.array(z.object({ label: z.string(), url: z.string() })).min(1).describe('Links or paths: Notion row, commit, file or session'),
+          numbers: z.string().optional().describe('Numbers pasted from the source, never retyped'),
+          needsHorace: z.boolean().describe('True when Horace must decide; the card then tells him which session to open'),
+          approvalRef: z.string().optional().describe("Only when he OK'd exactly this: the id of his words from his_words. Code copies the quote; never type it yourself. Never for deploys, pushes or money."),
+          run: z.boolean().optional().describe('Run the specialist now as a sub-run and get its answer back'),
+        },
+        async (args) => {
+          const r = await crewHandoff(args, { weekPct: () => weekPctFromState(state.get().usage) });
+          if (r.ok) send({ type: 'activity', text: `Crew: handed to ${r.card.owner} (card ${r.id}${r.ran ? ', answered' : ''})`, at: new Date().toISOString() });
+          return text(r.message);
+        },
       ),
     ],
   });
