@@ -76,7 +76,7 @@ test('trust mode only asks before sending to other people or deleting', () => {
   const tb = (command) => t('Bash', { command });
   for (const cmd of ['rm -rf _deploy_stage', 'git reset --hard HEAD~1', 'git checkout -- .', 'npx wrangler delete --name x', 'curl -X DELETE https://api.example.com/x', 'gh repo delete wolfhallapp/x'])
     assert.ok(tb(cmd), `should still ask: ${cmd}`);
-  for (const cmd of ['npx wrangler deploy', 'git push origin main', 'npx netlify deploy --prod', 'curl -X POST https://wolf-hall.hall-horace.workers.dev/expense', 'cat .env'])
+  for (const cmd of ['curl -X POST https://wolf-hall.hall-horace.workers.dev/expense', 'cat .env'])
     assert.equal(tb(cmd), null, `should not ask: ${cmd}`);
   for (const tool of ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_Gmail__trash_thread',
     'mcp__claude_ai_Notion__notion-delete-pages', 'mcp__claude_ai_Google_Drive__share_file', 'mcp__claude_ai_Google_Calendar__delete_event', 'mcp__claude_ai_Google_Calendar__respond_to_event'])

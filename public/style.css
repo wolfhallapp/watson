@@ -265,6 +265,15 @@ button.ghost:hover { background: rgba(0, 255, 65, .08); }
 .peer-banner.busy .peer-go { background: transparent; color: var(--green); border: 1px solid rgba(0, 255, 65, .3); box-shadow: none; font-weight: 400; }
 .peer-x { flex: none; background: transparent; color: var(--muted); padding: 4px 8px; }
 @keyframes blink { 50% { opacity: .35; } }
+/* The Oracle's small "More" menu (front-door step 3): Her, Usage, Budget */
+.door-menu { position: relative; }
+.door-menu > summary { list-style: none; cursor: pointer; user-select: none; }
+.door-menu > summary::-webkit-details-marker { display: none; }
+.door-menu > summary::after { content: " ▾"; font-size: 11px; }
+.door-menu[open] > summary { background: rgba(0, 255, 65, .08); }
+.door-menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 140px; padding: 6px; border: 1px solid rgba(0, 255, 65, .3); border-radius: 6px; background: rgba(0, 12, 5, .97); box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+.door-menu-list a, .door-menu-list button { display: block; width: 100%; text-align: left; background: transparent; border: 0; font: inherit; cursor: pointer; color: var(--green); text-decoration: none; padding: 9px 12px; border-radius: 4px; font-size: 14px; }
+.door-menu-list a:hover, .door-menu-list a:focus-visible, .door-menu-list button:hover, .door-menu-list button:focus-visible { background: rgba(0, 255, 65, .1); outline: none; }
 @media (max-width: 860px) {
   .navlink { padding: 5px 8px; font-size: 12px; }
   .peer-banner { margin: 8px 12px 0; flex-wrap: wrap; font-size: 13px; }
@@ -279,3 +288,20 @@ button.ghost:hover { background: rgba(0, 255, 65, .08); }
 
 /* Blink pictures on the Oracle screen */
 .screen-img { display: block; max-width: 100%; height: auto; margin-top: 8px; border-radius: 8px; }
+/* The header and the layout share z-index 1 (the rain layer), so the open menu would sit behind the panels: lift the
+   header only while the menu is open (an approval card still covers it the rest of the time). */
+.top:has(.door-menu[open]) { z-index: 6; }
+/* Small phones (the header used to run past 375 px): the connection pill becomes a coloured dot (its words stay as
+   the tooltip and for screen readers) and the header spacing tightens. */
+@media (max-width: 480px) {
+  .top { padding: 10px 12px; }
+  .brand { gap: 6px; }
+  .brand span { letter-spacing: 1px; font-size: 14px; }
+  .top-actions { gap: 6px; }
+  #conn { position: relative; width: 12px; height: 12px; padding: 0; overflow: hidden; color: transparent; flex: none; }
+  #conn::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: currentColor; }
+  #conn.pill-on::after { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  #conn.pill-off::after { background: var(--amber); }
+  #btn-new { padding: 5px 8px; font-size: 12px; }
+  .door-menu > summary.navlink { padding: 5px 8px; }
+}

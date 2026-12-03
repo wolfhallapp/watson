@@ -8,6 +8,8 @@ import { WebSocketServer } from 'ws';
 import { DATA_DIR, ROOT, config } from './config.js';
 import { WatsonAgent, NIGHT, ROUTINE, APP_WALK } from './agent.js';
 import { answerApproval, onApprovalEvent, pendingApprovals } from './approvals.js';
+import { isPcRequest } from './devices.js';
+import { recordUtterance } from './utterances.js';
 import { startReminderLoop } from './tools.js';
 import { history, reminders, state, screens, SCREEN_LIMIT } from './store.js';
 import { listVoices, synthesize, ttsEnabled, KOKORO_VOICES, synthesizeKokoro, warmKokoro, DESIGNED_VOICES, synthesizeDesigned } from './tts.js';
@@ -448,6 +450,7 @@ wss.on('connection', (ws, req) => {
   let authed = false;
   ws.clientId = null;
   const ip = clientIp(req);
+  const fromPc = isPcRequest(req); // approvals count only from Horace's PC (front-door step 3, his 1C)
   const authTimer = setTimeout(() => { if (!authed) ws.close(4001, 'auth timeout'); }, 5000);
 
   ws.on('message', async (raw) => {
@@ -477,6 +480,7 @@ wss.on('connection', (ws, req) => {
         status: ch.agent.status(),
         history: ch.agent.history.recent(),
         approvals: pendingApprovals(),
+        canApprove: fromPc,
         screens: ch.screens,
         reminders: reminders.all().filter((r) => !r.fired),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
@@ -489,6 +493,9 @@ wss.on('connection', (ws, req) => {
     switch (msg.type) {
       case 'ask': {
         let t = String(msg.text || '').slice(0, 20000);
+        // His exact words, signed and kept by the server before Claude sees them (front-door step 3, 5A):
+        // crew_handoff can cite one by id, and code, never the model, copies the quote.
+        if (ch.key === 'oracle') { try { recordUtterance({ text: t, clientId: ws.clientId, channel: ch.key, fromPc }); } catch (e) { console.warn('  Utterance log:', e.message); } }
         if (ch.key === 'morpheus') t = journalPrompt.frameAnswer(t); // his answer to tonight's journaling prompt
         ch.agent.ask(t, ws.clientId);
         break;
@@ -530,7 +537,12 @@ wss.on('connection', (ws, req) => {
         ws.send(JSON.stringify(reply));
         break;
       }
-      case 'approve': answerApproval(msg.id, msg.approved, msg.always); break;
+      case 'approve':
+        if (!answerApproval(msg.id, msg.approved, msg.always, { fromPc }) && !fromPc) {
+          console.warn(`  Approval answer refused from ${ip}: only the PC can approve.`);
+          ws.send(JSON.stringify({ type: 'notice', text: 'Approvals only count from the PC. It is still waiting there.' }));
+        }
+        break;
       case 'reminders': ws.send(JSON.stringify({ type: 'reminders', reminders: reminders.all().filter((r) => !r.fired) })); break;
       case 'ping': ws.send('{"type":"pong"}'); break;
       case 'voicelog': saveVoiceLog(ws.clientId, req.headers['user-agent'], msg.events); break;
