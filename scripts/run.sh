@@ -18,6 +18,7 @@ while true; do
   code=${PIPESTATUS[0]}
   [ "$stopping" = 1 ] && break
   if ! oracle_should_restart "$code"; then
+    if [ "$code" = 78 ]; then echo "  Her core changed without Horace's re-sign, so the Oracle stays stopped. Re-sign it: node scripts/oracle-self-sign.mjs" | tee -a data/server.log; break; fi
     [ "$code" = 0 ] || [ "$code" = 130 ] || echo "  Another Oracle is already running on port $(oracle_port), so this window stops instead of restarting." | tee -a data/server.log
     break
   fi

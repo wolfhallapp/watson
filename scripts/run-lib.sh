@@ -15,8 +15,9 @@ oracle_answers() {
 # After the server exits with $1: restart it? Not after a clean stop or Ctrl+C, and not when another
 # Oracle already holds the port (this window is a duplicate: before 2026-11-26 it crashed with
 # EADDRINUSE and restarted every 5 seconds forever, 54,165 times in data/server.log).
+# Exit 78: her core (data/oracle-self/core.md) changed without Horace's re-sign; restarting can't fix that (12/3).
 oracle_should_restart() {
-  [ "$1" = 0 ] || [ "$1" = 130 ] && return 1
+  [ "$1" = 0 ] || [ "$1" = 130 ] || [ "$1" = 78 ] && return 1
   oracle_answers "$(oracle_port)" && return 1
   return 0
 }

@@ -34,6 +34,20 @@ import { startNotionBackup } from './notion-backup.js';
 import { snapshotFile, startBlinkPrune } from './blink.js';
 import { blinkLive } from './blink-live.js';
 import { startCameraCard } from './camera-card.js';
+import { defaultSelf, CoreError } from './oracle-self.js';
+import { handleSelf } from './oracle-self-http.js';
+
+// Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
+// folder git doesn't ignore, stops the Oracle here, before anything starts.
+let herSelf;
+try { herSelf = await defaultSelf(); }
+catch (e) {
+  console.error(`
+  The Oracle will not start: ${e.message}
+`);
+  if (e instanceof CoreError) process.exit(78);
+  throw e;
+}
 
 const PUBLIC = path.join(ROOT, 'public');
 const TYPES = {
@@ -149,6 +163,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/sandbox/')) { handleSandbox(req, res, url).catch((e) => json(res, e.status || 500, { error: e.message })); return; }
   if (url.pathname === '/usage/report') { handleUsage(req, res, url); return; }
+  if (url.pathname.startsWith('/self/')) {
+    const ip = clientIp(req);
+    const authOk = (r) => { const ok = !lockedOut(ip) && tokenOk(String(r.headers.authorization || '').replace(/^Bearers+/i, '')); if (!ok) noteFailure(ip, 'her-self request with a bad token'); return ok; };
+    handleSelf(req, res, url, { self: herSelf, authOk, json, readJson }).catch((e) => json(res, e.status || 500, { error: e.message }));
+    return;
+  }
   if (url.pathname === '/tv/state') {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const ip = clientIp(req);

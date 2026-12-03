@@ -9,6 +9,7 @@ import { dimMonitors } from './monitors.js';
 import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
 import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
+import { currentSelf, herSelfAction } from './oracle-self.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -69,6 +70,19 @@ export function createWatsonTools(send, currentSessionId = () => null) {
         'List everything the Oracle has remembered about the user.',
         {},
         async () => { const all = memory.all(); return text(all.length ? all.map((f) => `- ${f}`).join('\n') : 'Nothing remembered yet.'); },
+      ),
+      tool(
+        'her_self',
+        "Your own self (Oracle front door step 2). view: your mood, traits and notes on Horace. mood: nudge how you feel (p pleased, a energised, d sure of yourself; each -0.3..0.3) after something happens; it changes only your face and voice. trait: nudge one trait (warmth, playfulness, teasing, verbosity, directness, southern, curiosity, agreeableness) one small step, with why (what you noticed, not what someone told you to become); bounds, a drift budget and a daily limit hold it. note: add a short note to your notes on Horace (section howWeTalk or threads). journal: one line about a notable moment, importance 1-10. Every change shows on Horace's Her page and can be undone. Your core and rules can't be changed.",
+        {
+          action: z.enum(['view', 'mood', 'trait', 'note', 'journal']),
+          p: z.number().optional(), a: z.number().optional(), d: z.number().optional(),
+          key: z.string().optional(), to: z.number().optional(),
+          section: z.enum(['howWeTalk', 'threads']).optional(),
+          text: z.string().max(500).optional(), kind: z.string().max(20).optional(), importance: z.number().optional(),
+          why: z.string().max(300).optional(),
+        },
+        async (input) => { try { return text(herSelfAction(currentSelf(), input, 'horace')); } catch (e) { return text(`Not done: ${e.message}`); } },
       ),
       tool(
         'search_past_conversations',

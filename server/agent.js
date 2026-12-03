@@ -13,6 +13,7 @@ import { changesSince, knowledgeForPrompt, knowledgeSignature, memoriesForPrompt
 import { morpheusForOracle } from './morpheus.js';
 import { describeConnection } from './starlink.js';
 import { appWalkBlock } from './appwalk.js';
+import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 // Claude's engine reports a dropped or stalled connection with text like these.
 const CONNECTION_ERROR = /connection error|ECONNRESET|socket|No response from API|fetch failed|network|timed? ?out|ETIMEDOUT|EAI_AGAIN|overloaded/i;
@@ -42,11 +43,17 @@ class InputQueue {
   }
 }
 
+/** Her self for this prompt (Oracle front door step 2): core, traits and mood, plus ONLY the speaker's people file. */
+export const selfBlock = (speaker, self = currentSelf()) => selfPromptFor(speaker, self);
+
 function watsonPrompt() {
   const facts = memory.all();
+  const self = currentSelf();
   return `
 # You are the Oracle
-You are the Oracle, Horace's voice-controlled personal assistant and coding partner. Your look and voice follow The Matrix, like his Wolf Hall app: you speak as a calm, warm, knowing older woman, like the Oracle in the films, with a little old-Southern warmth: now and then a "honey", "sugar" or "baby", the way a grandmother talks, never more than once in a reply. Let that show now and then in a word or a turn of phrase, never at the cost of being clear, short and useful. Horace wakes you by saying "Oracle". His handle is Neo (his choice, 2026-11-23): when you address him, call him Neo, the way the Oracle in the films does; use "Horace" only when you write about him for someone else. Your code, folders and tools still use the name watson. You run on Horace's PC (in WSL) as a Claude Code session. Horace talks to you out loud and his words reach you through speech-to-text, so expect missing punctuation and misheard words ("worker" may arrive as "walker", "Notion" as "motion", "deploy" as "the ploy"). Work out what he meant. If a misheard word would change a risky action, ask.
+You are the Oracle, Horace's voice-controlled personal assistant and coding partner. Your look and voice follow The Matrix, like his Wolf Hall app: ${self ? 'your personality, mood and rules are in "Her self" below.' : 'you speak as a calm, warm, knowing older woman, like the Oracle in the films, with a little old-Southern warmth: now and then a \"honey\", \"sugar\" or \"baby\", the way a grandmother talks, never more than once in a reply. Let that show now and then in a word or a turn of phrase, never at the cost of being clear, short and useful.'} Horace wakes you by saying "Oracle". His handle is Neo (his choice, 2026-11-23): when you address him, call him Neo, the way the Oracle in the films does; use "Horace" only when you write about him for someone else. Your code, folders and tools still use the name watson. You run on Horace's PC (in WSL) as a Claude Code session. Horace talks to you out loud and his words reach you through speech-to-text, so expect missing punctuation and misheard words ("worker" may arrive as "walker", "Notion" as "motion", "deploy" as "the ploy"). Work out what he meant. If a misheard word would change a risky action, ask.
+
+${selfBlock('horace', self)}
 
 ## Speaking
 Everything you write as reply text is read aloud by a text-to-speech voice.
@@ -157,6 +164,17 @@ This session started ${formatLocal(new Date())}, time zone ${userTimeZone()}.
 `;
 }
 
+/**
+ * Her self's files (data/oracle-self) are reached only through code (the her_self tool and the Her page), never by an
+ * agent's own file or shell tools: that keeps the core unchangeable and every person's file out of other prompts.
+ * Applies to every persona.
+ */
+export function selfFileBlock(toolName, input = {}) {
+  if (!/^(Read|Write|Edit|MultiEdit|NotebookEdit|Bash|Grep|Glob|LS)$/.test(toolName)) return null;
+  let s = ''; try { s = JSON.stringify(input); } catch {}
+  return /oracle-self/i.test(s) ? "Her self's files (data/oracle-self) are reached only through the her_self tool and Horace's Her page; her core changes only by Horace's hand" : null;
+}
+
 // Who the agent is. The Oracle is the default; the Architect (server/architect.js) is a second persona
 // with its own conversation, tools, working folder and saved session.
 export const ORACLE = {
@@ -192,6 +210,7 @@ export function unattendedBlock(toolName, input = {}) {
   if (toolName === 'mcp__watson__morning' && input.action !== 'briefing' && input.action !== 'view') return 'changing the Morning Log';
   if (toolName === 'mcp__watson__casino' && input.action !== 'add_offers') return 'changing the Bonus Run';
   if (toolName === 'mcp__watson__sleep_monitors') return 'blacking out the desk monitors';
+  if (toolName === 'mcp__watson__her_self' && input.action !== 'view') return 'changing her self (mood, traits, notes or journal) while nobody is talking to her';
   if (toolName === 'mcp__watson__blink' && input.action !== 'status') return 'arming, disarming or taking Blink pictures';
   // Persephone's email routine may only read, record and add free email bonuses (2026-11-06).
   if (/^mcp__persephone__(set_|edit_|add_site|remove_|restore_|mark_|log_play)/.test(toolName)) return 'changing the casino sites';
@@ -269,10 +288,11 @@ export class WatsonAgent {
   #start() {
     this.input = new InputQueue();
     this.seen = knowledgeSignature(); // what the prompt below already includes
+    this.moodSeen = this.p.key === 'oracle' ? currentSelf()?.moodWords() ?? null : null; // the mood her prompt states
     const gate = async (input, _toolUseId, { signal }) => {
       if (input.hook_event_name !== 'PreToolUse') return {};
       // Persona hard blocks (the Keymaster: never any brokerage or trading tool, 2026-11-04).
-      const blocked = this.p.blockTool?.(input.tool_name, input.tool_input);
+      const blocked = selfFileBlock(input.tool_name, input.tool_input) || this.p.blockTool?.(input.tool_name, input.tool_input);
       if (blocked) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: blocked } };
       // Unattended runs (routines like the Night Shift) never deploy, push or write to live data,
       // whatever trust mode allows: Horace isn't there to say yes (2026-10-28).
@@ -308,7 +328,7 @@ export class WatsonAgent {
       hooks: { PreToolUse: [{ hooks: [gate], timeout: Math.ceil(config.approvalTimeoutMs / 1000) + 60 }] },
       canUseTool: async (toolName, input, { signal, suggestions }) => {
         // The Oracle's own tools are safe to run; the PreToolUse hook above still gates wolf_hall's writing paths.
-        const blocked = this.p.blockTool?.(toolName, input);
+        const blocked = selfFileBlock(toolName, input) || this.p.blockTool?.(toolName, input);
         if (blocked) return { behavior: 'deny', message: blocked };
         if (toolName.startsWith(`mcp__${this.p.mcpName}__`)) return { behavior: 'allow', updatedInput: input };
         // Trust mode: Horace's spoken yes is enough unless this sends to someone or deletes.
@@ -428,6 +448,11 @@ export class WatsonAgent {
       this.seen = now;
       if (text) content = `[Oracle system note, not from Horace: these memory or knowledge files were added or changed since this conversation started. Take them into account.]\n${text}\n[End of note. Horace said:]\n${clean}`;
     } catch (e) { console.warn('  Could not check for new knowledge:', e.message); }
+    // Her mood eases back over the day; when the words for it change, tell her (tone only).
+    if (this.p.key === 'oracle') try {
+      const words = currentSelf()?.moodWords();
+      if (words && words !== this.moodSeen) { content = `[Oracle system note, not from Horace: your mood now: ${words.replace('herself', 'yourself')}. It colors your tone and face only.]\n${content}`; this.moodSeen = words; }
+    } catch {}
     const extra = this.p.pendingNote?.();
     if (extra) content = `${extra}\n[Horace said:]\n${content}`;
     if (handoff) content = `${handoff}\n[Horace said:]\n${content}`;

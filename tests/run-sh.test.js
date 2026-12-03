@@ -46,6 +46,7 @@ test('oracle_should_restart: never after a clean stop or Ctrl+C; after a crash o
   try {
     assert.equal(await ask(0, freePort), 'no');
     assert.equal(await ask(130, freePort), 'no');
+    assert.equal(await ask(78, freePort), 'no', 'her core changed without a re-sign: restarting can\'t fix that');
     assert.equal(await ask(1, freePort), 'yes');
     assert.equal(await ask(137, freePort), 'yes', 'the watchdog kills a frozen server with -9; it must come back');
     assert.equal(await ask(1, busy), 'no', 'another Oracle answers on the port');

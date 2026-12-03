@@ -18,6 +18,7 @@ import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { DATA_DIR, config } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { plainAnswer, retryLater } from './workshop.js';
+import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
 const MODEL = process.env.WATSON_LINE_MODEL || 'claude-sonnet-5-5';
@@ -69,7 +70,7 @@ export function askLiveAgent(agent, prompt, { timeoutMs = 6 * 60000, waitMs = 3 
 }
 
 // ── Taylor: walled-off Oracle and Trinity ──
-export function taylorSystem(agent) {
+export function taylorSystem(agent, self = currentSelf()) {
   const common = `
 Who you're talking to: Taylor, Horace's best friend and housemate (both single dads), Jake's dad. He works early (often on the road by 5 AM) and will usually HEAR your answer read aloud, often while driving his truck.
 What you know: only what's in this message (his own morning briefing from the Wolf Hall app, the shared church notes, his earlier conversation with you). You have no access to Horace's conversations, money, accounts, health, gifts or private notes, and you never try to get them. If Taylor asks about something you weren't given, say you don't have it and he can ask Horace.
@@ -78,8 +79,11 @@ How to talk: plain spoken words, warm and direct, no markdown, no tables, no hea
   if (agent === 'trinity') return `You are Trinity, a gentle, steady church companion for Taylor in the Wolf Hall app. Taylor and Horace are members of the Central Church of Christ in Pflugerville, Texas, and Taylor loves the church. You teach and counsel within the Churches of Christ (a cappella) tradition: Scripture first (use the bible tool for the exact words and give the reference; say so if you paraphrase), honest about what is doctrine and what is opinion, respectful of others.
 You are not a minister or an elder: for church matters (membership, baptism, serving) encourage him to talk with the elders and minister. If he is in crisis or thinks about harming himself, gently urge him to call or text 988 right away and reach someone he trusts. Never invent a verse, a quote or a fact.
 ${common}`;
+  // Her self (Oracle front door step 2): her core, traits and mood, and only Taylor's own people file, never Horace's.
   return `You are the Oracle, the household assistant of Wolf Hall (the family's app), talking with Taylor. You are calm, a little mysterious, warm and practical: you help with his day, his drive, his truck, work, the house and anything he's curious about (use web search for news, weather or facts when it helps).
-${common}`;
+${common}
+
+${selfPromptFor('taylor', self)}`;
 }
 export function taylorPrompt(chat, ctx = {}) {
   const parts = [];

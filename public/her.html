@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>Her</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script src="rain.js" defer></script>
+<script type="module" src="her.js"></script>
+<link rel="stylesheet" href="budget.css">
+<link rel="stylesheet" href="her.css">
+</head>
+<body>
+<canvas id="rain" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header class="top">
+    <div><h1>HER</h1><div class="sub">Who the Oracle is right now. She grows on her own inside your bounds; every change is here and can be undone. <span id="sync" class="sync">connecting…</span></div></div>
+    <nav><a href="/">Oracle</a><a href="usage.html">Usage</a><button id="refresh" title="Read her self again">⟳ Refresh</button></nav>
+  </header>
+
+  <div class="grid2 top2">
+    <section class="panel" aria-labelledby="h-mood">
+      <h2><span id="h-mood">MOOD</span><span class="dim" id="moodWhen"></span></h2>
+      <div class="mood">
+        <svg id="plane" viewBox="-110 -110 220 220" role="img" aria-label="Her mood on a plane: pleased left to right, energised bottom to top"></svg>
+        <div class="mstats">
+          <p class="reading" id="reading">…</p>
+          <div id="pad"></div>
+          <p class="note" id="moodNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-core">
+      <h2><span id="h-core">CORE</span><span class="badge" id="coreBadge">…</span></h2>
+      <p class="note" id="coreMeta"></p>
+      <details class="core"><summary>Read her core (read-only)</summary><pre id="coreText"></pre></details>
+      <p class="note">Only you change her core: edit <code>data/oracle-self/core.md</code> by hand, then re-sign it in a terminal with <code>node scripts/oracle-self-sign.mjs</code>. She won't start on an unsigned core.</p>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="h-traits">
+    <h2><span id="h-traits">TRAITS</span><span class="ctl"><span id="budgetLbl" class="dim"></span><span class="meter" aria-hidden="true"><i id="budgetBar"></i></span></span></h2>
+    <div id="traits" class="traits"></div>
+    <p class="note" id="traitNote">Each slider runs only between that trait's floor and ceiling. The tick is her starting point. Moves also stay inside the trait's share of the drift budget.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-people">
+    <h2><span id="h-people">PEOPLE</span><span class="dim">Only the file of whoever is talking ever goes into her prompt.</span></h2>
+    <div id="people" class="people"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel" aria-labelledby="h-time">
+      <h2><span id="h-time">TIMELINE</span>
+        <form id="restore" class="ctl"><label for="rdate">Restore her as of</label><input id="rdate" type="date" required><button class="warn">Restore</button></form>
+      </h2>
+      <ol id="timeline" class="timeline"></ol>
+    </section>
+    <section class="panel" aria-labelledby="h-journal">
+      <h2><span id="h-journal">JOURNAL</span><span class="dim">add-only</span></h2>
+      <ol id="journal" class="journal"></ol>
+    </section>
+  </div>
+  <p class="foot">Her self lives only on this PC, in data/oracle-self (never in git).</p>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="login" id="login" hidden><form id="lf"><b class="lt">Jack in</b><p class="lp">This page is Horace's only. Paste your access token (the <code>WATSON_TOKEN</code> in the Oracle's <code>.env</code>), or open the Oracle on this device once and come back.</p><input id="tok" type="password" placeholder="Access token" autocomplete="off"><button>Connect</button></form></div>
+</body>
+</html>
