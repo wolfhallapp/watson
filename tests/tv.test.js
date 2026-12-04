@@ -13,7 +13,7 @@ const away = { ok: true, on: true, phase: 'before', leave: '2026-11-25T12:00', b
 const get = async (p) => ({ status: 200, body: JSON.stringify(p === '/dayahead' ? day : away) });
 
 test('no money or bills ever reach the TV', async () => {
-  const s = await tvState({ get, weather: async () => ({ short: '41°F, partly cloudy' }), now: new Date(2026, 10, 23, 20) });
+  const s = await tvState({ get, weather: async () => ({ short: '41°F, partly cloudy' }), now: new Date(2026, 10, 23, 20), sources: false });
   const all = JSON.stringify(s);
   assert.doesNotMatch(all, /\$|T-Mobile|Pool|payday|Spend/);
   assert.deepEqual(s.today, ['Ephesians class tonight']);
@@ -74,7 +74,7 @@ test('three different verses and three facts a day, and tomorrow is different', 
   assert.equal(new Set(a.map((v) => v.ref)).size, 3);
   assert.notDeepEqual(a.map((v) => v.ref), b.map((v) => v.ref));
   assert.ok(VERSES.length >= 40 && FACTS.length >= 25);
-  assert.equal(new Set(factsOfDay(new Date(2026, 10, 24))).size, 3);
+  assert.equal(new Set(factsOfDay(new Date(2026, 10, 24))).size, 5);
   for (const f of FACTS) assert.doesNotMatch(f, /\$|bill|pool|budget|money|casino|health|gift/i);
 });
 test('sunrise and sunset for central Texas on Nov 24 are about 7:03 AM and 5:32 PM', () => {
@@ -127,4 +127,54 @@ test('slides, photos and commercials never land two in a row on the TV', async (
     assert.equal(out.filter((c) => c[0] === 'm').length, Math.min(M, L - 1));
     for (let j = 0; j < out.length; j++) assert.ok(!(out[j][0] === 'm' && out[(j + 1) % out.length][0] === 'm'), `L=${L} M=${M} at ${j}`);
   }
+});
+
+// 12/3: On this day, sports and traffic stay family-safe and private.
+test('On this day: checked list first, and grim Wikipedia events never show', async () => {
+  const { onThisDay, ON_THIS_DAY, MORE_FACTS } = await import('../server/tv-extra.js');
+  assert.equal(onThisDay(new Date(2026, 11, 29)).text, ON_THIS_DAY['12-29'][1]);
+  assert.equal(Object.keys(ON_THIS_DAY).length, 62);
+  const wiki = [{ year: 2014, text: 'A school shooting took place.' }, { year: 2010, text: 'A sculpture was sold for £65 million.' }, { year: 1959, text: 'Barbie made her debut at a New York toy fair.' }];
+  assert.deepEqual(onThisDay(new Date(2027, 2, 9), wiki), { date: 'March 9', year: '1959', text: 'Barbie made her debut at a New York toy fair.' });
+  assert.equal(onThisDay(new Date(2027, 2, 9), wiki.slice(0, 2)), null);
+  assert.equal(new Set(MORE_FACTS).size, MORE_FACTS.length);
+});
+test('sports: records and games only, and out-of-season teams drop off', async () => {
+  const { teamLine } = await import('../server/tv-extra.js');
+  const now = new Date('2026-12-03T18:00:00Z');
+  const team = (h, a) => ({ team: { abbreviation: h }, homeAway: 'home' }) && [{ team: { abbreviation: h, shortDisplayName: h }, homeAway: 'home', score: { value: 20 } }, { team: { abbreviation: a, shortDisplayName: a }, homeAway: 'away', score: { value: 17 } }];
+  const info = { team: { abbreviation: 'DAL', record: { items: [{ summary: '5-7' }] }, nextEvent: [{ date: '2026-12-08T01:15Z', competitions: [{ status: { type: { completed: false } }, competitors: team('SEA', 'DAL'), odds: [{ details: 'DAL -3' }] }] }] } };
+  const sched = { events: [{ date: '2026-11-27T21:30Z', competitions: [{ status: { type: { completed: true } }, competitors: team('DAL', 'PHI') }] }] };
+  const l = teamLine({ name: 'Cowboys', icon: '🏈' }, info, sched, now);
+  assert.equal(l.record, '5-7'); assert.match(l.last, /^Won 20–17 vs PHI$/); assert.match(l.next, /at SEA$/);
+  assert.doesNotMatch(JSON.stringify(l), /-3|odds|spread/);
+  assert.equal(teamLine({ name: 'X' }, { team: { abbreviation: 'DAL', nextEvent: [] } }, { events: [{ date: '2026-02-01T00:00Z', competitions: sched.events[0].competitions }] }, now), null);
+});
+test('traffic: nothing without the private file, and only names and minutes when it is there', async () => {
+  const { trafficReport } = await import('../server/tv-extra.js');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const morning = new Date('2026-12-08T12:30:00Z'); // Tuesday 6:30 AM Central
+  assert.equal(await trafficReport(morning, { file: path.join(os.tmpdir(), 'no-such-traffic.json') }), null);
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tr-')), 'traffic.json');
+  fs.writeFileSync(f, JSON.stringify({ key: 'k', from: [1, 2], to: [{ name: 'Taylor\'s office', at: [3, 4] }, { name: 'Horace\'s office', at: [5, 6], days: [2] }, { name: 'Sunday only', at: [7, 8], days: [0] }] }));
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ routes: [{ summary: { travelTimeInSeconds: 2700, trafficDelayInSeconds: 600 } }] }) });
+  const r = await trafficReport(morning, { file: f, fetchImpl });
+  assert.deepEqual(r, [{ name: 'Taylor\'s office', min: 45, delay: 10, level: 'slow' }, { name: 'Horace\'s office', min: 45, delay: 10, level: 'slow' }]);
+  assert.equal(await trafficReport(new Date('2026-12-08T17:00:00Z'), { file: f, fetchImpl }), null, 'not at 11 AM');
+});
+test('traffic: addresses are looked up once and saved in the private file', async () => {
+  const { trafficReport } = await import('../server/tv-extra.js');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tr-')), 'traffic.json');
+  fs.writeFileSync(f, JSON.stringify({ key: 'k', from: '1 Home Rd', to: [{ name: 'Work', address: '2 Work St' }] }));
+  const calls = [];
+  const fetchImpl = async (u) => { calls.push(u); return { ok: true, json: async () => u.includes('/geocode/') ? { results: [{ position: { lat: 30.1, lon: -97.1 } }] } : { routes: [{ summary: { travelTimeInSeconds: 3000, trafficDelayInSeconds: 1200 } }] } }; };
+  const morning = new Date('2026-12-08T12:30:00Z');
+  assert.deepEqual(await trafficReport(morning, { file: f, fetchImpl }), [{ name: 'Work', min: 50, delay: 20, level: 'heavy' }]);
+  const saved = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.deepEqual(saved.from, [30.1, -97.1]); assert.deepEqual(saved.to[0].at, [30.1, -97.1]);
+  calls.length = 0; await trafficReport(morning, { file: f, fetchImpl });
+  assert.equal(calls.filter((u) => u.includes('/geocode/')).length, 0);
+  fs.writeFileSync(f, JSON.stringify({ key: 'PASTE_KEY_HERE', from: 'x', to: [] }));
+  assert.equal(await trafficReport(morning, { file: f, fetchImpl }), null);
 });

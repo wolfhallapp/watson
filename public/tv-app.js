@@ -137,6 +137,16 @@
     if (s.packing && s.packing.length) cards.push('<h2>Before we leave</h2><ul class="lines">' + s.packing.map((t) => '<li>☐ ' + esc(t) + '</li>').join('') + '</ul>');
     if (s.shipped) cards.push('<h2>New in Wolf Hall · ' + esc(s.shipped.version) + '</h2><ul class="lines">' + s.shipped.items.map((t) => '<li>✦ ' + esc(t.charAt(0).toUpperCase() + t.slice(1)) + '</li>').join('') + '</ul>');
     if (s.facts && s.facts[2]) cards.push('<h2>Did you know?</h2><div class="fact">' + esc(s.facts[2]) + '</div>');
+    // 12/3 (Horace: sports, more facts, On this day, traffic and other news).
+    if (s.onThisDay) cards.push('<h2>On this day · ' + esc(s.onThisDay.date) + '</h2><div class="fact"><b class="yr">' + esc(s.onThisDay.year) + '</b> ' + esc(s.onThisDay.text) + '</div>');
+    if (s.sports) for (let i = 0; i < s.sports.length; i += 4) cards.push('<h2>Texas sports</h2><ul class="lines sports">' + s.sports.slice(i, i + 4).map((t) => '<li><b>' + esc(t.icon + ' ' + t.name) + (t.record ? ' · ' + esc(t.record) : '') + '</b>'
+      + (t.last ? 'Last: ' + esc(t.last) : '') + (t.last && t.next ? ' &nbsp;·&nbsp; ' : '') + (t.next ? 'Next: ' + esc(t.next) : '') + '</li>').join('') + '</ul>');
+    if (s.facts && s.facts[3]) cards.push('<h2>Did you know?</h2><div class="fact">' + esc(s.facts[3]) + '</div>');
+    if (s.traffic) cards.push('<h2>Traffic report</h2><ul class="lines">' + s.traffic.map((r) => '<li><b>' + (r.level === 'heavy' ? '🔴' : r.level === 'slow' ? '🟡' : '🟢') + ' ' + esc(r.name) + ' · ' + esc(r.min) + ' min</b>'
+      + (r.delay >= 1 ? esc(r.delay) + ' min slower than usual' : 'Roads are clear') + '</li>').join('') + '</ul>');
+    if (s.kitchenTip) cards.push('<h2>Pappy&rsquo;s kitchen tip</h2><div class="fact">🍳 ' + esc(s.kitchenTip) + '</div>');
+    if (s.facts && s.facts[4]) cards.push('<h2>Did you know?</h2><div class="fact">' + esc(s.facts[4]) + '</div>');
+    if (s.petTip) cards.push('<h2>Pet corner</h2><div class="fact">🐾 ' + esc(s.petTip) + '</div>');
     if (verses[2]) cards.push(verseCard(verses[2]));
     // 11/24 (Horace: "intermix the commercials and slides so they are not in a row"): slides, photos and commercials
     // take turns, and each lands between information cards, never two in a row.

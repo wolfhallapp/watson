@@ -45,6 +45,7 @@
   .sky b { font-size: 2.6vw; color: #fff; font-weight: 300; }
   .sky span { font-size: 1.4vw; color: var(--g2); letter-spacing: .1em; }
   .fact { font-size: 3.6vw; line-height: 1.35; color: #fff; max-width: 82vw; }
+  .fact .yr { color: #ffd54a; margin-right: .4em; }
   .space { display: grid; grid-template-columns: 1.2fr 1fr; gap: 2.5vw; height: calc(100% - 6vh); }
   .space img { width: 100%; height: 100%; object-fit: cover; border-radius: 1.2vw; }
   .space b { font-size: 2.6vw; color: #fff; display: block; margin-bottom: 2vh; }

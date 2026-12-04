@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { workerGet } from './knowledge.js';
 import { houseWeather } from './weather.js';
+import { MORE_FACTS, onThisDay, kitchenTipOfDay, petTipOfDay, texasSports, trafficReport } from './tv-extra.js';
 
 const cache = new Map();
 async function cached(key, ms, fn) {
@@ -130,29 +131,31 @@ export const FACTS = [
   'Your heart beats about 100,000 times a day.',
   'Dogs can smell about 10,000 to 100,000 times better than people.',
   'Cats spend about two thirds of their lives asleep.',
-  'The Lone Star flag is the only US state flag that once flew over an independent nation.',
+  'The Lone Star flag was adopted in 1839, when Texas was still its own country, the Republic of Texas.',
   'Sound travels about four times faster in water than in air.',
   'A single cloud can weigh more than a million pounds.',
   'Bananas are berries, but strawberries are not.',
   'The Eiffel Tower can grow about six inches taller in summer heat.',
   'Armadillos can hold their breath for about six minutes.',
-  'The longest river in Texas wholly inside the state is the Brazos.',
+  'The Colorado River, which runs through Austin, is the longest river that starts and ends in Texas.',
   'Sea otters hold hands while they sleep so they do not drift apart.',
   'There are more trees on Earth than stars in the Milky Way.',
   'A day on Venus is longer than a year on Venus.',
-  'The first cup of coffee in Texas likely arrived with Spanish missions in the 1700s.',
+  'The San Antonio River Walk opened in 1941.',
   'Hummingbirds are the only birds that can fly backwards.',
   'An adult has 206 bones; a newborn baby has about 300 that fuse as they grow.',
   'The Gutenberg Bible, printed around 1455, was one of the first books printed with movable type in Europe.',
   'The Bible has been translated, in whole or in part, into more than 3,000 languages.',
-  'Pickup trucks have been the best-selling vehicles in America for over 40 years.',
+  'The Ford F-Series pickup has been America’s best-selling vehicle for more than 40 years.',
   'Chess has more possible games than there are atoms in the observable universe.',
   'A barbecue brisket can smoke for 12 hours or more.',
   'The Dallas Cowboys have won five Super Bowls.',
 ];
-export function factsOfDay(now = new Date(), n = 3) {
+// 12/3: plus MORE_FACTS (tv-extra.js), five a day.
+export const ALL_FACTS = FACTS.concat(MORE_FACTS);
+export function factsOfDay(now = new Date(), n = 5) {
   const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
-  return Array.from({ length: n }, (_, i) => FACTS[(day * n + i * 11) % FACTS.length]);
+  return Array.from({ length: n }, (_, i) => ALL_FACTS[(day * n + i * 11) % ALL_FACTS.length]);
 }
 
 // Sunrise and sunset (NOAA's simple formula) for central Texas: Austin's public city center, never the house.
@@ -281,13 +284,18 @@ export async function spaceImage({ fetchImpl = fetch } = {}) {
   });
 }
 
-export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir } = {}) {
+export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources } = {}) {
   const [wx, day, away, school, space] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
     cached('school', 60 * 60000, async () => { const r = await get('/school'); const d = JSON.parse(r.body); return schoolCard(d, now); }),
     cached('space', 6 * 3600000, async () => spacePicture()),
+  ]);
+  // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
+  const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
+    cached('sports', 30 * 60000, async () => texasSports(now)),
+    cached('traffic', 15 * 60000, async () => trafficReport(now)),
   ]);
   const w = wx?.short;
   const weekLines = publicLines(day?.week?.lines).filter((t) => !/^weather/i.test(t));
@@ -303,6 +311,11 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     verse: verseOfDay(now),
     verses: versesOfDay(now),
     facts: factsOfDay(now),
+    onThisDay: onThisDay(now),
+    kitchenTip: kitchenTipOfDay(now),
+    petTip: petTipOfDay(now),
+    sports: sports && sports.length ? sports : null,
+    traffic: traffic || null,
     forecast: forecastCard(wx?.periods, wx?.alerts),
     sky: { ...sunTimes(now), moon: moonPhase(now) },
     school: school || null,
