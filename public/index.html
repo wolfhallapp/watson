@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="oracle-morning.css">
   <script type="module" src="app.js"></script>
   <script type="module" src="oracle-desk.js"></script>
+  <script type="module" src="crew-board.js"></script>
   <script src="morning.js" defer></script>
 </head>
 <body class="oracle-page">
@@ -52,6 +53,7 @@
           <a href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo">Her</a>
           <a href="usage.html" title="What uses your Claude allowance, by day and by job">Usage</a>
           <a href="budget.html" title="The Budget Construct: what-if charts of your budget">Budget</a>
+          <button id="menu-crew" type="button" title="Every crew card: what each specialist is on, what waits on you, what's done">Crew Board <b id="cb-menu-n" class="count" hidden></b></button>
           <button id="menu-activity" type="button" title="What she is doing: files read, commands run">Activity</button>
           <button id="btn-settings" type="button" title="Voice, mic and headset settings">Settings</button>
         </nav>
@@ -174,6 +176,25 @@
       <div id="approval-more" class="approval-more"></div>
     </div>
   </div>
+
+  <!-- The full Crew Board (12/3, Horace's yes): every card in crew\board-outbox.jsonl, read-only. Ghost's Notion copy is the backup. -->
+  <dialog id="crew-board" class="crew-board" aria-labelledby="cb-title">
+    <div class="cb-top">
+      <div>
+        <h2 id="cb-title">Crew Board</h2>
+        <p id="cb-meta" class="small">Loading…</p>
+      </div>
+      <button id="cb-close" class="ghost" type="button">Close</button>
+    </div>
+    <nav id="cb-filters" class="cb-filters" aria-label="Show">
+      <button type="button" data-f="all" class="active">All</button>
+      <button type="button" data-f="waiting">Needs you <b id="cb-n-waiting" class="count" hidden></b></button>
+      <button type="button" data-f="open">Open</button>
+      <button type="button" data-f="done">Done</button>
+    </nav>
+    <div id="cb-body" class="cb-body"><p class="empty cb-empty">Loading the board…</p></div>
+    <p class="small cb-tip">Read straight from the crew outbox on this PC; Ghost's copy on the Notion Crew Board is the backup. Approvals never happen here.</p>
+  </dialog>
 
   <dialog id="settings" class="settings">
     <form method="dialog">
