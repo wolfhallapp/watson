@@ -538,7 +538,14 @@ wss.on('connection', (ws, req) => {
         // crew_handoff can cite one by id, and code, never the model, copies the quote.
         if (ch.key === 'oracle') { try { recordUtterance({ text: t, clientId: ws.clientId, channel: ch.key, fromPc }); } catch (e) { console.warn('  Utterance log:', e.message); } }
         if (ch.key === 'morpheus') t = journalPrompt.frameAnswer(t); // his answer to tonight's journaling prompt
-        // "Go lite" / "go full" (Horace 12/3): switch her presence face without asking Claude.
+        // "Go lite" / "go full" (Horace 12/3): switch her presence face without asking Claude. "Keep your face on" /
+        // "face stay" (12/3 night): up until he says otherwise ("go full" hands her back to the normal rules).
+        const stay = ch.key === 'oracle' && face && /^\s*(?:(?:hey\s+)?(?:the\s+)?oracle[\s,.!-]*)?(?:please\s+)?(?:keep\s+(?:your|her)\s+face\s+(?:on|up)|face\s+stay|go\s+stay)[\s.!]*$/i.test(t);
+        if (stay) {
+          const ok = face.mode('stay');
+          ws.send(JSON.stringify({ type: 'notice', text: ok ? 'Stay: her face stays up until you say "go full" or "go lite". Only GPU heat (85 C) or memory at 90% can close her.' : 'Her face is not linked right now (the Face Lab is not running).' }));
+          break;
+        }
         const fm = ch.key === 'oracle' && face && /^\s*(?:(?:hey\s+)?(?:the\s+)?oracle[\s,.!-]*)?(?:please\s+)?go\s+(lite|light|full)(?:\s+(?:mode|face))?[\s.!]*$/i.exec(t);
         if (fm) {
           const m = /full/i.test(fm[1]) ? 'full' : 'lite';

@@ -188,11 +188,15 @@ async function pidAlive(pid) {
   return !!out && new RegExp(`^"OracleFace\\.exe","${pid}"`, 'im').test(out);
 }
 
-/** The one persisted setting: 'full' (her face is up whenever the card is free) or 'lite' (light face only). */
-export function readFaceMode() { const m = readJson(MODE_FILE); return m?.mode === 'lite' ? 'lite' : 'full'; }
+/** The one persisted setting: 'full' (her face is up whenever the card is free), 'lite' (light face only) or 'stay'
+ *  (Horace 12/3 night: "keep her face available until I say otherwise": up always; she never steps aside for Tank or
+ *  a short card, and only the two hardware safeties, GPU 85 C and memory commit 90%, can still close her). */
+export const FACE_MODES = ['full', 'lite', 'stay'];
+export const faceMode = (m) => (FACE_MODES.includes(m) ? m : 'full');
+export function readFaceMode() { const m = readJson(MODE_FILE); return faceMode(m?.mode); }
 export function writeFaceMode(mode, by = '') {
   fs.mkdirSync(path.dirname(MODE_FILE), { recursive: true });
-  fs.writeFileSync(MODE_FILE, JSON.stringify({ mode: mode === 'lite' ? 'lite' : 'full', by, at: new Date().toISOString() }, null, 2));
+  fs.writeFileSync(MODE_FILE, JSON.stringify({ mode: faceMode(mode), by, at: new Date().toISOString() }, null, 2));
 }
 
 /**
@@ -219,6 +223,11 @@ export function createFaceKeeper({ log = (...a) => console.log('[face]', ...a), 
 
   function blockers() {
     const b = [];
+    if (mode === 'stay') { // only the hardware safeties
+      if (trip.still) b.push(`GPU ${guard?.tempC} C (still picture)`);
+      if (trip.commit) b.push(`commit ${guard?.commitPct}%`);
+      return b;
+    }
     if (mode === 'lite') b.push('face: lite');
     if (held) b.push(`Tank turn held by ${held.who}${held.job ? ` (${held.job})` : ''}`);
     if (yreq) b.push(`Tank yield request from ${yreq.by || '?'}${yreq.job ? ` (${yreq.job})` : ''}`);
@@ -347,7 +356,7 @@ export function createFaceKeeper({ log = (...a) => console.log('[face]', ...a), 
     const b = blockers();
     if (!b.length) return false;
     clearSince = null;
-    if (b.some((x) => x !== 'face: lite')) waitAfterTurn = true; // after a turn or a guard she waits 30 s to return
+    if (b.some((x) => x !== 'face: lite') && mode !== 'stay') waitAfterTurn = true; // after a turn or a guard she waits 30 s to return
     if (running() && !leaving && !launching) stepAside(b.join('; '));
     return true;
   }
@@ -364,6 +373,12 @@ export function createFaceKeeper({ log = (...a) => console.log('[face]', ...a), 
     if (running() || !launch) { clearSince = null; return; }
     // Free. After a turn or a guard: wait 30 s, then a fresh reading must show room for her.
     clearSince ??= now;
+    if (mode === 'stay') { // up always: no wait for room or for Tank, just a pause after a failed launch
+      if (now - lastLaunchFail < 30000) return;
+      waitAfterTurn = false;
+      doLaunch('stay: Horace keeps her face up');
+      return;
+    }
     if (waitAfterTurn && now - clearSince < RETURN_WAIT_MS) return;
     if (now - lastLaunchFail < 120000) return;
     if (!guard || guard.at < clearSince + (waitAfterTurn ? RETURN_WAIT_MS : 0)) { if (!guardBusy) { lastGuardRead = Date.now(); await readGuards(); } return; }
@@ -392,7 +407,7 @@ export function createFaceKeeper({ log = (...a) => console.log('[face]', ...a), 
     attach(b) {
       bridge = b;
       let helloPid = null;
-      b.on('hello', (m) => { if (m.pid) { helloPid = m.pid; setYield(m.pid); } ev.emit('status', status()); });
+      b.on('hello', (m) => { if (m.pid) { helloPid = m.pid; setYield(mode === 'stay' ? null : m.pid); } ev.emit('status', status()); });
       b.on('down', () => {
         if (!leaving) waitAfterTurn = true; // she closed or crashed on her own: no instant relaunch loop
         const was = helloPid;
@@ -406,9 +421,10 @@ export function createFaceKeeper({ log = (...a) => console.log('[face]', ...a), 
       return keeper;
     },
     setMode(m, by = '') {
-      m = m === 'lite' ? 'lite' : 'full';
+      m = faceMode(m);
       if (m === mode) return status();
       mode = m; writeFaceMode(m, by);
+      setYield(m === 'stay' ? null : (bridge?.up && appPid()) || null); // stay: Tank may not close her
       log(`face: ${m}${by ? ` (by ${by})` : ''}`);
       waitAfterTurn = false; clearSince = null; lastLaunchFail = 0; // full again: she comes back as soon as there is room
       ev.emit('status', status());

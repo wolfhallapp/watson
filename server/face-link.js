@@ -7,7 +7,7 @@
 //
 //   const face = createFaceLink({ log, onEvent });
 //   face.say(text) -> true if her face will speak it      face.state('thinking'|'listening'|'idle'|'waking'|'asleep')
-//   face.wake()    face.mode('full'|'lite')    face.cut()    face.status() -> { lab, up, asleep, mode, allow, blockers }
+//   face.wake()    face.mode('full'|'lite'|'stay')    face.cut()    face.status() -> { lab, up, asleep, mode, allow, blockers }
 // Events (onEvent): { type: 'face_status', ... }, { type: 'face_spoken', turn } (every phrase of the turn has played),
 //   { type: 'face_fallback', text } (phrases her face did not play: the page speaks them).
 import fs from 'node:fs';
@@ -131,7 +131,7 @@ export function createFaceLink({ log = (...a) => console.log('  Face:', ...a), o
     state(s) { if (asleep && s !== 'waking') return; send({ type: 'face', op: 'state', state: s }); },
     wake() { asleep = false; const ok = send({ type: 'face', op: 'state', state: 'waking' }); pushStatus(); return ok; },
     sleep() { asleep = true; const ok = send({ type: 'face', op: 'state', state: 'asleep' }); pushStatus(); return ok; },
-    mode(m) { return send({ type: 'face', op: 'mode', mode: m === 'lite' ? 'lite' : 'full' }); },
+    mode(m) { return send({ type: 'face', op: 'mode', mode: ['lite', 'stay'].includes(m) ? m : 'full' }); },
     cut() { clearTimeout(pendingSay); queue = []; if (turn) turn.spoken = true; return send({ type: 'face', op: 'cut' }); },
     refresh() { return send({ type: 'face', op: 'status' }); },
     /** The agent finished: back to idle unless she is still speaking a reply. */
