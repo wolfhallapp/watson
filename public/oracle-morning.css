@@ -1,0 +1,10 @@
+/* The Morning tab on her own page (rework 12/3): morning.css is written for the Matrix theme; these
+   rules swap its green glow for her colours. Only index.html loads this file. */
+.oracle-page .mn h4 { font-family: var(--her-font); letter-spacing: .5px; text-transform: none; color: var(--accent); text-shadow: none; font-size: 22px; }
+.oracle-page .mn h5 { color: var(--accent); }
+.oracle-page .mn-badge.on { color: var(--ink); background: var(--accent); border-color: var(--accent); box-shadow: none; }
+.oracle-page .mn-brief { background: color-mix(in srgb, var(--accent) 6%, transparent); border-color: var(--line); border-radius: 12px; font-family: var(--her-font); }
+.oracle-page .mn-card { border-radius: 12px; border-color: var(--line2); }
+.oracle-page .mn-grid { grid-template-columns: 1fr; }
+.oracle-page .mn input[type="text"], .oracle-page .mn input[type="number"], .oracle-page .mn input[type="time"], .oracle-page .mn textarea { background: var(--bg); border-color: var(--line); border-radius: 8px; }
+.oracle-page .mn input:focus, .oracle-page .mn textarea:focus { outline: 1px solid var(--accent); }

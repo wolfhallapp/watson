@@ -13,6 +13,7 @@ import { refreshSystemState, savedSystemState, renderSystemState } from './syste
 import { currentSelf, herSelfAction } from './oracle-self.js';
 import { CREW, SUBRUN_OK, crewHandoff, weekPctFromState } from './crew.js';
 import { recentUtterances } from './utterances.js';
+import { desk } from './desk.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -36,15 +37,74 @@ export function createWatsonTools(send, currentSessionId = () => null) {
     tools: [
       tool(
         'show_on_screen',
-        'Show something on the Oracle screen instead of reading it aloud: diffs, code, lists, tables, long explanations, links. Use this whenever the content is longer than a sentence or two or is hard to listen to. The screen keeps the latest few items.',
+        'Put something on your desk, the big middle space of his Oracle page, instead of reading it aloud: what you are working on, diffs, code, lists, tables, links, choices, mockups. Use it whenever the content is longer than a sentence or two or is hard to listen to. '
+          + 'Choices: write numbered questions with lettered options on their own lines ("1. Which layout?" then "- A) Wide" "- B) Narrow"); his page turns the letters into buttons and sends you his picks like "1A 2B". '
+          + 'Mockups: format "html" shows a whole small HTML page (inline <style> allowed, no scripts, no outside links or images) in a frame, for designs and options he can look at. '
+          + 'The desk wipes itself clean: when he marks an item handled it leaves the desk and goes into the log. Clear your own items with desk_handled once they are dealt with.',
         {
           title: z.string().describe('Short heading, e.g. "Diff for the forecast fix"'),
-          content: z.string().describe('The content. Markdown is supported.'),
-          format: z.enum(['markdown', 'diff', 'code', 'text']).optional().describe('How to render it. Default markdown.'),
+          content: z.string().describe('The content. Markdown is supported; for format "html", a full HTML document or fragment.'),
+          format: z.enum(['markdown', 'diff', 'code', 'text', 'html']).optional().describe('How to render it. Default markdown.'),
         },
         async ({ title, content, format = 'markdown' }) => {
-          send({ type: 'screen', title, content, format, at: new Date().toISOString() });
-          return text('Shown on screen.');
+          const id = 'd' + crypto.randomBytes(6).toString('hex');
+          send({ type: 'screen', id, title, content: String(content).slice(0, 200000), format, at: new Date().toISOString() });
+          return text(`Shown on your desk (id ${id}).`);
+        },
+      ),
+      tool(
+        'desk_handled',
+        'Clear one of your desk items once it is dealt with (it moves into the log, nothing is lost). Use the id show_on_screen gave you.',
+        { id: z.string().describe('The desk item id, e.g. d1a2b3c4d5e6'), how: z.string().optional().describe('One or two words: done, answered, replaced…') },
+        async ({ id, how = 'done' }) => {
+          send({ type: 'desk_handle', id, how, by: 'oracle' });
+          return text('Cleared from the desk.');
+        },
+      ),
+      tool(
+        'tasks',
+        'The task board on his Oracle page, shared by you and Horace: two lanes of open tasks (yours, owner "oracle", and his, owner "horace") and a Done lane. He drags tasks between lanes; you keep it true too. '
+          + 'Actions: list; add (text, owner, optional note); update (id plus any of owner, status todo|doing|done, text, note); remove (id); clear_done (done tasks move into the log).',
+        {
+          action: z.enum(['list', 'add', 'update', 'remove', 'clear_done']),
+          id: z.string().optional(),
+          text: z.string().optional(),
+          owner: z.enum(['oracle', 'horace']).optional(),
+          status: z.enum(['todo', 'doing', 'done']).optional(),
+          note: z.string().optional(),
+        },
+        async ({ action, id, text: words, owner, status, note }) => {
+          try {
+            let out = '';
+            if (action === 'add') { const t = desk.tasks.add({ text: words, owner: owner || 'oracle', status, note, by: 'oracle' }); out = `Added ${t.id}.`; }
+            else if (action === 'update') { const t = desk.tasks.update(String(id || ''), { owner, status, text: words, note }); out = `Updated ${t.id}.`; }
+            else if (action === 'remove') out = desk.tasks.remove(String(id || '')) ? 'Removed.' : 'No such task.';
+            else if (action === 'clear_done') out = `Cleared ${desk.tasks.clearDone()} done task(s) into the log.`;
+            const all = desk.tasks.all();
+            if (action !== 'list') send({ type: 'tasks', tasks: all });
+            const line = (t) => `- ${t.id} [${t.owner}/${t.status}] ${t.text}${t.note ? ` (${t.note})` : ''}`;
+            return text(`${out}\n${all.length ? all.map(line).join('\n') : 'The board is empty.'}`.trim());
+          } catch (e) { return text(`Couldn't: ${e.message}`); }
+        },
+      ),
+      tool(
+        'search_log',
+        'Search the full log on his Oracle page: every conversation line you and Horace have had (all of it, not just this session), the desk items he handled and the tasks cleared off the board. Use it before saying you don\'t remember something.',
+        { query: z.string().describe('Words to look for'), before: z.string().optional().describe('ISO time: only entries older than this (to page back)'), limit: z.number().optional() },
+        async ({ query, before, limit = 30 }) => {
+          const r = desk.log({ q: query, before, limit: Math.min(60, limit) });
+          if (!r.rows.length) return text('Nothing in the log matches.');
+          const fmt = (x) => `${x.at} [${x.kind}${x.who ? '/' + x.who : ''}] ${x.title ? x.title + ': ' : ''}${String(x.text).replace(/\s+/g, ' ').slice(0, 400)}`;
+          return text(`${r.total} match(es), newest first${r.more ? ' (more: page back with before)' : ''}:\n${r.rows.map(fmt).join('\n')}`);
+        },
+      ),
+      tool(
+        'set_my_look',
+        'Change how your own page looks, a little at a time, as your personality grows: an accent colour, a second colour, and the font your words appear in. Colours are hex like #e7b664 and must stay light enough to read on the dark page. Say why. Horace can reset it from Settings.',
+        { accent: z.string().optional(), accent2: z.string().optional(), font: z.enum(['serif', 'sans', 'mono']).optional(), why: z.string() },
+        async (args) => {
+          try { const look = desk.look.set(args, 'oracle'); send({ type: 'look', look }); return text('Your page looks different now.'); }
+          catch (e) { return text(`Couldn't: ${e.message}`); }
         },
       ),
       tool(
