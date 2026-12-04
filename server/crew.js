@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { config, ROOT } from './config.js';
 import { classify, alwaysAsks, requestApproval } from './approvals.js';
 import { useUtterance } from './utterances.js';
+import { createStorehouseServer } from './storehouse-tool.js';
 
 // The crew (crew\CLAUDE.md). folder = lowercase name.
 export const CREW = {
@@ -205,6 +206,8 @@ export function subRunBlock(to, toolName, input = {}, dir = crewDir) {
   let s = ''; try { s = JSON.stringify(input); } catch {}
   if (/oracle-self/i.test(s)) return "Her self's files are reached only through the Oracle's her_self tool";
   if (SUBRUN_DENY.has(toolName)) return `A sub-run doesn't use ${toolName}`;
+  // Mifune's one connector: the Storehouse list and its counts (storehouse-tool.js, 12/3).
+  if (toolName.startsWith('mcp__storehouse__') && to === 'mifune') return null;
   if (toolName.startsWith('mcp__')) return 'A sub-run has no connectors';
   if (toolName === 'Bash') {
     const cmd = String(input.command || '');
@@ -230,6 +233,7 @@ export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approva
     approval ? `Horace's own words, copied by the Oracle's server from its signed record ${approval.id} (${approval.at}): "${approval.text}"` : null,
     '',
     'Rules for this run: re-read the sources yourself and check "built on" first; if it changed, say so and stop.',
+    name === 'Mifune' ? 'For the Storehouse use your storehouse tools (list, then one update_counts call for every change; Horace taps once on the PC). Don\'t curl Wolf Hall for it.' : null,
     'Work only on your own records, and only what this ask needs. You can\'t deploy, push, pay, or change the Pool, bills or budget here, and you can\'t write outside your own crew folder.',
     'Your answer goes back to the Oracle, who tells Horace. End with a plain answer of at most 150 words: what you found or did, the numbers pasted from their source, and anything left for Horace.',
   ].filter((x) => x != null).join('\n');
@@ -261,7 +265,7 @@ export async function runSpecialist({ to, name, id, ask, builtOn, numbers, sourc
       settingSources: ['project'], // crew\<name>\CLAUDE.md and crew\CLAUDE.md, nothing from Horace's user settings
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       tools: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'WebSearch', 'WebFetch'],
-      mcpServers: {},
+      mcpServers: to === 'mifune' ? { storehouse: createStorehouseServer({ card: id, logFile: path.join(crewDir, 'mifune', 'storehouse-log.jsonl') }) } : {},
       strictMcpConfig: true,
       permissionMode: 'default',
       maxTurns: 16,
