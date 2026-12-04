@@ -4,6 +4,10 @@ Made by the Oracle for Horace on 2026-12-03 (Taylor cooked it that night for a 7
 12/3 for it to be kept. Built from what was in the Storehouse; Taylor's own way may differ. The picture card is
 `meatball-tortellini.png` next to this file.
 
+Taylor's real dinner that night (made in the electric skillet, no Alfredo):
+
+![Meatball Tortellini as Taylor made it, 12/3/2026](meatball-tortellini-dinner.jpg)
+
 One pan · about 25 minutes · serves 4–5
 
 ## Ingredients
