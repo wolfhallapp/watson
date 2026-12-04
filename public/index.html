@@ -99,6 +99,14 @@
         <h2>Her desk <span id="desk-count" class="count" hidden></span></h2>
         <span class="col-note">What she's working on and what needs you. Mark a thing handled and it moves to the log.</span>
       </div>
+      <!-- Her status wall (12/3, his 2C, while her face is off): time, weather, what she's doing, crew cards, what's next -->
+      <div id="wall" class="wall" aria-label="Status">
+        <div class="wall-tile"><div class="wall-lbl">Now</div><div id="wall-time" class="wall-big">--:--</div><div id="wall-date" class="wall-sub"></div></div>
+        <div class="wall-tile"><div class="wall-lbl">The Land</div><div id="wall-temp" class="wall-big">--</div><div id="wall-sky" class="wall-sub">Checking the weather…</div></div>
+        <div class="wall-tile wall-wide"><div class="wall-lbl">The Oracle is</div><div id="wall-she" class="wall-line"><span class="wall-dot"></span>…</div></div>
+        <div class="wall-tile"><div class="wall-lbl">Crew cards</div><ul id="wall-crew" class="wall-list"><li class="wall-sub">None yet</li></ul></div>
+        <div class="wall-tile"><div class="wall-lbl">Next up</div><ul id="wall-next" class="wall-list"><li class="wall-sub">No reminders</li></ul></div>
+      </div>
       <div id="desk" class="desk-items">
         <div class="desk-empty">
           <div class="desk-empty-mark" aria-hidden="true"></div>

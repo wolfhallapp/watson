@@ -40,6 +40,8 @@ import { startCameraCard } from './camera-card.js';
 import { defaultSelf, CoreError } from './oracle-self.js';
 import { handleSelf } from './oracle-self-http.js';
 import { createFaceLink } from './face-link.js';
+import { wallState } from './wall.js';
+import { getCrewDir } from './crew.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
 // folder git doesn't ignore, stops the Oracle here, before anything starts.
@@ -244,6 +246,14 @@ const server = http.createServer((req, res) => {
     const ip = clientIp(req);
     if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'log request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
     json(res, 200, desk.log({ q: url.searchParams.get('q') || '', before: url.searchParams.get('before') || '', limit: url.searchParams.get('limit') }));
+    return;
+  }
+  // Her status wall (12/3, 2C): GET /desk/wall (Bearer token), read-only.
+  if (url.pathname === '/desk/wall') {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'wall request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
+    wallState({ crewDir: getCrewDir(), reminders: reminders.all(), busy: !!agent.busy, approvals: pendingApprovals() })
+      .then((w) => json(res, 200, w), (e) => json(res, 500, { error: e.message }));
     return;
   }
   const dmock = url.pathname.match(/^\/desk\/mock\/(d[a-z0-9]{6,24})$/);

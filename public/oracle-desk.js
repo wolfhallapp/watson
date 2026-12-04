@@ -338,3 +338,44 @@ window.addEventListener('agent:event', (e) => {
     case 'say': case 'heard': if ($('tab-log').classList.contains('active')) refreshLogSoon(); break;
   }
 });
+
+// ── Her status wall (12/3, his 2C): the clock ticks here; the rest comes from GET /desk/wall (read-only) ──
+const TZ = 'America/Chicago';
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function wallClock() {
+  const d = new Date();
+  $('wall-time').textContent = d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+  $('wall-date').textContent = d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' });
+}
+const whenText = (iso) => {
+  const d = new Date(iso), now = new Date();
+  const day = (x) => x.toLocaleDateString('en-US', { timeZone: TZ });
+  const t = d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+  if (day(d) === day(now)) return t;
+  const tmw = new Date(now.getTime() + 864e5);
+  return (day(d) === day(tmw) ? 'Tomorrow ' : d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short' }) + ' ') + t;
+};
+let wallBusy = false;
+async function wallLoad() {
+  if (wallBusy || !tokenNow()) return;
+  wallBusy = true;
+  try {
+    const r = await fetch('desk/wall', { headers: { Authorization: 'Bearer ' + tokenNow() }, cache: 'no-store' });
+    if (!r.ok) return;
+    const w = await r.json();
+    if (w.weather?.ok) { $('wall-temp').textContent = `${w.weather.temp}°`; $('wall-sky').textContent = [w.weather.text, w.weather.wind].filter(Boolean).join(', wind '); }
+    else { $('wall-temp').textContent = '--'; $('wall-sky').textContent = "The weather service didn't answer"; }
+    $('wall-she').innerHTML = `<span class="wall-dot ${esc(w.she?.kind)}"></span><span>${esc(w.she?.text || '')}</span>`;
+    $('wall-crew').innerHTML = (w.crew || []).length
+      ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.status)}, ${esc(c.title)}</span></li>`).join('')
+      : '<li class="wall-sub">None yet</li>';
+    $('wall-next').innerHTML = (w.next || []).length
+      ? w.next.map((n) => `<li title="${esc(n.text)}"><span>${esc(whenText(n.due))}: ${esc(n.text)}</span></li>`).join('')
+      : '<li class="wall-sub">No reminders</li>';
+  } catch { /* the next tick tries again */ } finally { wallBusy = false; }
+}
+if ($('wall')) {
+  wallClock(); setInterval(wallClock, 15000);
+  setTimeout(wallLoad, 1500); setInterval(wallLoad, 60000);
+  window.addEventListener('agent:event', (e) => { if (['busy', 'approval', 'approval_closed', 'reminders_changed'].includes(e.detail?.type)) setTimeout(wallLoad, 300); });
+}
