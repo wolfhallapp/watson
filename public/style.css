@@ -305,3 +305,8 @@ button.ghost:hover { background: rgba(0, 255, 65, .08); }
   #btn-new { padding: 5px 8px; font-size: 12px; }
   .door-menu > summary.navlink { padding: 5px 8px; }
 }
+
+/* Her presence face (front door step 4): status, Wake her, Full/Lite; PC only */
+.face-bar:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
+.face-bar button[hidden] { display: none; }
+@media (max-width: 640px) { .face-bar:not([hidden]) { display: none; } }

@@ -403,7 +403,20 @@ export class Voice {
     this.#startRecognition();
     this.#emitState();
   }
+  /** Her presence face app is speaking for the page (front door step 4): the mic rests as if the page spoke. */
+  externalStart() {
+    if (this.speaking) return;
+    this.external = true;
+    this.speaking = true;
+    if (!this.bargeIn && !this.ptt) {
+      if (this.running) this.micReleasedAt = Date.now();
+      this.#stopRecognition();
+    }
+    this.#emitState();
+  }
+  externalEnd() { if (!this.external) return; this.external = false; this.#doneSpeaking(); }
   stopSpeaking() {
+    this.external = false;
     this.gen++;
     this.queue = [];
     if (this.audio) this.audio.pause();

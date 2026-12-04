@@ -38,6 +38,7 @@ import { blinkLive } from './blink-live.js';
 import { startCameraCard } from './camera-card.js';
 import { defaultSelf, CoreError } from './oracle-self.js';
 import { handleSelf } from './oracle-self-http.js';
+import { createFaceLink } from './face-link.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
 // folder git doesn't ignore, stops the Oracle here, before anything starts.
@@ -330,7 +331,16 @@ function agentSend(key) {
     }
   };
 }
-const broadcast = agentSend('oracle');
+const oracleSend = agentSend('oracle');
+// Her presence face (front door step 4, merged 12/3 on Horace's "1. A"): a reply asked from the PC is voiced by her
+// face app through the Face Lab (8790); the page then stays silent. ORACLE_FACE=0 turns it off.
+const pcClients = new Set(); // clientIds of Oracle pages on Horace's PC (her face is on the PC)
+const face = process.env.ORACLE_FACE === '0' ? null : createFaceLink({ onEvent: (e) => broadcastTo(channels.oracle, e) });
+const broadcast = (event) => {
+  if (face && event.type === 'busy' && pcClients.size) { if (event.busy) face.state('thinking'); else face.settle(); }
+  if (face && event.type === 'say' && event.origin && pcClients.has(event.origin) && face.say(event.text)) event = { ...event, face: true };
+  oracleSend(event);
+};
 
 const agent = new WatsonAgent(broadcast);
 const architect = new WatsonAgent(agentSend('architect'), ARCHITECT);
@@ -474,6 +484,7 @@ wss.on('connection', (ws, req) => {
       ws.clientId = String(msg.clientId || crypto.randomUUID()).slice(0, 64);
       if (msg.timeZone && typeof msg.timeZone === 'string') state.set({ timeZone: msg.timeZone.slice(0, 64) });
       ch.clients.add(ws);
+      if (ch.key === 'oracle' && fromPc) pcClients.add(ws.clientId);
       ws.send(JSON.stringify({
         type: 'welcome',
         agent: ch.key,
@@ -484,6 +495,7 @@ wss.on('connection', (ws, req) => {
         screens: ch.screens,
         reminders: reminders.all().filter((r) => !r.fired),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
+        ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),
         ...(['trinity', 'morpheus', 'keymaster', 'persephone'].includes(ch.key) ? {} : { peer: { from: otherOf(ch.key), busy: channels[otherOf(ch.key)].agent.busy, last: lastSayOf(otherOf(ch.key)) } }),
       }));
@@ -497,13 +509,31 @@ wss.on('connection', (ws, req) => {
         // crew_handoff can cite one by id, and code, never the model, copies the quote.
         if (ch.key === 'oracle') { try { recordUtterance({ text: t, clientId: ws.clientId, channel: ch.key, fromPc }); } catch (e) { console.warn('  Utterance log:', e.message); } }
         if (ch.key === 'morpheus') t = journalPrompt.frameAnswer(t); // his answer to tonight's journaling prompt
+        // "Go lite" / "go full" (Horace 12/3): switch her presence face without asking Claude.
+        const fm = ch.key === 'oracle' && face && /^\s*(?:(?:hey\s+)?(?:the\s+)?oracle[\s,.!-]*)?(?:please\s+)?go\s+(lite|light|full)(?:\s+(?:mode|face))?[\s.!]*$/i.exec(t);
+        if (fm) {
+          const m = /full/i.test(fm[1]) ? 'full' : 'lite';
+          const ok = face.mode(m);
+          ws.send(JSON.stringify({ type: 'notice', text: ok ? (m === 'lite' ? 'Lite: her face app is closing; the page speaks for her.' : 'Full: her face app is coming back when the graphics card is free.') : 'Her face is not linked right now (the Face Lab is not running).' }));
+          break;
+        }
         ch.agent.ask(t, ws.clientId);
         break;
       }
       case 'journal_prompt_get': if (ch.key === 'morpheus') ws.send(JSON.stringify({ type: 'journal_prompt', prompt: journalPrompt.current() })); break;
       case 'journal_prompt_answer': if (ch.key === 'morpheus') journalPrompt.startAnswer(); break;
       case 'journal_prompt_skip': if (ch.key === 'morpheus') journalPrompt.skipTonight(); break;
-      case 'interrupt': await ch.agent.interrupt(); break;
+      case 'interrupt': if (ch.key === 'oracle') face?.cut(); await ch.agent.interrupt(); break;
+      case 'face': { // her presence face: wake, mode, status (wake and mode only from the PC)
+        if (ch.key !== 'oracle' || !face) break;
+        if (msg.op === 'status') { ws.send(JSON.stringify({ type: 'face_status', ...face.status() })); face.refresh(); break; }
+        if (!fromPc) { ws.send(JSON.stringify({ type: 'notice', text: 'Her face is controlled from the PC.' })); break; }
+        if (msg.op === 'wake') face.wake();
+        else if (msg.op === 'sleep') face.sleep();
+        else if (msg.op === 'mode') face.mode(msg.mode);
+        else if (msg.op === 'cut') face.cut();
+        break;
+      }
       case 'reset': await ch.agent.reset(); break;
       case 'morning_get': if (ch.key === 'oracle') morningGet(ws); break;
       case 'morning_do': if (ch.key === 'oracle') morningDo(ws, msg.body); break;
@@ -553,7 +583,10 @@ wss.on('connection', (ws, req) => {
       }
     }
   });
-  ws.on('close', () => { ch.clients.delete(ws); clearTimeout(authTimer); });
+  ws.on('close', () => {
+    ch.clients.delete(ws); clearTimeout(authTimer);
+    if (ws.clientId && ![...ch.clients].some((c) => c.clientId === ws.clientId)) pcClients.delete(ws.clientId);
+  });
 });
 
 startReminderLoop((r) => {

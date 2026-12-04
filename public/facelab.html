@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oracle Face Lab</title>
+<style>
+:root{--bg:#120a16;--ink:#efe7f2;--mute:#a89bb2;--rose:#ff8fa3;--rule:#2e2236;--panel:#1b1121}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr)}
+#stage{position:relative;background:radial-gradient(ellipse at 50% 35%,#3a2440 0%,#140b18 70%)}
+#avatar{position:absolute;inset:0}
+#cap{position:absolute;left:5%;right:5%;bottom:5%;text-align:center;font-size:22px;text-shadow:0 2px 8px #000;min-height:1.5em}
+#status{position:absolute;left:14px;top:12px;font-size:13px;color:var(--mute)}
+#side{overflow:auto;padding:18px;border-left:1px solid var(--rule);background:var(--panel)}
+h1{font-size:22px;margin:0 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+textarea{width:100%;min-height:70px;background:#0e0711;color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:10px;font:16px/1.4 inherit}
+select,button{font:15px inherit;min-height:40px;border-radius:8px;border:1px solid var(--rule);background:#0e0711;color:var(--ink);padding:0 12px}
+button.go{background:var(--rose);color:#200d18;border-color:var(--rose);font-weight:600}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td.t{white-space:normal}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.big{font-size:28px;font-weight:600;color:var(--rose);font-variant-numeric:tabular-nums}
+.note{color:var(--mute);font-size:13px}
+ol.lines{padding-left:20px;margin:6px 0}
+ol.lines li{margin:3px 0}
+button[aria-pressed="true"]{background:var(--rose);color:#200d18;border-color:var(--rose)}
+body.still #avatar{filter:saturate(.85)}
+ol.lines button{min-height:30px;font-size:13px;padding:0 8px;margin-left:6px}
+@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto}#side{border-left:0}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+  "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/modules/talkinghead.mjs"
+} }
+</script>
+</head>
+<body>
+<div id="stage"><div id="avatar"></div><div id="status">Loading her face…</div><div id="cap"></div></div>
+<div id="side">
+  <h1>Oracle face lab</h1>
+  <p class="note">Step 1 test bench. Stand-in face (her MetaHuman comes in step 4). Her B2 voice, phrase by phrase, lips timed to each word.</p>
+  <textarea id="text">Tell me in two sentences how you feel about getting a face.</textarea>
+  <div class="row">
+    <button class="go" id="ask">Ask her (Claude)</button>
+    <button id="say">Say this exact text</button>
+  </div>
+  <div class="row">
+    <label>Voice <select id="engine"></select></label>
+    <label>Face <select id="face"><option>brunette</option><option>avaturn</option><option>avatarsdk</option></select></label>
+    <label>View <select id="view"><option>head</option><option>upper</option><option>mid</option></select></label>
+  </div>
+  <div class="row" role="group" aria-label="Her face app"><span>Face app:</span> <b id="faceState">–</b> <span class="note">mode</span> <b id="faceMode">–</b>
+    <button id="faceFull" aria-pressed="false">Full</button><button id="faceLite" aria-pressed="false">Lite</button></div>
+  <p class="note" id="faceWhy"></p>
+  <div class="row"><span>First sound after send:</span> <span class="big" id="first">–</span></div>
+  <table><thead><tr><th>#</th><th class="t">Phrase</th><th>mood</th><th class="n">ready</th><th class="n">voice</th><th class="n">times</th><th class="n">plays</th><th class="n">sync</th></tr></thead><tbody id="rows"></tbody></table>
+  <p class="note">ms after send. ready = phrase complete; voice = time to make its audio; times = word timing; plays = audio starts; sync = mouth vs sound in ms (+ = mouth late).</p>
+  <h2 style="font-size:17px;margin:18px 0 4px">Ear test: same 10 lines in each voice</h2>
+  <ol class="lines" id="lines"></ol>
+  <div class="row"><button id="allLines">Play all 10 in this voice</button></div>
+</div>
+<script type="module" src="/facelab.js"></script>
+</body>
+</html>

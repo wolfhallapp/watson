@@ -472,7 +472,39 @@ function send(msg) {
   addMsg('error', `Not connected to ${P.name}. Is it running?`);
   return false;
 }
-function interrupt() { voice.stopSpeaking(); if (busy) send({ type: 'interrupt' }); }
+function interrupt() { const f = faceTalking; faceDone(false); voice.stopSpeaking(); if (busy || f) send({ type: 'interrupt' }); }
+
+// ── Her presence face (front door step 4): status pill, Wake her, Full/Lite; PC only ──
+let faceTalking = false, faceTimer = null, faceSt = null;
+function faceSpeaking(text) {
+  faceTalking = true;
+  voice.externalStart();
+  clearTimeout(faceTimer); // a safety net in case the "spoken" event never comes
+  faceTimer = setTimeout(() => faceDone(), 15000 + String(text || '').length * 90);
+}
+function faceDone(wake = true) {
+  clearTimeout(faceTimer);
+  if (!faceTalking) return;
+  faceTalking = false;
+  if (wake) voice.externalEnd(); else voice.stopSpeaking();
+}
+function renderFace(st) {
+  faceSt = st;
+  const bar = $('face-bar');
+  if (!bar) return;
+  bar.hidden = AGENT !== 'oracle' || !canApprove || !st;
+  if (bar.hidden) return;
+  const pill = $('face-pill');
+  const lite = st.mode === 'lite';
+  pill.textContent = !st.lab ? 'Face: lab off' : lite ? 'Face: lite' : st.up ? (st.asleep ? 'Face: asleep' : 'Face: awake') : st.launching ? 'Face: starting' : 'Face: away';
+  pill.className = 'pill ' + (st.up && !lite ? 'pill-on' : 'pill-off');
+  pill.title = st.blockers?.length ? 'Held back by: ' + st.blockers.join('; ') : '';
+  $('face-wake').hidden = !(st.up && st.asleep);
+  $('face-mode').textContent = lite ? 'Go full' : 'Go lite';
+  $('face-mode').disabled = !st.lab;
+}
+$('face-wake')?.addEventListener('click', () => send({ type: 'face', op: 'wake' }));
+$('face-mode')?.addEventListener('click', () => send({ type: 'face', op: 'mode', mode: faceSt?.mode === 'lite' ? 'full' : 'lite' }));
 
 function setConn(on, text) {
   connected = on;
@@ -528,6 +560,7 @@ function onEvent(ev) {
       $('screen').innerHTML = ev.screens?.length ? '' : `<p class="empty">Diffs, code and lists ${P.name} shows you will appear here.</p>`;
       for (const s of ev.screens || []) addScreen(s, { quiet: true });
       canApprove = ev.canApprove !== false;
+      if (ev.face) renderFace(ev.face);
       approvals = ev.approvals || [];
       showApproval();
       renderReminders(ev.reminders || []);
@@ -555,7 +588,14 @@ function onEvent(ev) {
     case 'say':
       if (ev.at) store.set(seenKey(AGENT), ev.at);
       addMsg('watson', ev.text);
-      if (shouldSpeakFor(ev.origin)) voice.speak(ev.text);
+      if (ev.face) faceSpeaking(ev.text); // her presence face app voices it; the page stays silent
+      else if (shouldSpeakFor(ev.origin)) voice.speak(ev.text);
+      break;
+    case 'face_status': renderFace(ev); break;
+    case 'face_spoken': faceDone(); break;
+    case 'face_fallback': // her face left mid-reply (Tank turn, a guard, lite): the page says the rest
+      faceDone(false); // end the page's quiet hold first, or the words would wait behind it
+      if (ev.text && settings.speak) voice.speak(ev.text);
       break;
     case 'busy': busy = ev.busy; if (!busy) $('working-text').textContent = `${P.name} is working…`; renderState(); break;
     case 'activity':
