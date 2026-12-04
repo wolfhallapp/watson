@@ -79,7 +79,7 @@ export function helperInput(chat, photo) {
 export function publicUrlOk(u) {
   let x; try { x = new URL(String(u)); } catch { return false; }
   if (x.protocol !== 'https:' && x.protocol !== 'http:') return false;
-  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); // 12/4: "localhost." is localhost
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') || h.endsWith('.home')) return false;
   if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return false;
   if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80') || h === '::') return false;
