@@ -173,53 +173,13 @@ test('v261: runHelper with a photo keeps the lockdown (same tools, same MCP serv
   assert.equal(helperPathOk('/homestead/../pool'), false);
 });
 
-test('v263 radar: 6 PM Central once a day, daylight saving handled', async () => {
-  const { radarDue, centralParts } = await import('../server/workshop.js');
-  assert.deepEqual(centralParts(new Date('2026-11-22T00:00:00Z')), { date: '2026-11-21', hour: 18 }); // CST: 6 PM
-  assert.equal(radarDue(new Date('2026-11-22T00:00:00Z'), null), true);
-  assert.equal(radarDue(new Date('2026-11-21T23:59:00Z'), null), false, '5:59 PM CST is too early');
-  assert.equal(radarDue(new Date('2026-07-01T23:00:00Z'), null), true, '6 PM CDT in summer');
-  assert.equal(radarDue(new Date('2026-07-01T22:59:00Z'), null), false);
-  assert.equal(radarDue(new Date('2026-11-22T03:00:00Z'), '2026-11-21'), false, 'already ran today');
-  assert.equal(radarDue(new Date('2026-11-22T05:30:00Z'), '2026-11-21'), false, '11:30 PM, same Central day');
-  assert.equal(radarDue(new Date('2026-11-23T00:10:00Z'), '2026-11-21'), true, 'next evening');
-});
-
-test('v263 radar: searches the pickup list and Need-one tools near Thrall, posts finds, stays quiet on NONE', async () => {
-  const { runRadar, radarWants, radarQuestion, maybeRunRadar } = await import('../server/workshop.js');
-  const ov = { pickup: [{ item: 'Plywood', qty: '4x8, 3 sheets', project: 'Kitchen wall and floor' }, { item: 'plywood', qty: '' }], tools: [{ tool: 'Miter saw', status: 'Need one' }, { tool: 'Drill', status: 'Needs repair' }] };
-  const wants = radarWants(ov);
-  assert.deepEqual(wants.map((w) => w.item), ['Plywood', 'Miter saw']);
-  const q = radarQuestion(wants, '2026-11-21');
-  assert.match(q, /100 miles of Thrall, Texas/); assert.match(q, /Do NOT change anything/); assert.match(q, /exactly the word NONE/);
-  const posts = [];
-  const fetcher = async (m, p, b) => { if (p === '/homestead/overview') return { status: 200, json: ov, body: '' }; if (p === '/provisions') return { status: 200, json: { have: [] }, body: '' }; posts.push([m, p, b]); return { status: 200, json: { ok: true }, body: '' }; };
-  let asked;
-  let r = await runRadar({ fetcher, run: async (chat) => { asked = chat; return { answer: 'Plywood:\n- 4 free sheets, Taylor (10 mi) https://austin.craigslist.org/zip/1.html', changes: [] }; }, now: new Date('2026-11-22T00:05:00Z'), log: {} });
-  assert.equal(asked.from, 'Jake');
-  assert.deepEqual(posts.map((x) => x.slice(0, 2)), [['POST', '/workshop/radar']]);
-  assert.equal(posts[0][2].finds, 1);
-  assert.equal(r.posted, true);
-  posts.length = 0;
-  r = await runRadar({ fetcher, run: async () => ({ answer: 'NONE', changes: [] }), now: new Date('2026-11-22T00:05:00Z') });
-  // 11/22 (idea #8): NONE still checks in, so Jake's 6 PM ping goes out every day ("quiet": push only, no chat).
-  assert.equal(r.posted, false); assert.equal(r.quiet, true); assert.deepEqual(posts, [['POST', '/workshop/radar', { quiet: true }]]);
-  posts.length = 0;
-  // An empty pickup list still runs the flip search.
-  let flipQ = '';
-  r = await runRadar({ fetcher: async (m, p, b) => { if (p === '/homestead/overview') return { status: 200, json: { pickup: [], tools: [] }, body: '' }; if (p === '/provisions') return { status: 200, json: { have: [] }, body: '' }; posts.push([m, p, b]); return { status: 200, json: { ok: true }, body: '' }; },
-    run: async (chat) => { flipQ = chat.question; return { answer: 'FLIP FINDS\n- Free Craftsman tool chest, Taylor (9 mi) https://austin.craigslist.org/zip/2.html sells ~$120 used, gas ~$4, needs the truck', changes: [] }; }, now: new Date('2026-11-22T00:05:00Z') });
-  assert.equal(r.ran, true); assert.equal(r.flips, 1);
-  assert.match(flipQ, /only do the flip part/); assert.match(flipQ, /FLIP FINDS/); assert.match(flipQ, /within 30 miles/); assert.match(flipQ, /at least \$40 more than the gas/);
-  assert.match(flipQ, /baby car seats and cribs, recalled items/);
-  assert.equal(posts[0][2].flips, 1); assert.equal(posts[0][2].finds, 1);
-  posts.length = 0;
-  let saved = null, ran = 0;
-  await maybeRunRadar({ now: new Date('2026-11-22T00:05:00Z'), last: '2026-11-20', save: (d) => { saved = d; }, runner: async () => { ran++; } });
-  assert.equal(saved, '2026-11-21'); assert.equal(ran, 1);
-  await maybeRunRadar({ now: new Date('2026-11-22T00:06:00Z'), last: '2026-11-21', save: () => { throw new Error('no'); }, runner: async () => { ran++; } });
-  assert.equal(ran, 1, 'once a day');
-  assert.equal(helperPathOk('/workshop/radar'), true);
+test('v263 radar moved to server/radar.js (12/4): centralParts still here for the weekend plan; the old once-a-day radar is gone', async () => {
+  const W = await import('../server/workshop.js');
+  assert.deepEqual(W.centralParts(new Date('2026-11-22T00:00:00Z')), { date: '2026-11-21', hour: 18 }); // CST: 6 PM
+  assert.deepEqual(W.centralParts(new Date('2026-07-01T23:00:00Z')), { date: '2026-07-01', hour: 18 }); // CDT: 6 PM
+  for (const gone of ['runRadar', 'maybeRunRadar', 'radarQuestion', 'radarDue', 'flipAsk']) assert.equal(W[gone], undefined, gone);
+  const src = fs.readFileSync(new URL('../server/workshop.js', import.meta.url), 'utf8');
+  assert.match(src, /const \{ radarTick \} = await import\('\.\/radar\.js'\); radarTick\(\);/, 'the helper tick drives the radar lane');
 });
 
 test('idea #9 (11/22): the Friday plan adds free fun within 30 miles, free only', async () => {
@@ -260,7 +220,8 @@ test('night #35 (11/23): the Friday plan hands that weekend\'s researched free e
 });
 
 test('v264 weekend planner: Fridays 6 PM Central, NWS weather for Thrall, posted for Jake (and Horace gets the push)', async () => {
-  const { planDue, weekendWeather, planQuestion, runPlan, maybeRunPlan, radarWants } = await import('../server/workshop.js');
+  const { planDue, weekendWeather, planQuestion, runPlan, maybeRunPlan } = await import('../server/workshop.js');
+  const { radarWants } = await import('../server/radar.js');
   assert.equal(planDue(new Date('2026-11-28T00:00:00Z'), null), true, 'Fri 11/27 6 PM CST');
   assert.equal(planDue(new Date('2026-11-27T23:59:00Z'), null), false, '5:59 PM');
   assert.equal(planDue(new Date('2026-11-29T00:00:00Z'), null), false, 'Saturday');

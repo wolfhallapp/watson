@@ -396,72 +396,13 @@ export async function processPending({ fetcher = helperFetch, run = runHelper, l
   return done;
 }
 
-// ── Free-stuff radar (Wolf Hall v263, Horace 11/21): every day at 6 PM Central (daylight saving handled by
-// the time zone), the helper searches free listings within 100 miles of Thrall, TX for what's on the pickup
-// list and the tools marked "Need one", and posts any finds to Jake's helper chat (the Worker pushes him).
-// If the PC is off at 6 PM it runs when the Oracle is next on that evening. One run a day.
-export const RADAR = { area: 'Thrall, Texas', miles: 100, hour: 18, tz: 'America/Chicago', maxItems: 12 };
-const RADAR_FILE = () => path.join(WORK_DIR, 'radar.json');
+// ── Free-stuff radar: moved to server/radar.js (the Radar deck, Horace 12/4): noon and 6 PM sweeps, Scan now and shared
+// links, with its own lane on this tick. RADAR and centralParts stay here (the weekend plan uses them too).
+export const RADAR = { area: 'Thrall, Texas', miles: 100, hour: 18, tz: 'America/Chicago' };
 export function centralParts(now, tz = RADAR.tz) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
-/** Due when it's 6 PM or later in Central time and it hasn't run today (Central date). */
-export function radarDue(now, lastDate) { const c = centralParts(now); return c.hour >= RADAR.hour && lastDate !== c.date; }
-/** What to look for: materials not had yet on open projects, then tools marked Need one. */
-export function radarWants(overview, leftovers = []) {
-  const seen = new Set(); const out = [];
-  const onShelf = (name) => { const n = String(name || '').trim().toLowerCase(); return leftovers.some((l) => { const r = String(l.item || '').toLowerCase(); return r && (r === n || r.includes(n) || n.includes(r)); }); };
-  const add = (name, qty, project) => { const k = String(name || '').trim().toLowerCase(); if (!k || seen.has(k) || onShelf(name)) return; seen.add(k); out.push({ item: String(name).trim(), qty: qty || '', project: project || '' }); }; // v264: leftovers first
-  for (const m of overview?.pickup || []) add(m.item, m.qty, m.project);
-  for (const t of overview?.tools || []) if (t.status === 'Need one') add(t.tool, '', 'Tools');
-  return out.slice(0, RADAR.maxItems);
-}
-export function radarQuestion(wants, today) {
-  return `Free-stuff radar for ${today}. Do NOT change anything in Wolf Hall: only search and report.\n`
-    + `Search for FREE listings (Craigslist "free stuff" for Austin, Waco and San Antonio, Freecycle, Buy Nothing groups, Facebook Marketplace free listings if a search shows them, Habitat ReStore notices) within about ${RADAR.miles} miles of ${RADAR.area} (Taylor, Round Rock, Georgetown, Austin, Temple, Bastrop and the like) for these:\n`
-    + wants.map((w) => `- ${w.item}${w.qty ? ` (${w.qty})` : ''}${w.project ? ` for ${w.project}` : ''}`).join('\n')
-    + `\nUse at most 8 web searches. Only report real listings you actually found, recent if you can tell, each as: what it is, the town (and rough miles from ${RADAR.area}), and the link. `
-    + 'Group them by the item they match.' + (wants.length ? '' : ' (Nothing is on the pickup list today, so only do the flip part below.)') + '\n'
-    + flipAsk()
-    + '\nIf you found nothing worth the drive for either part, answer with exactly the word NONE.';
-}
-// ── Curb-to-cash flips (Horace 11/22, idea #8): free things close by that resell for real money. Jake has no
-// vehicle, so each one says whether it needs Taylor's truck.
-export const FLIP = { miles: 30, minNet: 40, searches: 3, mpg: 15, gas: 3 };
-export function flipAsk() {
-  return `Then add a section that starts with the line "FLIP FINDS". Use at most ${FLIP.searches} more searches for FREE curb alerts and free listings within ${FLIP.miles} miles of ${RADAR.area} `
-    + `that resell used for at least $${FLIP.minNet} more than the gas to get them (round trip at about ${FLIP.mpg} mpg and $${FLIP.gas} a gallon). `
-    + 'For each: what it is, the town and miles, the link, what it usually sells for used (check sold listings, like eBay "sold"), the gas cost, and whether it needs a truck. '
-    + 'Skip: anything not free, baby car seats and cribs, recalled items, mattresses, big old TVs, anything with a title (cars, trailers, boats), and anything that looks like a scam. Up to 3. '
-    + 'If none pass, leave the FLIP FINDS section out.';
-}
-/** Counts the listing links in an answer (one push says how many). */
-export const radarFinds = (answer) => (String(answer).match(/https?:\/\/\S+/g) || []).length;
-/** Links under the FLIP FINDS line. */
-export const radarFlips = (answer) => { const i = String(answer).search(/^\s*FLIP FINDS/m); return i < 0 ? 0 : radarFinds(String(answer).slice(i)); };
-export async function runRadar({ fetcher = helperFetch, run = runHelper, now = new Date(), log = console } = {}) {
-  const today = centralParts(now).date;
-  const ov = await fetcher('GET', '/homestead/overview');
-  if (ov.status >= 400) throw new Error(`overview: HTTP ${ov.status}`);
-  let lefts = [];
-  try { const pv = await fetcher('GET', '/provisions'); lefts = (pv.json?.have || []).filter((i) => i.location === 'Leftovers' && i.quantity > 0); } catch { /* search them all */ }
-  const wants = radarWants(ov.json, lefts);
-  // 11/22: an empty pickup list still runs the flip search, and every evening ends with a ping (quiet when nothing).
-  const out = await run({ id: `radar-${today}`, from: 'Jake', askedAt: now.toISOString(), question: radarQuestion(wants, today) }, { fetcher });
-  const answer = plainAnswer(out.answer);
-  if (!answer || /^\s*NONE\.?\s*$/i.test(answer)) {
-    const q = await fetcher('POST', '/workshop/radar', { quiet: true });
-    if (q.status >= 400) throw new Error(`radar check-in: HTTP ${q.status} ${String(q.body).slice(0, 200)}`);
-    return { ran: true, posted: false, quiet: true, today, wants: wants.length };
-  }
-  const r = await fetcher('POST', '/workshop/radar', { answer, finds: radarFinds(answer), flips: radarFlips(answer) });
-  if (r.status >= 400) throw new Error(`radar post: HTTP ${r.status} ${String(r.body).slice(0, 200)}`);
-  log.log?.(`[workshop] radar posted (${radarFinds(answer)} links)`);
-  return { ran: true, posted: true, today, wants: wants.length, finds: radarFinds(answer), flips: radarFlips(answer) };
-}
-function readRadarDate() { try { return JSON.parse(fs.readFileSync(RADAR_FILE(), 'utf8')).date || null; } catch { return null; } }
-function writeRadarDate(date) { fs.mkdirSync(WORK_DIR, { recursive: true, mode: 0o700 }); fs.writeFileSync(RADAR_FILE(), JSON.stringify({ date, at: new Date().toISOString() })); }
 // ── Weekend planner (Wolf Hall v264, Horace 11/21): Fridays at 6 PM Central, Saturday's plan for Jake (what to do
 // in order, tools to grab, what to pick up, leftovers first) with the National Weather Service forecast for Thrall
 // (free, no key). Posted to Jake's helper chat; Jake and Horace get a push.
@@ -549,14 +490,6 @@ export async function maybeRunPlan({ now = new Date(), last = readPlanDate(), sa
   return runner({ now });
 }
 
-/** Called on every helper tick: runs the radar once a day after 6 PM Central. */
-export async function maybeRunRadar({ now = new Date(), last = readRadarDate(), save = writeRadarDate, runner = runRadar } = {}) {
-  if (process.env.WATSON_RADAR === 'off' || !radarDue(now, last)) return null;
-  const today = centralParts(now).date;
-  save(today); // mark first, so a failure doesn't retry every 15 seconds
-  return runner({ now });
-}
-
 let started = false;
 export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 30 s (Notion rate limit)
   if (started || process.env.WATSON_WORKSHOP === 'off') return false;
@@ -569,7 +502,8 @@ export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 
     if (busy || Date.now() < pauseUntil) return;
     busy = true;
     try { await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[workshop]', e.message); }
-    try { await maybeRunRadar(); } catch (e) { console.warn('[workshop] radar:', e.message); }
+    // Radar deck (12/4): its own lane (never blocks answers); sweeps at noon and 6 PM, polls Scan now and shared links each minute.
+    try { const { radarTick } = await import('./radar.js'); radarTick(); } catch (e) { console.warn('[workshop] radar:', e.message); }
     try { await maybeRunPlan(); } catch (e) { console.warn('[workshop] plan:', e.message); }
     // 11/22: the Accountant (Jake's own agent) answers on the same tick; loaded here to avoid a circular import.
     try { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } catch (e) { if (!limited(e) && !/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[accountant]', e.message); }
