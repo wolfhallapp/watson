@@ -1,0 +1,329 @@
+// The TV control room (12/4/2026, Horace's picks 1A 2C 3A 4B 5A 6A 7A): the library with a switch on everything,
+// "Needs your OK", the info cards' order, "Coming up next" (built by the TV's own deck code on the server), and the
+// sandbox. Every write goes to /tvroom/* with his token in the Authorization header.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+const dayTime = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+
+let token = ''; try { token = JSON.parse(localStorage.getItem('watson.token') || '""'); } catch {}
+const hash = new URLSearchParams(location.hash.slice(1)).get('token'); if (hash) { token = hash; localStorage.setItem('watson.token', JSON.stringify(token)); history.replaceState(null, '', location.pathname); }
+async function api(p, body) {
+  const r = await fetch(p, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { $('login').hidden = false; throw new Error('auth'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+  return d;
+}
+$('lf').onsubmit = (e) => { e.preventDefault(); token = $('tok').value.trim(); localStorage.setItem('watson.token', JSON.stringify(token)); $('login').hidden = true; load(); loadSandbox(); };
+const sync = (text, err) => { $('sync').textContent = text; $('sync').classList.toggle('err', !!err); };
+const fileUrl = (kind, name) => `tvroom/file/${kind}/${encodeURIComponent(name)}.${{ slide: 'png', photo: 'jpg', commercial: 'mp4' }[kind]}?t=${encodeURIComponent(token)}`;
+
+let st = null, tab = 'info', filter = 'all', busy = false;
+const KIND_NAME = { info: 'Info card', slide: 'Slide', photo: 'Photo', commercial: 'Commercial', live: 'Live camera' };
+
+async function load() {
+  if (!token) { $('login').hidden = false; return; }
+  sync('loading…');
+  try { apply(await api('tvroom/state')); } catch (e) { if (e.message !== 'auth') sync("couldn't load: " + e.message, true); }
+}
+function apply(s) {
+  st = s;
+  sync(`as of ${time(s.at)}`);
+  const b = $('banner');
+  b.hidden = s.mode !== 'fallback';
+  b.textContent = s.mode === 'fallback' ? 'The TV\'s control file couldn\'t be read, so the TV is airing everything the way it did before the control room. Your next switch writes a fresh file (the old one is kept aside).' : '';
+  renderUpNext(); renderPending(); renderInfo(); renderGrid('slide'); renderGrid('photo'); renderGrid('commercial'); renderFilter();
+}
+$('refresh').onclick = () => { load(); loadSandbox(); };
+
+// ── Coming up next ──
+function thumb(kind, name, small) {
+  if (kind === 'slide' || kind === 'photo') return `<img src="${esc(fileUrl(kind, name))}" alt="" loading="lazy">`;
+  if (kind === 'commercial') return small ? '🎬' : `<video src="${esc(fileUrl(kind, name))}#t=1" preload="metadata" muted playsinline></video>`;
+  if (kind === 'live') return '🔴';
+  return '';
+}
+function renderUpNext() {
+  const pos = st.position;
+  $('posnote').textContent = pos ? `from what the TV is showing now (it checked in at ${time(new Date(pos.at).toISOString())})` : 'the TV hasn\'t checked in lately, so this starts from the top of its deck';
+  $('upnext').innerHTML = st.upNext.length ? st.upNext.map((it, i) => `<button type="button" class="up ${esc(it.kind)}" data-act="view" data-kind="${esc(it.kind)}" data-name="${esc(it.name || '')}" data-label="${esc(it.label)}">
+    <div class="th"><span class="n">${i + 1}</span>${it.kind === 'info' ? esc(it.label) : thumb(it.kind, it.name, true)}</div>
+    <div class="l"><span class="k">${esc(KIND_NAME[it.kind] || it.kind)}</span>${esc(it.label)}</div></button>`).join('') : '<p class="note">Nothing is set to play. Switch something on below.</p>';
+}
+
+// ── Library ──
+const switchHtml = (key, on) => `<button type="button" class="sw" role="switch" aria-checked="${on ? 'true' : 'false'}" data-act="switch" data-key="${esc(key)}" title="${on ? 'On the TV. Tap to switch off.' : 'Off. Tap to put it on the TV.'}"><i></i><span>${on ? 'On' : 'Off'}</span></button>`;
+function tile(kind, it, pendingView) {
+  const sub = it.pending ? 'new · needs your OK' : it.on ? 'on the TV' : 'off';
+  const name = kind === 'commercial' ? it.title : it.name, small = kind === 'commercial' ? `${it.format} · ${it.name} · ${sub}` : sub;
+  return `<div class="tile ${it.pending ? 'pending' : it.on ? '' : 'off'}">
+    <button type="button" class="th" data-act="view" data-kind="${kind}" data-name="${esc(it.name)}" data-label="${esc(name)}" aria-label="Preview ${esc(name)}">${thumb(kind, it.name)}${kind === 'commercial' ? '<span class="play">▶ play</span>' : ''}</button>
+    <div class="meta"><div class="t" title="${esc(name)}">${esc(name)}<small>${esc(small)}</small></div>${pendingView ? '' : switchHtml(it.key, it.on)}</div>
+    ${pendingView ? `<div class="acts"><button type="button" data-act="ok" data-key="${esc(it.key)}">Put it on</button><button type="button" class="warn" data-act="nope" data-key="${esc(it.key)}">Keep off</button></div>` : ''}
+  </div>`;
+}
+function renderPending() {
+  const items = ['slide', 'photo', 'commercial'].flatMap((k) => st.library[k].filter((x) => x.pending).map((x) => ({ k, x })));
+  $('pendingPanel').hidden = !items.length;
+  $('pendingN').textContent = items.length;
+  $('pending').innerHTML = items.map(({ k, x }) => tile(k, x, true)).join('');
+}
+function renderGrid(kind) {
+  const all = st.library[kind];
+  const list = all.filter((x) => filter === 'all' || (filter === 'on' && x.on && !x.pending) || (filter === 'off' && !x.on && !x.pending) || (filter === 'new' && x.pending));
+  $('grid-' + kind).innerHTML = list.length ? list.map((x) => tile(kind, x, false)).join('') : '<p class="note">Nothing here.</p>';
+}
+function renderFilter() {
+  const media = tab === 'slide' || tab === 'photo' || tab === 'commercial';
+  $('filter').hidden = !media;
+  if (!media || !st) return;
+  const all = st.library[tab];
+  $('fcount').textContent = `${all.filter((x) => x.on).length} on · ${all.filter((x) => !x.on && !x.pending).length} off · ${all.filter((x) => x.pending).length} need your OK`;
+  document.querySelectorAll('#filter [data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
+}
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('[data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+  document.querySelectorAll('#lib .tab').forEach((t) => { t.hidden = t.id !== 'tab-' + tab; });
+  renderFilter();
+}; });
+document.querySelectorAll('#filter [data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; renderFilter(); if (st) renderGrid(tab); }; });
+
+async function setSwitch(keys, on) {
+  if (busy) return; busy = true;
+  document.querySelectorAll('.sw, [data-act=ok], [data-act=nope], #okAll, #offAll').forEach((b) => { b.disabled = true; });
+  sync('saving…');
+  try { apply(await api('tvroom/switch', { keys, on })); sync(`saved ${time(new Date().toISOString())}`); }
+  catch (e) { if (e.message !== 'auth') sync('not saved: ' + e.message, true); if (st) apply(st); }
+  finally { busy = false; document.querySelectorAll('.sw, [data-act=ok], [data-act=nope], #okAll, #offAll').forEach((b) => { b.disabled = false; }); }
+}
+$('okAll').onclick = () => { if (st && st.pending.length && confirm(`Put all ${st.pending.length} new things on the TV?`)) setSwitch(st.pending, true); };
+$('offAll').onclick = () => { if (st && st.pending.length) setSwitch(st.pending, false); };
+
+// ── Info cards: switch, drag to reorder, ▲ ▼ ──
+function renderInfo() {
+  $('infoList').innerHTML = st.library.info.map((c, i, a) => `<li class="${c.on ? '' : 'off'}" data-id="${esc(c.id)}">
+    <button type="button" class="handle" aria-label="Drag to move ${esc(c.label)}" title="Drag to move">⠿</button>
+    <div class="lab"><b>${esc(c.label)}</b><span>${c.showing ? esc(c.sample) : '<em>Nothing to show right now; it appears when there is.</em>'}</span></div>
+    <div class="ud"><button type="button" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button><button type="button" data-act="down" ${i === a.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button></div>
+    ${switchHtml(c.key, c.on)}</li>`).join('');
+}
+const currentOrder = () => [...$('infoList').children].map((li) => li.dataset.id);
+async function saveOrder(order) {
+  sync('saving the order…');
+  try { apply(await api('tvroom/order', { order })); sync(`order saved ${time(new Date().toISOString())}`); }
+  catch (e) { if (e.message !== 'auth') sync('order not saved: ' + e.message, true); if (st) apply(st); }
+}
+let drag = null;
+$('infoList').addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.handle'); if (!h || busy) return;
+  e.preventDefault();
+  const li = h.closest('li');
+  h.setPointerCapture(e.pointerId);
+  drag = { li, before: currentOrder().join(','), id: e.pointerId };
+  li.classList.add('dragging');
+});
+$('infoList').addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const y = e.clientY, list = $('infoList');
+  let before = null;
+  for (const it of list.children) { if (it === drag.li) continue; const r = it.getBoundingClientRect(); if (y < r.top + r.height / 2) { before = it; break; } }
+  if (before !== drag.li.nextSibling) list.insertBefore(drag.li, before);
+  if (y < 70) window.scrollBy(0, -14); else if (y > innerHeight - 70) window.scrollBy(0, 14);
+});
+function endDrag(e) {
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  drag.li.classList.remove('dragging');
+  const changed = currentOrder().join(',') !== drag.before;
+  drag = null;
+  if (changed) saveOrder(currentOrder());
+}
+$('infoList').addEventListener('pointerup', endDrag);
+$('infoList').addEventListener('pointercancel', endDrag);
+$('infoList').addEventListener('keydown', (e) => {
+  const h = e.target.closest('.handle'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault(); move(h.closest('li').dataset.id, e.key === 'ArrowUp' ? -1 : 1);
+});
+function move(id, by) {
+  const o = currentOrder(), i = o.indexOf(id), j = i + by;
+  if (i < 0 || j < 0 || j >= o.length) return;
+  [o[i], o[j]] = [o[j], o[i]];
+  saveOrder(o);
+}
+
+// ── Preview ──
+function view(kind, name, label) {
+  if (kind === 'info' || kind === 'live' || !name) return;
+  const src = fileUrl(kind, name);
+  $('vbody').innerHTML = (kind === 'commercial' ? `<video src="${esc(src)}" controls autoplay playsinline></video>` : `<img src="${esc(src)}" alt="">`) + `<div class="cap">${esc(label || name)}</div>`;
+  $('viewer').hidden = false;
+  $('vclose').focus();
+}
+function closeView() { $('viewer').hidden = true; $('vbody').innerHTML = ''; }
+$('vclose').onclick = closeView;
+$('viewer').addEventListener('click', (e) => { if (e.target === $('viewer')) closeView(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('viewer').hidden) closeView(); });
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const act = b.dataset.act;
+  if (act === 'switch') setSwitch([b.dataset.key], b.getAttribute('aria-checked') !== 'true');
+  else if (act === 'ok') setSwitch([b.dataset.key], true);
+  else if (act === 'nope') setSwitch([b.dataset.key], false);
+  else if (act === 'up' || act === 'down') move(b.closest('li').dataset.id, act === 'up' ? -1 : 1);
+  else if (act === 'view') view(b.dataset.kind, b.dataset.name, b.dataset.label);
+});
+
+// ── Sandbox ──
+let sbx = null, slideId = null;
+const blankScript = () => ({ id: null, title: '', format: 'commercial', voice: '', mood: 'jingle', punch: '', photos: [], scenes: [{ prompt: '', motion: '', lines: [{ speaker: 'Narrator', text: '', delivery: '' }] }] });
+let script = blankScript();
+const msg = (id, text, err) => { $(id).textContent = text; $(id).classList.toggle('err', !!err); };
+
+async function loadSandbox() {
+  if (!token) return;
+  try {
+    sbx = await api('tvroom/sandbox');
+    const opts = (list, sel) => list.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const keepT = $('sTpl').value, keepP = $('sPhoto').value;
+    $('sTpl').innerHTML = opts(sbx.templates, keepT || 'matrix');
+    $('sPhoto').innerHTML = '<option value="">No photo</option>' + sbx.photos.map((p) => `<option value="${esc(p)}" ${p === keepP ? 'selected' : ''}>${esc(p)}</option>`).join('');
+    $('cVoice').innerHTML = opts(sbx.voices, script.voice || (sbx.voices[0] && sbx.voices[0].id));
+    $('cMood').innerHTML = opts(sbx.moods, script.mood);
+    if (!script.voice && sbx.voices[0]) script.voice = sbx.voices[0].id;
+    renderSlidePreview(); renderScriptForm(); renderDrafts();
+  } catch (e) { if (e.message !== 'auth') msg('sMsg', "couldn't load the sandbox: " + e.message, true); }
+}
+
+// Slide maker
+function renderSlidePreview() {
+  const tpl = $('sTpl').value || 'matrix', title = $('sTitle').value.trim(), line = $('sLine').value.trim(), photo = $('sPhoto').value;
+  const img = photo ? `<img src="${esc(fileUrl('photo', photo))}" alt="">` : '';
+  const t = title ? esc(title) : '<span class="empty">Your title</span>', l = line ? esc(line) : '<span class="empty">Your line</span>';
+  const p = $('sPreview');
+  p.className = 'tvp tpl-' + tpl;
+  p.innerHTML = tpl === 'verse' ? `<div class="in"><div class="v">“${l}”</div><cite>${t}</cite></div>`
+    : tpl === 'photo' ? `${img}<div class="in"><h2>${t}</h2><div class="ln">${l}</div></div>`
+    : tpl === 'banner' ? `${img}<div class="in"><h2>${t}</h2><div class="ln">${l}</div></div>`
+    : `<div class="in"><h2>${t}</h2><div class="ln">${l}</div></div>`;
+}
+['sTpl', 'sTitle', 'sLine', 'sPhoto'].forEach((id) => $(id).addEventListener('input', renderSlidePreview));
+$('sNew').onclick = () => { slideId = null; $('sTitle').value = ''; $('sLine').value = ''; $('sPhoto').value = ''; $('sTpl').value = 'matrix'; renderSlidePreview(); msg('sMsg', ''); };
+$('sSave').onclick = async () => {
+  msg('sMsg', 'saving…');
+  try {
+    const r = await api('tvroom/sandbox/save', { type: 'slide', id: slideId || undefined, template: $('sTpl').value, title: $('sTitle').value, line: $('sLine').value, photo: $('sPhoto').value || null });
+    slideId = r.draft.draft.id;
+    msg('sMsg', r.warnings.length ? r.warnings.join(' ') : `Saved as a draft (${time(r.draft.draft.updated)}).`, r.warnings.length > 0);
+    loadSandbox();
+  } catch (e) { if (e.message !== 'auth') msg('sMsg', 'Not saved: ' + e.message, true); }
+};
+
+// Script maker
+function renderScriptForm() {
+  $('cTitle').value = script.title; $('cFormat').value = script.format; $('cPunch').value = script.punch;
+  if (script.voice) $('cVoice').value = script.voice;
+  $('cMood').value = script.mood;
+  $('cPhotos').innerHTML = (sbx ? sbx.photos : []).map((p) => `<button type="button" class="chip" data-photo="${esc(p)}" aria-pressed="${script.photos.includes(p) ? 'true' : 'false'}"><img src="${esc(fileUrl('photo', p))}" alt="" loading="lazy">${esc(p)}</button>`).join('') || '<span class="dim">No TV photos yet.</span>';
+  $('scenes').innerHTML = script.scenes.map((sc, i) => `<div class="scene" data-s="${i}">
+    <div class="sh"><span>SCENE ${i + 1} <span class="dim">· about 5 seconds</span></span>${script.scenes.length > 1 ? `<button type="button" class="warn" data-sx="del-scene" aria-label="Remove scene ${i + 1}">Remove</button>` : ''}</div>
+    <textarea rows="2" data-f="prompt" maxlength="400" placeholder="What the picture shows: who is where, doing what, the setting and the light">${esc(sc.prompt)}</textarea>
+    <input class="motion" data-f="motion" maxlength="200" placeholder="What moves in it (optional): he takes a bow and grins" value="${esc(sc.motion)}">
+    ${sc.lines.map((l, j) => `<div class="line" data-l="${j}">
+      <input data-f="speaker" list="speakers" maxlength="40" placeholder="Speaker" value="${esc(l.speaker)}" aria-label="Speaker">
+      <input class="ltxt" data-f="text" maxlength="300" placeholder="What they say" value="${esc(l.text)}" aria-label="Line">
+      <input data-f="delivery" maxlength="120" placeholder="How: deadpan, booming…" value="${esc(l.delivery)}" aria-label="Delivery note">
+      <button type="button" class="warn" data-sx="del-line" aria-label="Remove line" ${sc.lines.length > 1 ? '' : 'disabled'}>✕</button></div>`).join('')}
+    <div class="row"><button type="button" data-sx="add-line">+ Line</button></div></div>`).join('');
+  renderBoard();
+}
+function renderBoard() {
+  const n = script.scenes.length;
+  $('board').innerHTML = script.scenes.map((sc, i) => `<div class="sb">
+    ${i === 0 && script.title ? `<div class="cap">${esc(script.title.toUpperCase())}</div>` : ''}
+    <div class="pic">🎞 ${esc(sc.prompt || 'Picture description…')}${sc.motion ? `<br><i>↻ ${esc(sc.motion)}</i>` : ''}</div>
+    ${sc.lines.filter((l) => l.text).map((l) => `<p><b>${esc(l.speaker || 'Narrator')}</b>${l.delivery ? ` <i>(${esc(l.delivery)})</i>` : ''}: ${esc(l.text)}</p>`).join('') || '<p class="dim">No lines yet.</p>'}
+    ${i === n - 1 && script.punch ? `<div class="cap">${esc(script.punch.toUpperCase())}</div>` : ''}
+  </div>`).join('');
+}
+$('cTitle').addEventListener('input', (e) => { script.title = e.target.value; renderBoard(); });
+$('cPunch').addEventListener('input', (e) => { script.punch = e.target.value; renderBoard(); });
+$('cFormat').addEventListener('input', (e) => { script.format = e.target.value; });
+$('cVoice').addEventListener('input', (e) => { script.voice = e.target.value; });
+$('cMood').addEventListener('input', (e) => { script.mood = e.target.value; });
+$('cPhotos').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-photo]'); if (!c) return;
+  const p = c.dataset.photo, has = script.photos.includes(p);
+  if (!has && script.photos.length >= 3) { msg('cMsg', 'Three photos at most.', true); return; }
+  script.photos = has ? script.photos.filter((x) => x !== p) : script.photos.concat(p);
+  c.setAttribute('aria-pressed', has ? 'false' : 'true');
+});
+$('scenes').addEventListener('input', (e) => {
+  const f = e.target.dataset.f, s = e.target.closest('[data-s]'); if (!f || !s) return;
+  const sc = script.scenes[+s.dataset.s], l = e.target.closest('[data-l]');
+  if (l) sc.lines[+l.dataset.l][f] = e.target.value; else sc[f] = e.target.value;
+  renderBoard();
+});
+$('scenes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sx]'); if (!b) return;
+  const i = +b.closest('[data-s]').dataset.s, sc = script.scenes[i];
+  if (b.dataset.sx === 'add-line') { if (sc.lines.length < 6) sc.lines.push({ speaker: sc.lines[sc.lines.length - 1]?.speaker || 'Narrator', text: '', delivery: '' }); }
+  else if (b.dataset.sx === 'del-line') sc.lines.splice(+b.closest('[data-l]').dataset.l, 1);
+  else if (b.dataset.sx === 'del-scene') script.scenes.splice(i, 1);
+  renderScriptForm();
+});
+$('addScene').onclick = () => { if (script.scenes.length >= 8) { msg('cMsg', 'Eight scenes at most (about 40 seconds).', true); return; } script.scenes.push({ prompt: '', motion: '', lines: [{ speaker: 'Narrator', text: '', delivery: '' }] }); renderScriptForm(); };
+$('cNew').onclick = () => { script = blankScript(); if (sbx && sbx.voices[0]) script.voice = sbx.voices[0].id; renderScriptForm(); msg('cMsg', ''); };
+$('cSave').onclick = async () => {
+  msg('cMsg', 'saving…');
+  try {
+    const r = await api('tvroom/sandbox/save', { type: 'script', id: script.id || undefined, title: script.title, format: script.format, voice: script.voice, mood: script.mood, punch: script.punch, photos: script.photos, scenes: script.scenes });
+    script.id = r.draft.draft.id;
+    msg('cMsg', r.warnings.length ? r.warnings.join(' ') : `Saved as a draft (${time(r.draft.draft.updated)}).`, r.warnings.length > 0);
+    loadSandbox();
+  } catch (e) { if (e.message !== 'auth') msg('cMsg', 'Not saved: ' + e.message, true); }
+};
+
+// Drafts
+function renderDrafts() {
+  const list = sbx ? sbx.drafts : [];
+  $('drafts').innerHTML = list.length ? list.map((d) => {
+    const m = d.draft, req = m.status === 'requested';
+    const what = m.type === 'slide' ? 'SLIDE' : (d.format || 'commercial').toUpperCase();
+    const status = req ? `sent to Sati ${dayTime(m.requestedAt)}${m.card ? ` · card ${esc(m.card)}` : ''}` : m.editedAfterSend ? `changed after it went to Sati · send again so she has the new version` : `draft · saved ${dayTime(m.updated)}`;
+    return `<div class="draft"><span class="tag">${what}</span><span class="grow">${esc(d.title)}<br><span class="st ${req ? 'req' : ''}">${status}</span></span>
+      <button type="button" data-dx="edit" data-id="${esc(m.id)}">Edit</button>
+      <button type="button" data-dx="send" data-id="${esc(m.id)}" ${req ? 'disabled' : ''}>Send to Sati to make</button>
+      <button type="button" class="warn" data-dx="del" data-id="${esc(m.id)}">Delete</button></div>`;
+  }).join('') : '<p class="note">No drafts yet.</p>';
+}
+$('drafts').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-dx]'); if (!b || b.disabled) return;
+  const d = sbx.drafts.find((x) => x.draft.id === b.dataset.id); if (!d) return;
+  if (b.dataset.dx === 'edit') {
+    if (d.draft.type === 'slide') {
+      slideId = d.draft.id; $('sTpl').value = d.template; $('sTitle').value = d.title; $('sLine').value = d.line || ''; $('sPhoto').value = d.photo || '';
+      renderSlidePreview(); msg('sMsg', 'Editing a saved draft.'); $('sTitle').focus();
+    } else {
+      script = { id: d.draft.id, title: d.title, format: d.format || 'commercial', voice: d.voice, mood: d.mood || 'jingle', punch: d.punch || '',
+        photos: (d.photos || []).map((p) => p.split('/').pop().replace(/\.jpg$/, '')),
+        scenes: d.scenes.map((sc, i) => ({ prompt: sc.prompt, motion: sc.motion || '', lines: d.lines.filter((l) => l.scene === i + 1).map((l) => ({ speaker: l.speaker || 'Narrator', text: l.text, delivery: l.delivery || '' })) })) };
+      script.scenes.forEach((sc) => { if (!sc.lines.length) sc.lines.push({ speaker: 'Narrator', text: '', delivery: '' }); });
+      renderScriptForm(); msg('cMsg', 'Editing a saved draft.'); $('cTitle').focus();
+    }
+  } else if (b.dataset.dx === 'send') {
+    if (!confirm(`Send "${d.title}" to Sati to make? It goes on her list as a card; nothing airs until you OK what she makes.`)) return;
+    b.disabled = true;
+    try { const r = await api('tvroom/sandbox/send', { id: d.draft.id }); alert(`Sent. Sati's card: ${r.card || '(written)'}.`); }
+    catch (er) { if (er.message !== 'auth') alert(er.message); }
+    loadSandbox();
+  } else if (b.dataset.dx === 'del') {
+    if (!confirm(`Delete the draft "${d.title}"?`)) return;
+    try { await api('tvroom/sandbox/delete', { id: d.draft.id }); if (slideId === d.draft.id) slideId = null; if (script.id === d.draft.id) script.id = null; } catch (er) { if (er.message !== 'auth') alert(er.message); }
+    loadSandbox();
+  }
+});
+
+if (token) { load(); loadSandbox(); } else $('login').hidden = false;
+setInterval(() => { if (!document.hidden && token && !busy && !drag && $('viewer').hidden) load(); }, 60000);

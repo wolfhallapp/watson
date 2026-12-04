@@ -41,6 +41,9 @@ const env = (k, d) => (process.env[k] && process.env[k].trim()) || d;
 
 export const config = {
   token: env('WATSON_TOKEN'),
+  // Optional (12/4): a token for the kitchen TV alone. It may read /tv/* (the TV's own pictures and state) and nothing
+  // else: never the TV control room, never a change. Unset: the TV uses WATSON_TOKEN as before.
+  tvToken: env('WATSON_TV_TOKEN', ''),
   port: Number(env('WATSON_PORT', '8787')),
   // Bind to loopback only. Remote access goes through a tunnel, never an open port.
   host: '127.0.0.1',

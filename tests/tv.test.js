@@ -117,10 +117,7 @@ test('photos: only files in tv-photos are listed and served', async () => {
 });
 
 test('slides, photos and commercials never land two in a row on the TV', async () => {
-  const fs = await import('node:fs');
-  const src = fs.readFileSync(new URL('../public/tv-app.js', import.meta.url), 'utf8');
-  const body = src.match(/function mixIn\(info, media\) \{[\s\S]*?\n  \}/)[0];
-  const mixIn = new Function(body + '; return mixIn;')();
+  const { mixIn } = await import('../public/tv-deck.js'); // 12/4: the TV's deck code moved to tv-deck.js (shared with the control room)
   for (const L of [3, 8, 14, 17]) for (const M of [0, 1, 2, 5, 10, 20]) {
     const out = mixIn(Array.from({ length: L }, (_, i) => 'i' + i), Array.from({ length: M }, (_, i) => 'm' + i));
     assert.equal(out.filter((c) => c[0] === 'i').length, L);

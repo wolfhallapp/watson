@@ -18,7 +18,7 @@ async function cached(key, ms, fn) {
 }
 
 // Lines from the day-ahead that are fine on a shared screen. Money never shows on the TV.
-const PRIVATE_LINE = /\$|bill|pool|budget|spend|balance|pay(ments?|days?|check)?\b|money|debt|credit|loan|gambl|casino|botanical|health|med(s|ication)?\b|gift/i;
+export const PRIVATE_LINE = /\$|bill|pool|budget|spend|balance|pay(ments?|days?|check)?\b|money|debt|credit|loan|gambl|casino|botanical|health|med(s|ication)?\b|gift/i;
 export function publicLines(lines = []) {
   return lines.filter((l) => l && typeof l.t === 'string' && !/^(bills|money|pool|budget|health|gifts?)$/i.test(l.k || '') && !PRIVATE_LINE.test(l.t))
     .map((l) => l.t).slice(0, 6);
@@ -284,13 +284,31 @@ export async function spaceImage({ fetchImpl = fetch } = {}) {
   });
 }
 
-export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources } = {}) {
+// The TV control room (12/4, server/tv-control.js) hands in `controls`: { allow: { slide, photo, commercial } (Sets of
+// names that may air; a missing kind airs everything as before), cardsOff: [info keys], cardOrder: [info keys] }.
+// Off and not-yet-OK'd things are left out here, so they are never in /tv/state at all. No controls: today's TV.
+const INFO_FIELDS = {
+  house: (s) => { s.today = []; s.weekLines = []; }, trip: (s) => { s.trip = null; },
+  verse1: (s) => { s.verses[0] = null; s.verse = null; }, verse2: (s) => { s.verses[1] = null; }, verse3: (s) => { s.verses[2] = null; },
+  fact1: (s) => { s.facts[0] = null; }, fact2: (s) => { s.facts[1] = null; }, fact3: (s) => { s.facts[2] = null; }, fact4: (s) => { s.facts[3] = null; }, fact5: (s) => { s.facts[4] = null; },
+  forecast: (s) => { s.forecast = null; }, sky: (s) => { s.sky = null; }, school: (s) => { s.school = null; }, space: (s) => { s.space = null; },
+  countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
+  onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
+  kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; },
+};
+export function applyInfoControls(s, cardsOff = []) {
+  for (const k of cardsOff) INFO_FIELDS[k]?.(s);
+  return s;
+}
+
+export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
+  const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
   const [wx, day, away, school, space] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
     cached('school', 60 * 60000, async () => { const r = await get('/school'); const d = JSON.parse(r.body); return schoolCard(d, now); }),
-    cached('space', 6 * 3600000, async () => spacePicture()),
+    sources === false ? null : cached('space', 6 * 3600000, async () => spacePicture()),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -299,7 +317,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
   ]);
   const w = wx?.short;
   const weekLines = publicLines(day?.week?.lines).filter((t) => !/^weather/i.test(t));
-  return {
+  const state = {
     ok: true, at: now.toISOString(),
     weather: w || null,
     week: day?.week?.lines?.find((l) => l.k === 'weather')?.t || null,
@@ -322,9 +340,13 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     space: space || null,
     packing: tripTodo(away),
     shipped: (() => { try { return shippedFrom(progress()); } catch { return null; } })(),
-    commercials: slidesNow(commercials(commercialsDir), now, 3, 10), // three a pass, so all 30 take turns
+    commercials: slidesNow(allowed('commercial', commercials(commercialsDir)), now, 3, 10), // three a pass, so all 30 take turns
     // 12/1 (Horace: "thousands of slides"): 60 slides every 30 minutes (the page takes the next ones each pass) and four photos.
-    slides: slidesNow(approvedSlides(slidesDir, slidesList), now, 60, 30),
-    photos: slidesNow(tvPhotos(photosDir), now, 4, 10),
+    slides: slidesNow(allowed('slide', approvedSlides(slidesDir, slidesList)), now, 60, 30),
+    photos: slidesNow(allowed('photo', tvPhotos(photosDir)), now, 4, 10),
   };
+  if (!controls) return state;
+  const cardsOff = (controls.cardsOff || []).filter((k) => INFO_FIELDS[k]);
+  applyInfoControls(state, cardsOff);
+  return { ...state, cardsOff, cardOrder: Array.isArray(controls.cardOrder) ? controls.cardOrder : null };
 }

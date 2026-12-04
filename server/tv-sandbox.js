@@ -1,0 +1,149 @@
+// The TV sandbox (12/4/2026, Horace's 5A): a slide maker and a script maker for commercials and skits. A save makes a
+// draft in data/tv-sandbox/drafts/<id>.json; "Send to Sati" marks it requested and hands Sati a card through the
+// crew bridge (server/crew.js, card only: Sati's renders stay in her own desktop session, never run from here).
+// Nothing here ever airs: a finished commercial or slide lands in the control room's "Needs your OK" like anything new.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA_DIR } from './config.js';
+import { DESIGNED_VOICES } from './tts.js';
+import { crewHandoff } from './crew.js';
+import { PRIVATE_LINE, PHOTOS_DIR, tvPhotos } from './tv.js';
+
+export const DRAFTS_DIR = path.join(DATA_DIR, 'tv-sandbox', 'drafts');
+
+// Slide looks; the control room's preview draws each one the way the TV's own cards look.
+export const SLIDE_TEMPLATES = [
+  { id: 'matrix', name: 'Matrix card (green on black, like the TV’s info cards)' },
+  { id: 'verse', name: 'Gold verse (big italic words, gold line)' },
+  { id: 'photo', name: 'Photo and words (picture left, words right)' },
+  { id: 'banner', name: 'Full photo with a banner' },
+];
+// Music moods, in the words the commercial maker's music model reads (data/commercials/specs/*.json "music.tags").
+export const MOODS = [
+  { id: 'jingle', name: 'Cheesy 80s jingle', tags: 'upbeat cheesy 1980s TV infomercial jingle, bright synth, claps, cheerful, retro, instrumental' },
+  { id: 'trailer', name: 'Movie trailer', tags: 'epic cinematic movie trailer, booming drums, rising strings, dramatic, then a goofy comedic sting, instrumental' },
+  { id: 'sitcom', name: 'Sitcom', tags: 'bouncy 1990s TV sitcom theme, slap bass, bright horns, playful, instrumental' },
+  { id: 'country', name: 'Texas country', tags: 'upbeat Texas country, twangy guitar, fiddle, boot-stomping, cheerful, instrumental' },
+  { id: 'cozy', name: 'Cozy and warm', tags: 'warm cozy acoustic guitar and soft piano, gentle, homey, heartfelt, instrumental' },
+  { id: 'cartoon', name: 'Silly cartoon', tags: 'silly cartoon music, bouncy tuba, xylophone and slide whistle, playful, instrumental' },
+  { id: 'none', name: 'No music', tags: '' },
+];
+export const voices = () => DESIGNED_VOICES.map((v) => ({ id: v.id, name: v.name }));
+
+const one = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const slug = (s) => one(s, 60).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'untitled';
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+const ID = /^tvd-\d{8}-[a-f0-9]{6}$/;
+const fileOf = (dir, id) => { if (!ID.test(String(id || ''))) throw bad('bad draft id'); return path.join(dir, `${id}.json`); };
+function writeAtomic(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(v, null, 1) + '\n'); fs.renameSync(tmp, f); }
+
+/** Words that never go on the TV (money, bills, health, gifts: the TV's own privacy filter). */
+export function privateWords(draft) {
+  const texts = [draft.title, draft.line, draft.punch, ...(draft.scenes || []).flatMap((s) => [s.prompt, s.motion]), ...(draft.lines || []).map((l) => l.text)];
+  return [...new Set(texts.filter(Boolean).map((t) => String(t).match(PRIVATE_LINE)?.[0]).filter(Boolean))];
+}
+
+/** A slide draft from the form: { template, title, line, photo }. */
+function slideDraft(b, photos) {
+  const template = SLIDE_TEMPLATES.some((t) => t.id === b.template) ? b.template : 'matrix';
+  const title = one(b.title, 60), line = one(b.line, 160);
+  if (!title) throw bad('a slide needs a title');
+  const photo = b.photo ? String(b.photo) : null;
+  if (photo && !photos.includes(photo)) throw bad('that photo isn’t one of the TV photos');
+  if ((template === 'photo' || template === 'banner') && !photo) throw bad('this look needs a photo');
+  return {
+    name: `sandbox-${slug(title)}`, template, title, line, photo,
+    photos: photo ? [path.relative(path.dirname(DATA_DIR), path.join(PHOTOS_DIR, `${photo}.jpg`)).split(path.sep).join('/')] : [],
+  };
+}
+
+/** A commercial or skit draft, in the shape of data/commercials/specs/*.json (name, voice, photos, scenes, lines, title, punch, music). */
+function scriptDraft(b, photos) {
+  const title = one(b.title, 60);
+  if (!title) throw bad('a script needs a title');
+  const format = b.format === 'skit' ? 'skit' : 'commercial';
+  const voice = voices().some((v) => v.id === b.voice) ? b.voice : 'oracle';
+  const mood = MOODS.find((m) => m.id === b.mood) || MOODS[0];
+  const picked = (Array.isArray(b.photos) ? b.photos : []).map(String).filter((p) => photos.includes(p)).slice(0, 3);
+  const scenesIn = Array.isArray(b.scenes) ? b.scenes.slice(0, 8) : [];
+  if (!scenesIn.length) throw bad('add at least one scene');
+  const scenes = [], lines = [];
+  // Each scene is a 5-second clip (scripts/commercials/commercial.py); a scene's lines are spread across its clip.
+  scenesIn.forEach((sc, i) => {
+    const prompt = one(sc?.prompt, 400);
+    if (!prompt) throw bad(`scene ${i + 1} needs a picture description`);
+    scenes.push({ prompt, motion: one(sc?.motion, 200) });
+    const ls = (Array.isArray(sc?.lines) ? sc.lines : []).slice(0, 6).map((l) => ({ speaker: one(l?.speaker, 40) || 'Narrator', text: one(l?.text, 300), delivery: one(l?.delivery, 120) })).filter((l) => l.text);
+    ls.forEach((l, j) => lines.push({ at: Math.round((i * 5 + 0.6 + j * (4.2 / ls.length)) * 10) / 10, scene: i + 1, ...l }));
+  });
+  if (!lines.length) throw bad('add at least one spoken line');
+  return {
+    name: `ad-sandbox-${slug(title)}`, format, voice,
+    photos: picked.map((p) => path.relative(path.dirname(DATA_DIR), path.join(PHOTOS_DIR, `${p}.jpg`)).split(path.sep).join('/')),
+    scenes, lines, title: title.toUpperCase(), punch: one(b.punch, 60).toUpperCase(),
+    ...(mood.tags ? { music: { tags: mood.tags, lyrics: '[instrumental]' } } : {}),
+    mood: mood.id,
+  };
+}
+
+/** Save a new draft or change one. body: { id?, type: 'slide'|'script', ...fields }. Returns { draft, warnings }. */
+export function saveDraft(body, { dir = DRAFTS_DIR, now = new Date(), photos = tvPhotos() } = {}) {
+  const b = body && typeof body === 'object' ? body : {};
+  const type = b.type === 'script' ? 'script' : b.type === 'slide' ? 'slide' : null;
+  if (!type) throw bad('type: slide or script');
+  const spec = type === 'slide' ? slideDraft(b, photos) : scriptDraft(b, photos);
+  const at = now.toISOString();
+  let meta = { id: 'tvd-' + at.slice(0, 10).replace(/-/g, '') + '-' + crypto.randomBytes(3).toString('hex'), type, status: 'draft', created: at };
+  if (b.id) {
+    const old = readDraft(b.id, { dir });
+    if (!old) throw Object.assign(new Error('no such draft'), { status: 404 });
+    if (old.draft.type !== type) throw bad('a draft keeps its type');
+    meta = { ...old.draft, status: 'draft', ...(old.draft.status === 'requested' ? { editedAfterSend: at } : {}) };
+  }
+  const draft = { ...spec, draft: { ...meta, updated: at } };
+  writeAtomic(fileOf(dir, meta.id), draft);
+  const words = privateWords(draft);
+  return { draft, warnings: words.length ? [`These words never go on the TV: ${words.join(', ')}. Change them before sending it to Sati.`] : [] };
+}
+
+export function readDraft(id, { dir = DRAFTS_DIR } = {}) {
+  try { const d = JSON.parse(fs.readFileSync(fileOf(dir, id), 'utf8')); return d?.draft?.id === id ? d : null; } catch (e) { if (e.status) throw e; return null; }
+}
+
+export function listDrafts({ dir = DRAFTS_DIR } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => /^tvd-\d{8}-[a-f0-9]{6}\.json$/.test(f)); } catch { return []; }
+  return names.map((f) => readDraft(f.slice(0, -5), { dir })).filter(Boolean)
+    .sort((a, b) => String(b.draft.updated).localeCompare(String(a.draft.updated)));
+}
+
+export function deleteDraft(id, { dir = DRAFTS_DIR } = {}) {
+  const f = fileOf(dir, id);
+  if (!fs.existsSync(f)) throw Object.assign(new Error('no such draft'), { status: 404 });
+  fs.unlinkSync(f);
+  return { ok: true };
+}
+
+/** "Send to Sati to make": a crew card for Sati (never a sub-run, never a render) and the draft marked requested. */
+export async function sendToSati(id, { dir = DRAFTS_DIR, now = new Date(), handoff = crewHandoff } = {}) {
+  const d = readDraft(id, { dir });
+  if (!d) throw Object.assign(new Error('no such draft'), { status: 404 });
+  if (d.draft.status === 'requested') throw Object.assign(new Error('already sent to Sati'), { status: 409 });
+  const words = privateWords(d);
+  if (words.length) throw bad(`Not sent: these words never go on the TV (${words.join(', ')}).`);
+  const file = fileOf(dir, id);
+  const what = d.draft.type === 'slide' ? 'TV slide' : `TV ${d.format || 'commercial'}`;
+  const r = await handoff({
+    to: 'sati', title: `${what}: ${one(d.title, 60)}`, needsHorace: false,
+    ask: `Make this ${what} for the kitchen TV from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}. When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
+    builtOn: 'nothing live: a TV sandbox draft from the control room',
+    sources: [{ label: 'Sandbox draft', url: file }],
+  });
+  if (!r?.ok) throw Object.assign(new Error(r?.message || 'the crew card was not written'), { status: 400 });
+  const at = now.toISOString();
+  d.draft = { ...d.draft, status: 'requested', requestedAt: at, card: r.id || null, updated: at };
+  delete d.draft.editedAfterSend;
+  writeAtomic(file, d);
+  return { draft: d, card: r.id || null, message: r.message };
+}
