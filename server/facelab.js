@@ -413,5 +413,7 @@ const stopAll = async () => {
 process.on('SIGINT', stopAll); process.on('SIGTERM', stopAll);
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  // Another lab already has the port: leave at once, without closing her face app (it belongs to that lab).
+  server.on('error', (e) => { console.error(`Face lab: port ${PORT} ${e.code === 'EADDRINUSE' ? 'is taken by another Face Lab' : e.message}; exiting`); process.exit(3); });
   server.listen(PORT, '127.0.0.1', () => console.log(`Face lab on http://localhost:${PORT}/facelab.html (token required)`));
 }

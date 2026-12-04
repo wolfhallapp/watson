@@ -11,8 +11,10 @@ if git remote get-url origin >/dev/null 2>&1; then
   timeout 20 git pull --ff-only --quiet 2>&1 | tee -a data/server.log || echo "  (git pull skipped)" | tee -a data/server.log
 fi
 . scripts/run-lib.sh
+# Her Face Lab starts with the Oracle and stays up across Oracle restarts; ORACLE_FACE=0 stops it (scripts/facelab-run.sh).
+if [ "$(env_value ORACLE_FACE 1)" = 0 ]; then facelab_stop; else facelab_start; fi
 stopping=0
-trap 'stopping=1' INT TERM
+trap 'stopping=1' INT TERM HUP
 while true; do
   node server/index.js 2>&1 | tee -a data/server.log
   code=${PIPESTATUS[0]}
@@ -25,5 +27,7 @@ while true; do
   echo "  The Oracle stopped unexpectedly (exit $code). Restarting in 5 seconds..." | tee -a data/server.log
   sleep 5
 done
+# Ctrl+C or closing the window stops her Face Lab too (a restart's clean stop leaves it for the next window).
+[ "$stopping" = 1 ] && facelab_stop
 echo
 read -r -t 600 -p "Watson stopped. Press Enter to close this window."
