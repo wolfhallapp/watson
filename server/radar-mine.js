@@ -152,6 +152,8 @@ export async function fetchMine({ now = new Date(), hours = 48, queryImpl = quer
         if (b?.type !== 'tool_result') continue;
         const body = JSON.stringify(b.content || ''), tname = toolOf.get(b.tool_use_id) || '';
         for (const u of body.match(URL_RE) || []) seen.add(n(u.replace(/[.,;]+$/, '')));
+        // Marketplace pages link items by path only (/marketplace/item/<id>/): those count as seen too.
+        if (/__(read_page|find|get_page_text)$/.test(tname)) for (const [, id] of body.matchAll(/\/marketplace\/item\/(\d{5,})/g)) seen.add(n(`https://www.facebook.com/marketplace/item/${id}/`));
         if (/__search_threads$/.test(tname)) for (const [, id] of body.matchAll(/\\?"id\\?"\s*:\s*\\?"([A-Za-z0-9_-]{6,})/g)) ctx.threads.add(id);
         if (/__tabs_create(_mcp)?$/.test(tname)) for (const [, id] of body.matchAll(/tab\s*id\D{0,6}(\d+)/gi)) ctx.tabs.add(Number(id));
       }
@@ -163,5 +165,5 @@ export async function fetchMine({ now = new Date(), hours = 48, queryImpl = quer
   const s = text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] ?? text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   let parsed = null; try { parsed = JSON.parse(s); } catch { /* below */ }
   if (!parsed) throw new Error('your-places reader did not answer in JSON');
-  return { items: mineItems(parsed, seen, { norm: n }), note: clean(parsed.notes, 200), browser };
+  return { items: mineItems(parsed, seen, { norm: n }), note: clean(parsed.notes, 500), browser };
 }

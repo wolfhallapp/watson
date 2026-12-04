@@ -85,14 +85,16 @@ test('A sweep: the search, a thread it returned, the Marketplace tab, then only 
     ['d', 'mcp__claude-in-chrome__tabs_create_mcp', {}, JSON.stringify({ tabId: 4242 })],
     ['e', 'mcp__claude-in-chrome__navigate', { tabId: 4242, url: 'https://www.facebook.com/marketplace/category/free' }, 'ok'],
     ['f', 'mcp__claude-in-chrome__get_page_text', { tabId: 4242 }, 'Free lumber https://www.facebook.com/marketplace/item/777/ 2 hours ago'],
+    ['g', 'mcp__claude-in-chrome__read_page', { tabId: 4242 }, 'link "Free bricks" href="/marketplace/item/8888812/?ref=browse"'],
   ];
   const answer = '```json\n' + JSON.stringify({ items: [
     { url: 'https://nextdoor.com/p/couch1', title: 'Couch', price: 0, free: true, town: 'Hutto', postedAt: '2026-12-04T18:00:00Z', source: 'Nextdoor' },
     { url: 'https://www.facebook.com/marketplace/item/555/', title: 'From the denied thread' },
     { url: 'https://www.facebook.com/marketplace/item/777/', title: 'Lumber', price: 0, town: 'Taylor', postedAt: '2026-12-04T21:30:00Z', source: 'Facebook Marketplace' },
+    { url: 'https://www.facebook.com/marketplace/item/8888812/', title: 'Bricks', price: 0, town: 'Taylor', postedAt: '2026-12-04T21:00:00Z', source: 'Facebook Marketplace' },
   ], notes: 'read 1 email, Marketplace' }) + '\n```';
   const r = await M.fetchMine({ now: NOW, queryImpl: fakeQuery(steps, answer, calls), state: {}, save: (s) => saved.push(s), norm: normUrl, env: {} });
-  assert.deepEqual(r.items.map((i) => i.title), ['Couch', 'Lumber']);
+  assert.deepEqual(r.items.map((i) => i.title), ['Couch', 'Lumber', 'Bricks'], 'a path-only Marketplace link counts as seen');
   assert.equal(r.browser, true);
   assert.equal(saved[0].browserAt, NOW.toISOString());
   assert.deepEqual(calls[0].options.extraArgs, { chrome: null });
