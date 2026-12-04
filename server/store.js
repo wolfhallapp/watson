@@ -73,7 +73,7 @@ export const reminders = {
 // ── Screens: the last few show_on_screen items per agent, kept in data/screens.json so a
 // restart doesn't blank the Screen tab. The Oracle, the Architect and Persephone are saved; Trinity's
 // and Morpheus's screens stay in memory (Morpheus's private material lives in ~/.oracle-private).
-export const SCREEN_LIMIT = 8;
+export const SCREEN_LIMIT = 20; // her desk (12/3): handled items leave, so it can hold more
 export const SAVED_SCREENS = ['oracle', 'architect', 'persephone'];
 export function makeScreenStore(filePath = file('screens.json'), keys = SAVED_SCREENS) {
   const read = () => {

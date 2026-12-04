@@ -34,11 +34,12 @@ test('keeps only the newest items, and saving one channel leaves the other alone
   const f = tmpFile();
   const s = makeScreenStore(f);
   s.save('architect', [scr(9)]);
-  s.save('oracle', Array.from({ length: 12 }, (_, i) => scr(i)));
+  const n = SCREEN_LIMIT + 4;
+  s.save('oracle', Array.from({ length: n }, (_, i) => scr(i)));
   const got = makeScreenStore(f).load('oracle');
   assert.equal(got.length, SCREEN_LIMIT);
   assert.equal(got[0].title, 'Item 4');
-  assert.equal(got.at(-1).title, 'Item 11');
+  assert.equal(got.at(-1).title, `Item ${n - 1}`);
   assert.deepEqual(makeScreenStore(f).load('architect'), [scr(9)]);
 });
 

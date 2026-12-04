@@ -164,7 +164,7 @@ function renderText(src) {
     let m;
     if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flushPara(); closeList(); html += `<h4>${inline(m[2])}</h4>`; }
     else if ((m = line.match(/^\s*[-*+]\s+(.*)/))) { flushPara(); if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; } html += `<li>${inline(m[1])}</li>`; }
-    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { flushPara(); if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; } html += `<li>${inline(m[1])}</li>`; }
+    else if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)/))) { flushPara(); if (list !== 'ol') { closeList(); html += m[1] === '1' ? '<ol>' : `<ol start="${Number(m[1])}">`; list = 'ol'; } html += `<li>${inline(m[2])}</li>`; }
     else if (!line.trim()) { flushPara(); closeList(); }
     else { closeList(); para.push(line.trim()); }
   }
@@ -222,6 +222,7 @@ function addActivity(text, { sub = false, done = false } = {}) {
 
 function addScreen(item, { quiet = false } = {}) {
   const box = $('screen');
+  if (!box) return; // the Oracle's page draws its own desk (oracle-desk.js hears the same events)
   box.querySelector('.empty')?.remove();
   const card = document.createElement('article');
   card.className = 'screen-item';
@@ -263,7 +264,7 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   // (On desktop the conversation panel stays visible whatever tab is active; see style.css.)
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
-  if (name === 'screen') $('screen-dot').hidden = true;
+  if (name === 'screen' && $('screen-dot')) $('screen-dot').hidden = true;
   window.dispatchEvent(new CustomEvent('agent:tab', { detail: name }));
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
@@ -557,7 +558,7 @@ function onEvent(ev) {
       $('login').hidden = true;
       $('convo').innerHTML = '';
       for (const h of ev.history || []) addMsg(h.role, h.text, h.at);
-      $('screen').innerHTML = ev.screens?.length ? '' : `<p class="empty">Diffs, code and lists ${P.name} shows you will appear here.</p>`;
+      if ($('screen')) $('screen').innerHTML = ev.screens?.length ? '' : `<p class="empty">Diffs, code and lists ${P.name} shows you will appear here.</p>`;
       for (const s of ev.screens || []) addScreen(s, { quiet: true });
       canApprove = ev.canApprove !== false;
       if (ev.face) renderFace(ev.face);
@@ -644,7 +645,8 @@ function onEvent(ev) {
   window.dispatchEvent(new CustomEvent('agent:event', { detail: ev }));
 }
 // For page add-ons (construct.js): talk to the agent and send it events.
-window.agentApp = { send, ask: (text) => send({ type: 'ask', text }), agent: AGENT, connected: () => !!ws && ws.readyState === WebSocket.OPEN };
+window.agentApp = { send, ask: (text) => send({ type: 'ask', text }), agent: AGENT, connected: () => !!ws && ws.readyState === WebSocket.OPEN,
+  render: { markdown: renderMarkdown, diff: renderDiff, esc, time: timeStr }, token: () => token };
 
 function setStatusLine(s) {
   if (!s) return;

@@ -12,6 +12,7 @@ import { isPcRequest } from './devices.js';
 import { recordUtterance } from './utterances.js';
 import { startReminderLoop } from './tools.js';
 import { history, reminders, state, screens, SCREEN_LIMIT } from './store.js';
+import { desk, screenId, MOCK_HEADERS } from './desk.js';
 import { listVoices, synthesize, ttsEnabled, KOKORO_VOICES, synthesizeKokoro, warmKokoro, DESIGNED_VOICES, synthesizeDesigned } from './tts.js';
 import { windowsNotify } from './notify.js';
 import { startRoutines } from './routines.js';
@@ -237,6 +238,23 @@ const server = http.createServer((req, res) => {
     fs.createReadStream(f).pipe(res);
     return;
   }
+  // Her desk (12/3): the full log, GET /desk/log?q=&before=&limit= (Bearer token), and her mockups,
+  // /desk/mock/<id>?t=<token> (a frame can't send a header), served alone under their own strict policy.
+  if (url.pathname === '/desk/log') {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'log request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
+    json(res, 200, desk.log({ q: url.searchParams.get('q') || '', before: url.searchParams.get('before') || '', limit: url.searchParams.get('limit') }));
+    return;
+  }
+  const dmock = url.pathname.match(/^\/desk\/mock\/(d[a-z0-9]{6,24})$/);
+  if (dmock) {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'mockup with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    const item = channels.oracle.screens.find((s) => screenId(s) === dmock[1] && s.format === 'html');
+    if (!item) { res.writeHead(404, SECURITY_HEADERS).end('Not found'); return; }
+    res.writeHead(200, MOCK_HEADERS).end(String(item.content || ''));
+    return;
+  }
   if (url.pathname.startsWith('/hub/')) { handleHub(req, res, url).catch((e) => json(res, 500, { error: e.message })); return; }
   if (url.pathname === '/tts' || url.pathname.startsWith('/tts/')) { handleTts(req, res, url).catch(() => res.destroy()); return; }
   let rel = decodeURIComponent(url.pathname);
@@ -260,7 +278,17 @@ const channels = {
   persephone: { key: 'persephone', clients: new Set(), screens: screens.load('persephone') },
 };
 function broadcastTo(ch, event) {
+  // Her desk (12/3): she clears her own item (desk_handled tool), or Horace marks one handled on the page.
+  if (event.type === 'desk_handle') {
+    const id = String(event.id || '');
+    const left = desk.handle(ch.screens, id, { how: event.how, by: event.by || 'oracle' });
+    if (!left) return;
+    ch.screens.splice(0, ch.screens.length, ...left);
+    screens.save(ch.key, ch.screens);
+    event = { type: 'desk_done', id, by: event.by || 'oracle' };
+  }
   if (event.type === 'screen') {
+    if (!event.id) event.id = 'd' + crypto.randomBytes(6).toString('hex');
     ch.screens.push(event);
     if (ch.screens.length > SCREEN_LIMIT) ch.screens.shift();
     screens.save(ch.key, ch.screens);
@@ -492,8 +520,9 @@ wss.on('connection', (ws, req) => {
         history: ch.agent.history.recent(),
         approvals: pendingApprovals(),
         canApprove: fromPc,
-        screens: ch.screens,
+        screens: ch.screens.map((s) => ({ ...s, id: screenId(s) })),
         reminders: reminders.all().filter((r) => !r.fired),
+        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get() } : {}),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
         ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),
@@ -574,6 +603,21 @@ wss.on('connection', (ws, req) => {
         }
         break;
       case 'reminders': ws.send(JSON.stringify({ type: 'reminders', reminders: reminders.all().filter((r) => !r.fired) })); break;
+      // Her desk and the task board (Oracle page rework, 12/3)
+      case 'desk_done': if (ch.key === 'oracle') broadcastTo(ch, { type: 'desk_handle', id: msg.id, how: msg.how || 'handled', by: 'horace' }); break;
+      case 'tasks_get': if (ch.key === 'oracle') ws.send(JSON.stringify({ type: 'tasks', tasks: desk.tasks.all() })); break;
+      case 'task_add': case 'task_move': case 'task_remove': case 'tasks_clear_done': {
+        if (ch.key !== 'oracle') break;
+        try {
+          if (msg.type === 'task_add') desk.tasks.add({ text: msg.text, owner: msg.owner, status: msg.status, by: 'horace' });
+          else if (msg.type === 'task_move') desk.tasks.update(String(msg.id || ''), { owner: msg.owner, status: msg.status, text: msg.text, index: Number.isInteger(msg.index) ? msg.index : undefined });
+          else if (msg.type === 'task_remove') desk.tasks.remove(String(msg.id || ''));
+          else desk.tasks.clearDone();
+          broadcastTo(ch, { type: 'tasks', tasks: desk.tasks.all() });
+        } catch (e) { ws.send(JSON.stringify({ type: 'notice', text: `Task board: ${e.message}` })); }
+        break;
+      }
+      case 'look_reset': if (ch.key === 'oracle') { desk.look.reset('horace'); broadcastTo(ch, { type: 'look', look: null }); } break;
       case 'ping': ws.send('{"type":"pong"}'); break;
       case 'voicelog': saveVoiceLog(ws.clientId, req.headers['user-agent'], msg.events); break;
       case 'pair_start': {
