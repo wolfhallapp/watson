@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>TV Control Room</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script src="rain.js" defer></script>
+<script type="module" src="tvroom.js"></script>
+<link rel="stylesheet" href="budget.css">
+<link rel="stylesheet" href="tvroom.css">
+</head>
+<body>
+<canvas id="rain" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header class="top">
+    <div><h1>TV CONTROL ROOM</h1><div class="sub">What the kitchen TV plays. Off stays off until you turn it on; nothing new airs until you OK it. <span id="sync" class="sync">connecting…</span></div></div>
+    <nav><a href="/">Oracle</a><a href="tv.html" target="_blank" rel="noopener">Open the TV</a><button id="refresh" type="button" title="Read everything again">⟳ Refresh</button></nav>
+  </header>
+
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <section class="panel">
+    <h2><span>COMING UP NEXT</span><span id="posnote" class="dim"></span></h2>
+    <div id="upnext" class="strip" aria-label="Coming up next, in the order the TV plays it"></div>
+  </section>
+
+  <section class="panel" id="pendingPanel" hidden>
+    <h2><span>NEEDS YOUR OK <b id="pendingN" class="count"></b></span><span class="ctl"><button id="okAll" type="button">OK all</button><button id="offAll" type="button" class="warn">Keep all off</button></span></h2>
+    <p class="note">New from Sati. None of these airs until you switch it on.</p>
+    <div id="pending" class="grid"></div>
+  </section>
+
+  <section class="panel" id="lib">
+    <h2><span>LIBRARY</span><span class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="info" class="on">Info cards</button><button type="button" role="tab" data-tab="slide">Slides</button><button type="button" role="tab" data-tab="photo">Photos</button><button type="button" role="tab" data-tab="commercial">Commercials &amp; skits</button><button type="button" role="tab" data-tab="sandbox">Sandbox</button>
+    </span></h2>
+    <div class="filter" id="filter" hidden>
+      <button type="button" data-f="all" class="on">All</button><button type="button" data-f="on">On</button><button type="button" data-f="off">Off</button><button type="button" data-f="new">Needs OK</button>
+      <span id="fcount" class="dim"></span>
+    </div>
+    <div class="tab" id="tab-info">
+      <p class="note">Drag a card by its ⠿ handle, or use ▲ ▼. The TV plays them in this order, with pictures and commercials mixed in between.</p>
+      <ol id="infoList" class="cards"></ol>
+    </div>
+    <div class="tab" id="tab-slide" hidden><div id="grid-slide" class="grid"></div></div>
+    <div class="tab" id="tab-photo" hidden><div id="grid-photo" class="grid"></div></div>
+    <div class="tab" id="tab-commercial" hidden><div id="grid-commercial" class="grid"></div></div>
+    <div class="tab" id="tab-sandbox" hidden>
+      <p class="note">Try ideas here. Nothing in the sandbox airs. Save makes a draft; "Send to Sati" puts a card on her list to make it, and what she makes comes back to "Needs your OK".</p>
+      <div class="sbx">
+        <section class="maker">
+          <h3>SLIDE MAKER</h3>
+          <div class="form">
+            <label>Look <select id="sTpl"></select></label>
+            <label>Title <input id="sTitle" maxlength="60" placeholder="Taylor's Famous Brisket"></label>
+            <label>Line <input id="sLine" maxlength="160" placeholder="Twelve hours of smoke. Worth every minute."></label>
+            <label>Photo <select id="sPhoto"><option value="">No photo</option></select></label>
+          </div>
+          <div class="tvp-wrap"><div id="sPreview" class="tvp tpl-matrix"></div><div class="dim">Preview at the TV's shape (16:9)</div></div>
+          <div class="row"><button id="sSave" type="button">Save draft</button><button id="sNew" type="button" class="ghost">Start over</button><span id="sMsg" class="msg" aria-live="polite"></span></div>
+        </section>
+        <section class="maker">
+          <h3>SCRIPT MAKER <span class="dim">commercials and skits</span></h3>
+          <div class="form">
+            <label>Title <input id="cTitle" maxlength="60" placeholder="Dad Joke Deluxe"></label>
+            <label>Kind <select id="cFormat"><option value="commercial">Commercial</option><option value="skit">Skit</option></select></label>
+            <label>Voice <select id="cVoice"></select></label>
+            <label>Music <select id="cMood"></select></label>
+            <label>Last-screen words <input id="cPunch" maxlength="60" placeholder="Now 50% cornier"></label>
+          </div>
+          <div class="chips-l">Photos to work from <span class="dim">(up to 3, optional)</span></div>
+          <div id="cPhotos" class="chips"></div>
+          <datalist id="speakers"><option value="Narrator"><option value="The Oracle"><option value="Horace"><option value="Taylor"><option value="Tatiyana"><option value="Katana"><option value="Jake"><option value="Kai"><option value="Pappy Skillet"></datalist>
+          <div id="scenes" class="scenes"></div>
+          <div class="row"><button id="addScene" type="button">+ Scene</button></div>
+          <h3>STORYBOARD</h3>
+          <div id="board" class="board"></div>
+          <div class="row"><button id="cSave" type="button">Save draft</button><button id="cNew" type="button" class="ghost">Start over</button><span id="cMsg" class="msg" aria-live="polite"></span></div>
+        </section>
+      </div>
+      <h3>DRAFTS</h3>
+      <div id="drafts" class="drafts"></div>
+    </div>
+  </section>
+  <p class="foot">The TV never shows money, bills or anything private, and it stays quiet from 11 PM to 6 AM. Switches save the moment you tap them.</p>
+</div>
+<div id="viewer" class="viewer" hidden><div class="vbox" role="dialog" aria-modal="true" aria-label="Preview"><button id="vclose" type="button">Close</button><div id="vbody"></div></div></div>
+<div class="login" id="login" hidden><form id="lf"><b class="lt">Jack in</b><p class="lp">Paste your access token (the <code>WATSON_TOKEN</code> in the Oracle's <code>.env</code>), or open the Oracle on this device once and come back.</p><input id="tok" type="password" placeholder="Access token"><button>Connect</button></form></div>
+</body>
+</html>

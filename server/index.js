@@ -30,7 +30,8 @@ import { startWorkshopHelper } from './workshop.js';
 import { startLine } from './line.js';
 import { startNightBoard } from './nightboard.js';
 import { startCookVoice } from './cookvoice.js';
-import { tvState, commercialFile, spaceImage, slideFile, photoFile } from './tv.js';
+import { commercialFile, spaceImage, slideFile, photoFile } from './tv.js';
+import { createTvRoom } from './tv-room.js';
 import { startUptimeWatch } from './uptime.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startNotionBackup } from './notion-backup.js';
@@ -176,17 +177,27 @@ const server = http.createServer((req, res) => {
     handleSelf(req, res, url, { self: herSelf, authOk, json, readJson }).catch((e) => json(res, e.status || 500, { error: e.message }));
     return;
   }
+  // The TV control room (12/4): /tvroom/* on his Oracle screen (public/tvroom.html). His token only; writes need it in
+  // the Authorization header, and the TV-only token is refused (server/tv-room.js).
+  if (url.pathname.startsWith('/tvroom/')) {
+    const ip = clientIp(req);
+    const whoIs = (t) => (lockedOut(ip) ? null : tokenOk(t) ? 'horace' : tvTokenOk(t) ? 'tv' : null);
+    tvRoom.handle(req, res, url, { whoIs, refuse: (why) => noteFailure(ip, why), json, readJson, headers: SECURITY_HEADERS })
+      .catch((e) => { if (!res.headersSent) json(res, e.status || 500, { error: e.message }); else res.destroy(); });
+    return;
+  }
   if (url.pathname === '/tv/state') {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const ip = clientIp(req);
-    if (lockedOut(ip) || !tokenOk(auth)) { noteFailure(ip, 'tv request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
-    tvState().then((s) => json(res, 200, { ...s, live: blinkLive.due() }), (e) => json(res, 500, { error: e.message }));
+    if (lockedOut(ip) || !tvReadOk(auth)) { noteFailure(ip, 'tv request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
+    tvRoom.notePosition(url); // where the TV is in its deck, for the control room's "Coming up next"
+    tvRoom.stateForTv().then((s) => json(res, 200, s), (e) => json(res, 500, { error: e.message }));
     return;
   }
   // 20 seconds of live outdoor video on the TV: /tv/live.ts?t=<token> (server/blink-live.js picks the camera).
   if (url.pathname === '/tv/live.ts') {
     const ip = clientIp(req);
-    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv live video with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    if (lockedOut(ip) || !tvReadOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv live video with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
     if (req.method !== 'GET') { res.writeHead(405, SECURITY_HEADERS).end(); return; }
     blinkLive.stream(res, SECURITY_HEADERS);
     return;
@@ -194,7 +205,7 @@ const server = http.createServer((req, res) => {
   // The TV's space picture (NASA's picture of the day, fetched by this PC): /tv/space.img?t=<token>.
   if (url.pathname === '/tv/space.img') {
     const ip = clientIp(req);
-    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv image with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    if (lockedOut(ip) || !tvReadOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv image with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
     spaceImage().then((im) => { if (!im) { res.writeHead(404, SECURITY_HEADERS).end('Not found'); return; } res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': im.type, 'Cache-Control': 'private, max-age=3600' }).end(im.buf); },
       () => res.writeHead(502, SECURITY_HEADERS).end('unavailable'));
     return;
@@ -204,9 +215,10 @@ const server = http.createServer((req, res) => {
   const tvs = url.pathname.match(/^\/tv\/(slide|photo)\/([a-z0-9-]+)\.(png|jpg)$/);
   if (tvs) {
     const ip = clientIp(req);
-    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv image with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    if (lockedOut(ip) || !tvReadOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv image with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
     const isSlide = tvs[1] === 'slide';
-    const f = isSlide ? (tvs[3] === 'png' ? slideFile(tvs[2]) : null) : (tvs[3] === 'jpg' ? photoFile(tvs[2]) : null);
+    // 12/4: only what may air (switched on in the control room, and OK'd if it's new).
+    const f = !tvRoom.airable(`${tvs[1]}:${tvs[2]}`) ? null : isSlide ? (tvs[3] === 'png' ? slideFile(tvs[2]) : null) : (tvs[3] === 'jpg' ? photoFile(tvs[2]) : null);
     if (!f) { res.writeHead(404, SECURITY_HEADERS).end('Not found'); return; }
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': isSlide ? 'image/png' : 'image/jpeg', 'Cache-Control': 'private, max-age=3600' });
     fs.createReadStream(f).pipe(res);
@@ -216,8 +228,8 @@ const server = http.createServer((req, res) => {
   const tvm = url.pathname.match(/^\/tv\/media\/([a-z0-9-]+)\.mp4$/);
   if (tvm) {
     const ip = clientIp(req);
-    if (lockedOut(ip) || !tokenOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv media with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
-    const f = commercialFile(tvm[1]);
+    if (lockedOut(ip) || !tvReadOk(url.searchParams.get('t') || '')) { noteFailure(ip, 'tv media with a bad token'); res.writeHead(401, SECURITY_HEADERS).end('bad token'); return; }
+    const f = tvRoom.airable(`commercial:${tvm[1]}`) ? commercialFile(tvm[1]) : null;
     if (!f) { res.writeHead(404, SECURITY_HEADERS).end('Not found'); return; }
     const size = fs.statSync(f).size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (range) {
@@ -434,6 +446,14 @@ function tokenOk(given) {
   const b = Buffer.from(config.token);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+// The kitchen TV's own token (WATSON_TV_TOKEN, optional, 12/4): reads /tv/* only. Never the control room, never a change.
+function tvTokenOk(given) {
+  if (!config.tvToken || config.tvToken.length < 16 || config.tvToken === config.token) return false;
+  const a = Buffer.from(String(given || '')), b = Buffer.from(config.tvToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const tvReadOk = (t) => tokenOk(t) || tvTokenOk(t);
+const tvRoom = createTvRoom({ live: () => blinkLive.due() });
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 server.on('upgrade', (req, socket, head) => {
