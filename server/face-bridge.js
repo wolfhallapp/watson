@@ -168,7 +168,9 @@ export const MODE_FILE = path.join(ROOT, 'data', 'oracleface', 'face-mode.json')
 // -OracleAsleep=1 (12/3, the waking): she opens with her eyes closed until the Oracle sends state "waking"; an older
 // build ignores it. -OracleDelay= (the lip lead) is left at the app default unless FACE_ARGS sets it.
 // -OracleDelay=60: the lip lead measured 12/3 (bilabial closures: median +13 ms, 24 of 31 within 60 ms; the build default 160 ran 130 ms early).
-const FACE_ARGS = (process.env.FACE_ARGS || '-windowed -ResX=900 -ResY=1000 -OracleAsleep=1 -OracleDelay=60').split(/\s+/).filter(Boolean);
+// -ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0 (12/3 night): UE mutes an app whose window isn't focused; the
+// Saved/Config Engine.ini override was dropped when she closed, and the 21:16 build predates the DefaultEngine.ini fix.
+const FACE_ARGS = (process.env.FACE_ARGS || '-windowed -ResX=900 -ResY=1000 -OracleAsleep=1 -OracleDelay=60 -ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0').split(/\s+/).filter(Boolean);
 const NEED_MB = 3170;            // her own graphics memory, measured 12/3 (DXGI, idle and talking: 3.09 GB)
 const SPARE_MB = 1536;           // free graphics memory she must leave for everyone else
 const NEED_RAM_GB = 6;
