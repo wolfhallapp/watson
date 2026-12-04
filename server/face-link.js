@@ -46,6 +46,7 @@ export function createFaceLink({ log = (...a) => console.log('  Face:', ...a), o
   let up = false, pid = null, asleep = false, st = null;
   let turn = null; // { id, clips: Map(n -> {text, faceApp, done}), made: bool, spoken: bool }
   let pendingSay = null;
+  let queue = []; // later text blocks of the same reply wait for the current one (a new say never cuts her mid-sentence)
   const emit = (e) => { try { onEvent(e); } catch (err) { log('event:', err.message); } };
   const status = () => ({ lab: open, up, pid, asleep, mode: st?.mode || null, allow: st ? st.allow : up, blockers: st?.blockers || [], leaving: !!st?.leaving, launching: !!st?.launching });
   const pushStatus = () => emit({ type: 'face_status', ...status() });
@@ -75,13 +76,14 @@ export function createFaceLink({ log = (...a) => console.log('  Face:', ...a), o
   // Her face left mid-turn (Tank, a guard, lite): whatever she hasn't played, the page speaks.
   function failTurn() {
     if (!turn || turn.spoken) return;
-    const rest = [...turn.clips.values()].filter((c) => !c.done).map((c) => c.text).join(' ');
+    const rest = [...[...turn.clips.values()].filter((c) => !c.done).map((c) => c.text), ...queue.map((q) => q.replace(/\[\w+\]\s*/g, ''))].join(' ');
+    queue = [];
     turn.spoken = true;
     emit({ type: 'face_fallback', turn: turn.id, text: rest });
   }
   function checkSpoken() {
     if (!turn || turn.spoken || !turn.made) return;
-    if ([...turn.clips.values()].every((c) => c.done)) { turn.spoken = true; emit({ type: 'face_spoken', turn: turn.id }); }
+    if ([...turn.clips.values()].every((c) => c.done)) { turn.spoken = true; emit({ type: 'face_spoken', turn: turn.id }); if (queue.length) start(queue.shift()); }
   }
 
   function onLab(m) {
@@ -108,6 +110,12 @@ export function createFaceLink({ log = (...a) => console.log('  Face:', ...a), o
     }
   }
 
+  function start(t) {
+    clearTimeout(pendingSay);
+    turn = { id: null, clips: new Map(), made: false, spoken: false };
+    const go = () => { if (!send({ type: 'say', text: t })) failTurn(); };
+    if (asleep) { link.wake(); pendingSay = setTimeout(go, WAKE_MS); } else go();
+  }
   const ready = () => open && up && (st ? st.allow !== false : true);
   const link = {
     status,
@@ -116,18 +124,15 @@ export function createFaceLink({ log = (...a) => console.log('  Face:', ...a), o
     say(text) {
       const t = faceText(text);
       if (!t || !ready()) return false;
-      clearTimeout(pendingSay);
-      if (turn && !turn.spoken) { turn.spoken = true; } // the lab cuts the old turn when the new one arrives
-      turn = { id: null, clips: new Map(), made: false, spoken: false };
-      const go = () => { if (!send({ type: 'say', text: t })) failTurn(); };
-      if (asleep) { link.wake(); pendingSay = setTimeout(go, WAKE_MS); } else go();
+      if (turn && !turn.spoken) { queue.push(t); return true; } // the reply's next block plays after this one
+      start(t);
       return true;
     },
     state(s) { if (asleep && s !== 'waking') return; send({ type: 'face', op: 'state', state: s }); },
     wake() { asleep = false; const ok = send({ type: 'face', op: 'state', state: 'waking' }); pushStatus(); return ok; },
     sleep() { asleep = true; const ok = send({ type: 'face', op: 'state', state: 'asleep' }); pushStatus(); return ok; },
     mode(m) { return send({ type: 'face', op: 'mode', mode: m === 'lite' ? 'lite' : 'full' }); },
-    cut() { clearTimeout(pendingSay); if (turn) turn.spoken = true; return send({ type: 'face', op: 'cut' }); },
+    cut() { clearTimeout(pendingSay); queue = []; if (turn) turn.spoken = true; return send({ type: 'face', op: 'cut' }); },
     refresh() { return send({ type: 'face', op: 'status' }); },
     /** The agent finished: back to idle unless she is still speaking a reply. */
     settle() { if (!turn || turn.spoken) link.state('idle'); },
