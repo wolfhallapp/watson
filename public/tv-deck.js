@@ -1,0 +1,138 @@
+// The kitchen TV's deck (12/4/2026, Horace's 2C): one function builds the order the TV plays things in, used by BOTH the
+// TV (public/tv-app.js) and the TV control room's "Coming up next" strip (server/tv-room.js), so the strip is the truth.
+// Moved here unchanged from tv-app.js's render(); the only new things are the saved card order and the switched-off
+// cards (s.cardOrder, s.cardsOff, both from GET /tv/state). An ES module: the browser and Node load the same file.
+
+export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// The information cards, in the TV's own order (the default). Verses and facts are separate cards spread through the deck.
+export const INFO_CARDS = [
+  { key: 'house', label: 'Around the house' },
+  { key: 'trip', label: 'Road trip countdown' },
+  { key: 'verse1', label: 'A word for today (verse 1)' },
+  { key: 'forecast', label: 'The forecast' },
+  { key: 'sky', label: 'The sky today' },
+  { key: 'school', label: 'School · Jarrell ISD' },
+  { key: 'fact1', label: 'Did you know? (fact 1)' },
+  { key: 'verse2', label: 'A word for today (verse 2)' },
+  { key: 'space', label: 'Space picture of the day' },
+  { key: 'fact2', label: 'Did you know? (fact 2)' },
+  { key: 'countdowns', label: 'Coming up (countdowns)' },
+  { key: 'church', label: 'Church this week' },
+  { key: 'packing', label: 'Before we leave (trip list)' },
+  { key: 'shipped', label: 'New in Wolf Hall' },
+  { key: 'fact3', label: 'Did you know? (fact 3)' },
+  { key: 'onthisday', label: 'On this day' },
+  { key: 'sports', label: 'Texas sports' },
+  { key: 'fact4', label: 'Did you know? (fact 4)' },
+  { key: 'traffic', label: 'Traffic report' },
+  { key: 'kitchen', label: 'Pappy’s kitchen tip' },
+  { key: 'fact5', label: 'Did you know? (fact 5)' },
+  { key: 'pet', label: 'Pet corner' },
+  { key: 'verse3', label: 'A word for today (verse 3)' },
+];
+export const DEFAULT_ORDER = INFO_CARDS.map((c) => c.key);
+export const infoLabel = (key) => (INFO_CARDS.find((c) => c.key === key) || { label: key }).label;
+
+/** A saved order made whole: known keys in his order, once each; a card he never placed goes after its usual neighbour. */
+export function cardOrder(saved) {
+  const out = [];
+  for (const k of Array.isArray(saved) ? saved : []) if (DEFAULT_ORDER.includes(k) && !out.includes(k)) out.push(k);
+  DEFAULT_ORDER.forEach((k, i) => {
+    if (out.includes(k)) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) { const p = out.indexOf(DEFAULT_ORDER[j]); if (p >= 0) { at = p + 1; break; } }
+    out.splice(at, 0, k);
+  });
+  return out;
+}
+
+// One picture or commercial after every few information cards, spread evenly; never two back to back
+// (extras wait for a later load).
+export function mixIn(info, media) {
+  const m = media.slice(0, Math.max(0, info.length - 1)); if (!m.length) return info;
+  // The k-th one goes after information card floor((k+1)·L/(M+1)): those are all different and below L, since M < L.
+  const L = info.length, M = m.length, out = []; let k = 0;
+  info.forEach((c, i) => { out.push(c); if (k < M && Math.floor((k + 1) * L / (M + 1)) === i + 1) out.push(m[k++]); });
+  return out;
+}
+// A soft blurred copy fills the sides of a picture that isn't widescreen, so there are no black bars.
+export function withBackdrop(html) { return html.replace(/<img ([^>]*)>/, '<img class="bg" $1><img $1>'); }
+export function daysLabel(n) { return n === 0 ? 'TODAY' : n === 1 ? 'DAY' : 'DAYS'; }
+// The k-th to k+n-th of a list, wrapping around.
+export function take(list, start, n) { return list.length ? Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]) : []; }
+
+/** The information cards for this state: [{ kind: 'info', key, html }], in his saved order, switched-off ones left out. */
+export function infoCards(s, { token = '', now = new Date() } = {}) {
+  const by = {};
+  const add = (key, html) => { (by[key] = by[key] || []).push(html); };
+  const today = (s.today || []).concat(s.weekLines || []).slice(0, 6);
+  if (today.length) add('house', '<h2>Around the house</h2><ul class="lines">' + today.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
+  if (s.trip) {
+    const t = s.trip, target = new Date(t.phase === 'before' ? t.leave : t.back), days = Math.max(0, Math.ceil((target - now) / 86400000));
+    add('trip', '<h2>' + (t.phase === 'before' ? 'Road trip to Hugo' : 'Back home') + '</h2><div class="trip"><span class="n">' + days + '</span> <span class="big">' + (days === 1 ? 'day' : 'days') + (t.phase === 'before' ? ' until we leave' : ' until we\'re home') + '</span></div>'
+      + (t.freezes && t.freezes.length ? '<ul class="lines">' + t.freezes.map((f) => '<li class="warn">❄️ ' + esc(f) + '</li>').join('') + '</ul>' : ''));
+  }
+  // 11/24 (Horace: "more verses, more informative data"): the forecast, the sky, school, facts, a space picture,
+  // and three verses spread through the deck.
+  const verses = (s.verses && s.verses.length ? s.verses : s.verse ? [s.verse] : []);
+  const verseCard = (v) => '<h2>A word for today</h2><div class="verse">“' + esc(v.text) + '”<cite>' + esc(v.ref) + ' (ESV)</cite></div>';
+  const factCard = (f) => '<h2>Did you know?</h2><div class="fact">' + esc(f) + '</div>';
+  if (verses[0]) add('verse1', verseCard(verses[0]));
+  if (s.forecast) add('forecast', '<h2>The forecast</h2><div class="fc">' + s.forecast.periods.map((p) => '<div class="' + (p.day ? 'd' : 'n') + '"><b>' + esc(p.name) + '</b><span class="t">' + esc(p.temp) + '°</span><span>' + esc(p.text) + '</span>'
+    + (p.rain >= 20 ? '<span class="r">💧 ' + esc(p.rain) + '%</span>' : '') + '</div>').join('') + '</div>'
+    + (s.forecast.alerts.length ? '<ul class="lines">' + s.forecast.alerts.map((a) => '<li class="warn">⚠️ ' + esc(a) + '</li>').join('') + '</ul>' : ''));
+  if (s.sky) add('sky', '<h2>The sky today</h2><div class="sky"><div><div class="n">🌅</div><b>' + esc(s.sky.sunrise) + '</b><span>Sunrise</span></div><div><div class="n">🌇</div><b>' + esc(s.sky.sunset) + '</b><span>Sunset</span></div>'
+    + '<div><div class="n">☀️</div><b>' + esc(s.sky.daylight) + '</b><span>Daylight</span></div><div><div class="n">' + esc(s.sky.moon.icon) + '</div><b>' + esc(s.sky.moon.name) + '</b><span>Full moon: ' + esc(s.sky.moon.toFull) + '</span></div></div>');
+  if (s.school) add('school', '<h2>School · Jarrell ISD</h2><ul class="lines"><li><b>' + esc(s.school.today) + '</b>' + esc(s.school.back || '') + '</li>' + s.school.upcoming.map((u) => '<li>📅 ' + esc(u) + '</li>').join('') + '</ul>');
+  if (s.facts && s.facts[0]) add('fact1', factCard(s.facts[0]));
+  if (verses[1]) add('verse2', verseCard(verses[1]));
+  if (s.space) add('space', '<h2>Space picture of the day</h2><div class="space"><img src="tv/space.img?t=' + encodeURIComponent(token) + '" alt=""><div><b>' + esc(s.space.title) + '</b><p>' + esc(s.space.text) + '</p><small>NASA</small></div></div>');
+  if (s.facts && s.facts[1]) add('fact2', factCard(s.facts[1]));
+  if (s.countdowns && s.countdowns.length) add('countdowns', '<h2>Coming up</h2><div class="cd">' + s.countdowns.slice(0, 4).map((c) => '<div><div class="n">' + (c.days === 0 ? '🎉' : c.days) + '</div><div class="u">' + daysLabel(c.days) + '</div><div class="w">' + esc(c.icon + ' ' + c.name) + '</div></div>').join('') + '</div>');
+  if (s.church && s.church.length) add('church', '<h2>Church this week</h2><ul class="lines">' + s.church.map((c) => '<li><b>' + esc(c.when) + ' · ' + esc(c.time) + '</b>' + esc(c.what) + '</li>').join('') + '</ul>');
+  if (s.packing && s.packing.length) add('packing', '<h2>Before we leave</h2><ul class="lines">' + s.packing.map((t) => '<li>☐ ' + esc(t) + '</li>').join('') + '</ul>');
+  if (s.shipped) add('shipped', '<h2>New in Wolf Hall · ' + esc(s.shipped.version) + '</h2><ul class="lines">' + s.shipped.items.map((t) => '<li>✦ ' + esc(t.charAt(0).toUpperCase() + t.slice(1)) + '</li>').join('') + '</ul>');
+  if (s.facts && s.facts[2]) add('fact3', factCard(s.facts[2]));
+  // 12/3 (Horace: sports, more facts, On this day, traffic and other news).
+  if (s.onThisDay) add('onthisday', '<h2>On this day · ' + esc(s.onThisDay.date) + '</h2><div class="fact"><b class="yr">' + esc(s.onThisDay.year) + '</b> ' + esc(s.onThisDay.text) + '</div>');
+  if (s.sports) for (let i = 0; i < s.sports.length; i += 4) add('sports', '<h2>Texas sports</h2><ul class="lines sports">' + s.sports.slice(i, i + 4).map((t) => '<li><b>' + esc(t.icon + ' ' + t.name) + (t.record ? ' · ' + esc(t.record) : '') + '</b>'
+    + (t.last ? 'Last: ' + esc(t.last) : '') + (t.last && t.next ? ' &nbsp;·&nbsp; ' : '') + (t.next ? 'Next: ' + esc(t.next) : '') + '</li>').join('') + '</ul>');
+  if (s.facts && s.facts[3]) add('fact4', factCard(s.facts[3]));
+  if (s.traffic) add('traffic', '<h2>Traffic report</h2><ul class="lines">' + s.traffic.map((r) => '<li><b>' + (r.level === 'heavy' ? '🔴' : r.level === 'slow' ? '🟡' : '🟢') + ' ' + esc(r.name) + ' · ' + esc(r.min) + ' min</b>'
+    + (r.delay >= 1 ? esc(r.delay) + ' min slower than usual' : 'Roads are clear') + '</li>').join('') + '</ul>');
+  if (s.kitchenTip) add('kitchen', '<h2>Pappy&rsquo;s kitchen tip</h2><div class="fact">🍳 ' + esc(s.kitchenTip) + '</div>');
+  if (s.facts && s.facts[4]) add('fact5', factCard(s.facts[4]));
+  if (s.petTip) add('pet', '<h2>Pet corner</h2><div class="fact">🐾 ' + esc(s.petTip) + '</div>');
+  if (verses[2]) add('verse3', verseCard(verses[2]));
+  const off = new Set(Array.isArray(s.cardsOff) ? s.cardsOff : []);
+  const out = [];
+  for (const key of cardOrder(s.cardOrder)) if (!off.has(key)) for (const html of by[key] || []) out.push({ kind: 'info', key, html });
+  return out;
+}
+
+/**
+ * The whole deck for one pass: information cards with slides, photos and commercials mixed in, exactly as the TV plays
+ * it. Each item is { kind: 'info'|'slide'|'photo'|'commercial'|'live', key, name?, html }.
+ */
+export function buildDeck(s, { token = '', pass = 0, now = new Date() } = {}) {
+  const cards = infoCards(s, { token, now });
+  // 11/24 (Horace: "intermix the commercials and slides so they are not in a row"): slides, photos and commercials
+  // take turns, and each lands between information cards, never two in a row.
+  const t = encodeURIComponent(token);
+  const lists = [
+    (s.slides || []).map((n) => ({ kind: 'slide', key: 'slide:' + n, name: n, html: withBackdrop('<div class="slide"><img src="tv/slide/' + encodeURIComponent(n) + '.png?t=' + t + '" alt=""></div>') })),
+    (s.photos || []).map((n) => ({ kind: 'photo', key: 'photo:' + n, name: n, html: withBackdrop('<div class="slide photo"><img src="tv/photo/' + encodeURIComponent(n) + '.jpg?t=' + t + '" alt=""></div>') })),
+    (s.commercials || []).map((n) => ({ kind: 'commercial', key: 'commercial:' + n, name: n, html: '<video class="ad" src="tv/media/' + encodeURIComponent(n) + '.mp4?t=' + t + '" playsinline preload="metadata"></video>' })),
+  ];
+  const media = s.live ? [{ kind: 'live', key: 'live', name: String(s.live), html: '<div class="livetag"><i></i>LIVE · ' + esc(s.live) + '</div><div class="livewait">Looking outside...</div><video class="ad cam" playsinline muted></video>' }] : [];
+  // Two slides then a family photo, and after every four pictures one commercial; the deck has room for one between
+  // each pair of information cards (the live video takes one of the places).
+  const room = Math.max(0, cards.length - 1 - media.length), ads = Math.floor(room / 5), pics = room - ads;
+  const nPhotos = Math.min(lists[1].length, Math.floor(pics / 3)), nSlides = pics - nPhotos;
+  const sl = take(lists[0], pass * nSlides, nSlides), ph = take(lists[1], pass * nPhotos, nPhotos), ad = take(lists[2], pass * ads, ads);
+  const pictures = []; while (sl.length || ph.length) { if (sl.length) pictures.push(sl.shift()); if (sl.length) pictures.push(sl.shift()); if (ph.length) pictures.push(ph.shift()); }
+  pictures.forEach((p, i) => { media.push(p); if (i % 4 === 3 && ad.length) media.push(ad.shift()); });
+  media.push(...ad);
+  return mixIn(cards, media);
+}
