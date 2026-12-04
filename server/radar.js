@@ -7,6 +7,8 @@
 //        TRASHNOTHING_API_KEY (free; register an app at trashnothing.com/developer).
 //      - Craigslist's public search pages: OFF unless WATSON_RADAR_TOS_OK lists "craigslist". Craigslist's Terms of Use
 //        forbid collecting its content with scripts (checked 12/4), so turning it on is Horace's call, not the code's.
+//      - Your places (12/4): Horace's listing alert emails and, at most every 3 hours, Facebook Marketplace in his own
+//        Chrome, signed in as him (server/radar-mine.js, its own fences). Jake gets the links; they open in his apps.
 //   2. An AI pass (no Wolf Hall tools at all; WebSearch, and WebFetch only for public pages whose sites allow it) sorts
 //      and matches what code found, and adds listings it sees in web search results. Every web find must be a URL that
 //      really appeared in a search result this run; nothing it writes is posted without code checking it.
@@ -26,6 +28,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { config } from './config.js';
 import { WORKER_URL } from './knowledge.js';
 import { WORK_DIR, helperKey, publicUrlOk, centralParts, plainAnswer } from './workshop.js';
+import { fetchMine } from './radar-mine.js';
 
 export const RADAR_UA = 'WolfHall-Radar/1.0 (household use; a few requests a day)';
 const MODEL = process.env.WATSON_RADAR_MODEL || process.env.WATSON_WORKSHOP_MODEL || 'claude-sonnet-5-5';
@@ -452,7 +455,9 @@ export function friendlyError(e) {
  * One sweep. kind: 'noon' | 'evening' | 'scan' | 'test'. Posts finds (code-checked) and returns the run entry.
  * Throws only if nothing could be posted (no source worked and the post failed); a source or the AI failing is noted.
  */
-export async function runSweep({ kind = 'scan', now = new Date(), fetcher = radarFetch, sources = { 'Trash Nothing': fetchTrashNothing, Craigslist: fetchCraigslist },
+// Horace's signed-in places (12/4, "1C 2D"): his listing alert emails, and Facebook Marketplace in his Chrome. See radar-mine.js.
+const fetchYourPlaces = (o) => fetchMine({ ...o, norm: normUrl });
+export async function runSweep({ kind = 'scan', now = new Date(), fetcher = radarFetch, sources = { 'Trash Nothing': fetchTrashNothing, Craigslist: fetchCraigslist, 'Your places': fetchYourPlaces },
   ai = runRadarAi, geo = geocode, rules: rules0 = null, seenFile = SEEN_FILE(), dryRun = false, log = console } = {}) {
   let rules = rules0;
   if (!rules) { const q = await fetcher('GET', '/radar/queue'); if (q.status >= 400) throw new Error(`queue: HTTP ${q.status} ${String(q.body).slice(0, 120)}`); rules = { ...DEFAULT_RULES, ...(q.json?.rules || {}) }; }
