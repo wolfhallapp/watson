@@ -10,15 +10,21 @@ import { workerGetWrites } from './knowledge.js';
 // keep = still asks in trust mode (it deletes or discards something).
 // always = deploys and pushes (front-door step 3, 12/3): asks every time whatever the trust setting, and never
 // offers "Yes, for this session", so his "deploy" or "free your mind" is his own tap on the PC each time.
+// DEPLOY (Horace 12/4/2026, "I want you to always have the authority to deploy and push"): with trust mode on, the
+// Oracle's own conversation deploys and pushes on her standing authority, no card (see classify's deployAuthority).
+// Everywhere else (trust off, crew sub-runs, routines, the other agents) they stay always-ask or blocked as before.
 const ALWAYS = true;
+const DEPLOY = true;
 const BASH_RULES = [
   [/\bwrangler\b[^|;&]*\bdelete\b/, 'high', 'delete something on Cloudflare', true],
-  [/\bwrangler\b(?![^|;&]*--dry-run)[^|;&]*\b(deploy|rollback|publish)\b/, 'high', 'deploy or change the live Cloudflare worker', true, ALWAYS],
+  [/\bwrangler\b(?![^|;&]*--dry-run)[^|;&]*\b(deploy|rollback|publish)\b/, 'high', 'deploy or change the live Cloudflare worker', true, ALWAYS, DEPLOY],
+  // The Wolf Hall deploy kit (scripts/deploy.sh), not its read-only predeploy.sh and not --dry-run.
+  [/(^|[\s\/])deploy\.sh\b(?![^|;&]*--dry-run)/, 'high', 'deploy Wolf Hall with the deploy kit', true, ALWAYS, DEPLOY],
   [/\bwrangler\b[^|;&]*\bsecret\b/, 'high', 'change a Cloudflare worker secret'],
   [/\bwrangler\b[^|;&]*\b(kv|r2|d1)\b[^|;&]*\b(put|delete|execute|create)\b/, 'high', 'change Cloudflare storage'],
-  [/\bnetlify\b[^|;&]*\bdeploy\b/, 'high', 'deploy the site to Netlify', true, ALWAYS],
+  [/\bnetlify\b[^|;&]*\bdeploy\b/, 'high', 'deploy the site to Netlify', true, ALWAYS, DEPLOY],
   // Also `git -C dir push` and `git --no-pager push`, but not a commit message that mentions "push".
-  [/\bgit(\s+-[Cc]\s+\S+|\s+--[\w-]+(=\S+)?)*\s+push\b/, 'high', 'push code to GitHub', true, ALWAYS],
+  [/\bgit(\s+-[Cc]\s+\S+|\s+--[\w-]+(=\S+)?)*\s+push\b/, 'high', 'push code to GitHub', true, ALWAYS, DEPLOY],
   [/\bgit\s+(reset\s+--hard|clean\s+-\w*f|branch\s+-D|rebase|filter-branch|stash\s+(drop|clear))\b/, 'medium', 'discard or rewrite git history or changes', true],
   [/\bgit\s+(checkout|restore)\s+(--\s+)?\.(\s|$)/, 'medium', 'discard uncommitted changes', true],
   [/\brm\s+-\w*[rR]/, 'high', 'delete files or folders', true],
@@ -56,26 +62,45 @@ function insideDir(file, dir) {
  * Returns null when the call is fine to run, or { level, reason } when it needs a yes.
  * Trust mode (WATSON_TRUST=on, Horace's choice 2026-10-25) only stops calls that
  * message other people or delete something; his spoken yes covers the rest.
+ * deployAuthority (Horace 12/4/2026): the Oracle's own conversation, with trust on, deploys and pushes without a card.
+ * Only agent.js passes it, and only for her main session (hasDeployAuthority); trust off ignores it.
  */
-export function classify(toolName, input = {}, { trust = config.trust } = {}) {
+export function classify(toolName, input = {}, { trust = config.trust, deployAuthority = false } = {}) {
   const risk = classifyAll(toolName, input);
   if (!risk || !trust) return risk;
+  if (deployAuthority && risk.deploy) {
+    // Only the deploy or push itself is covered: anything else in the same command (a chained rm -rf, a write
+    // request...) is checked by its own rule as usual.
+    const other = otherBashRisk(String(input.command || ''));
+    return other && other.keep ? other : null;
+  }
   return risk.keep ? risk : null;
+}
+
+/** The first non-deploy rule a command also matches (for a deploy chained with something else), or null. */
+function otherBashRisk(cmd) {
+  for (const [re, level, reason, keep, always, deploy] of BASH_RULES) if (!deploy && re.test(cmd)) return { level, reason, keep: !!keep, ...(always ? { always: true } : {}) };
+  return null;
+}
+
+/** True when this call is a deploy or push that her standing authority covers (trust on, her own session). */
+export function deployAuthorized(toolName, input = {}, { trust = config.trust, deployAuthority = false } = {}) {
+  return !!(trust && deployAuthority && classifyAll(toolName, input)?.deploy && !otherBashRisk(String(input.command || '')));
 }
 
 /** True for deploys and pushes: they ask every time, and "Yes, for this session" is never offered. */
 export function alwaysAsks(toolName, input = {}) { return !!classifyAll(toolName, input)?.always; }
 
 /** For tools Claude Code itself would ask about: null in trust mode unless it sends or deletes. */
-export function trustAllows(toolName, input = {}) {
+export function trustAllows(toolName, input = {}, { deployAuthority = false } = {}) {
   if (!config.trust) return false;
-  return classify(toolName, input) === null;
+  return classify(toolName, input, { deployAuthority }) === null;
 }
 
 function classifyAll(toolName, input) {
   if (toolName === 'Bash') {
     const cmd = String(input.command || '');
-    for (const [re, level, reason, keep, always] of BASH_RULES) if (re.test(cmd)) return { level, reason, keep: !!keep, ...(always ? { always: true } : {}) };
+    for (const [re, level, reason, keep, always, deploy] of BASH_RULES) if (re.test(cmd)) return { level, reason, keep: !!keep, ...(always ? { always: true } : {}), ...(deploy ? { deploy: true } : {}) };
     return null;
   }
   if (FILE_TOOLS.has(toolName)) {
