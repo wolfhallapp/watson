@@ -2,6 +2,9 @@
 // specialists through this code, not through chat. Horace's answers 12/3: 2A sub-runs as needed (Sonnet, capped,
 // none past 80% of the week), 3A only read-or-own-record specialists run as sub-runs, 4A Ghost copies the outboxes
 // when his session is opened, 5A his exact words travel by id, 1C approvals only from the PC.
+// Money relay (Horace 12/4/2026, "1C 2A"): his copied words may back money asks too (setting the Pool, marking bills
+// paid, budget entries, payments), handed to Keymaster only; a Keymaster sub-run carrying them may make that one write
+// to the Wolf Hall worker, still behind his tap on the PC. Deploys and pushes are still never relayed.
 //
 // One crew_handoff call, all in plain code (no model tokens on bookkeeping, and the format can't drift):
 //   crew\<to>\inbox\<id>.json       the full handoff, for the specialist's own session
@@ -48,23 +51,30 @@ let crewDir = process.env.WATSON_CREW_DIR || '/mnt/c/Users/Owner/Documents/crew'
 export function setCrewDir(d) { crewDir = d; }
 export function getCrewDir() { return crewDir; }
 
-// Never relayed and never a sub-run: deploys, pushes and money moves need his word in the session that does it.
-const HARD_GATED = [
+// Never relayed and never a sub-run: deploys and pushes need his own tap in the session that does it.
+const NEVER_RELAYED = [
   [/\b(deploy|deploying|redeploy|ship (it )?live|release|roll ?back)\b/i, 'a deploy or release'],
   [/\bfree your mind\b|\bgit push\b|\bpush\b[^.]{0,30}\b(github|main|origin|remote)\b/i, 'a push to GitHub'],
-  [/\b(pay|paying|payment|transfer|send money|move money|refund|charge|withdraw|deposit)\b/i, 'a money move'],
 ];
-// A Pool, bills or budget change: his words for it are never relayed either. It doesn't stop a sub-run, because a
-// sub-run can't write money records anyway (Keymaster runs read-only from her), so his what-ifs still run.
+// Money (Horace 12/4/2026, "1C 2A"): his copied words MAY be relayed for everything money-related, payments
+// included, but only to Keymaster (the one money writer). Without his words a money move is still a waiting card.
+const MONEY_MOVE = /\b(pay|paying|payment|transfer|send money|move money|refund|charge|withdraw|deposit)\b/i;
+// A Pool, bills or budget change. Without his words it doesn't force a card or stop a sub-run (his what-ifs still
+// run), because a sub-run without his words can't write money records (Keymaster runs read-only then).
 const MONEY_WRITE = /\b(pool|bills?|budget|forecast)\b[^.]{0,40}\b(add|set|change|update|apply|write|edit|remove|delete|log)\b|\b(add|set|change|update|apply|write|edit|remove|delete|log)\b[^.]{0,40}\b(pool|bills?|budget|forecast)\b/i;
-/** Deploys, pushes and money moves: always a waiting card for his own session, never relayed, never a sub-run. */
-export function hardGate(text) {
-  for (const [re, what] of HARD_GATED) if (re.test(String(text || ''))) return what;
+/** Deploys and pushes: never relayed, never a sub-run, always a waiting card for his own session. */
+export function neverRelayed(text) {
+  for (const [re, what] of NEVER_RELAYED) if (re.test(String(text || ''))) return what;
   return null;
 }
-/** What his relayed words may never cover: everything hardGate covers, plus Pool, bills or budget changes. */
-export function neverRelayed(text) {
-  return hardGate(text) || (MONEY_WRITE.test(String(text || '')) ? 'a change to the Pool, bills or budget' : null);
+/** Money-related asks (moves, payments, Pool/bills/budget changes): his relayed words for them go only to Keymaster. */
+export function moneyAsk(text) {
+  const t = String(text || '');
+  return MONEY_MOVE.test(t) ? 'a money move' : MONEY_WRITE.test(t) ? 'a change to the Pool, bills or budget' : null;
+}
+/** What makes a waiting card when his words don't come with it: deploys, pushes and money moves. */
+export function hardGate(text) {
+  return neverRelayed(text) || (MONEY_MOVE.test(String(text || '')) ? 'a money move' : null);
 }
 
 // Things that never go into a handoff, a card or the Ledger (crew rulebook and the crew-handoff skill).
@@ -128,18 +138,22 @@ export async function crewHandoff(h, deps = {}) {
   const fields = { ask: one(h.ask, 2000), title: one(h.title || h.ask, 90), builtOn: one(h.builtOn, 400), numbers: one(h.numbers, 600), sources: h.sources.map((s) => ({ label: one(s.label, 200), url: one(s.url, 600) })) };
   const bad = lint(fields);
   if (bad) return { ok: false, message: `Not handed off: ${bad}.` };
-  const gated = hardGate(`${fields.ask} ${fields.title}`);
+  const said = `${fields.ask} ${fields.title}`;
+  let gated = hardGate(said);
   let needsHorace = !!h.needsHorace || !!gated;
 
-  // 5A: his exact words, by id, copied by code. Never for deploys, pushes or money moves.
+  // 5A: his exact words, by id, copied by code. Never for deploys or pushes. Money (12/4, "1C"): yes, to Keymaster only.
   let approval = null;
   if (h.approvalRef) {
-    const never = neverRelayed(`${fields.ask} ${fields.title}`);
+    const never = neverRelayed(said);
     if (never) return { ok: false, message: `Not handed off: this is ${never}, and approvals for that are never relayed. Make the card with needsHorace true and no approvalRef; he answers in ${toName}'s own session.` };
+    const money = moneyAsk(said);
+    if (money && to !== 'keymaster') return { ok: false, message: `Not handed off: this is ${money}, and only Keymaster writes money. Hand it to Keymaster with the same approvalRef.` };
     const r = useUtterance(h.approvalRef, `${toName}: ${fields.title}`, now.getTime());
     if (!r.ok) return { ok: false, message: `Not handed off: his words can't back this (${r.why}).` };
     approval = r.utterance;
     needsHorace = false;
+    gated = null; // only a money move can be gated here (deploys and pushes returned above); his words cover it
   }
 
   const id = 'o-' + now.toISOString().slice(0, 10).replace(/-/g, '') + '-' + crypto.randomBytes(3).toString('hex');
@@ -200,19 +214,67 @@ const SUBRUN_DENY = new Set(['Agent', 'Task', 'AskUserQuestion', 'CronCreate', '
 const WRITE_REQUEST = /\bcurl\b[^|;&]*(-X\s*['"]?(POST|PUT|PATCH|DELETE)|--request\s+['"]?(POST|PUT|PATCH|DELETE)|\s(-d|--data[\w-]*|-F|--form|-T|--upload-file)(\s|=))|\b(wget|http)\b[^|;&]*\b(--post|POST|PUT|PATCH|DELETE)\b/i;
 const inside = (file, dir) => { const rel = path.posix.relative(dir, path.posix.resolve(dir, String(file || '').replace(/\\/g, '/'))); return rel === '' || (!rel.startsWith('..') && !path.posix.isAbsolute(rel)); };
 
-/** Why a sub-run may not make this call (null when the normal approval gate decides). */
-export function subRunBlock(to, toolName, input = {}, dir = crewDir) {
+// The Wolf Hall worker key: a sub-run may only send it straight from its file inside a curl header to the worker,
+// so the key itself never shows up in the sub-run's transcript or goes anywhere else.
+export const WORKER_HOST = 'wolf-hall.hall-horace.workers.dev';
+const KEY_FILE = /\.worker-key\b|heb-agent[\\/]\.env\b/i;
+const KEY_HEADER = /-H\s*(["'])X-Worker-Key:\s*\$\(cat\s+[^\s()$`;|&]*\.worker-key\)\1/gi;
+const KEY_LEAKY_FLAGS = /(^|\s)(-v|--verbose|--trace[\w-]*|--libcurl|-o|--output|-D|--dump-header|-K|--config|-k|--insecure|-x|--proxy|--connect-to|--resolve|--doh-url)(\s|=|$)/;
+const urlsIn = (cmd) => String(cmd).match(/\bhttps?:\/\/[^\s'"]+/gi) || [];
+const onWorker = (u) => { try { return new URL(u).host === WORKER_HOST; } catch { return false; } };
+// Two Wolf Hall GETs write to Notion: /forecast (Forecast Snapshot) and this week's /week-budget (rollover balances).
+const WRITING_GET = /^\/(forecast|week-budget(?![^\s'"]*offset=(-\d|[1-9])))\b/i;
+const writingGet = (u) => { try { const x = new URL(u); return onWorker(u) && WRITING_GET.test(x.pathname + x.search); } catch { return false; } };
+
+function keyProblem(toolName, input, s) {
+  if (!KEY_FILE.test(s)) return null;
+  const no = 'The worker key never comes into a sub-run: send it only as -H "X-Worker-Key: $(cat ~/projects/wolf-hall-app/.worker-key)" on one curl to the Wolf Hall worker';
+  if (toolName !== 'Bash') return no;
+  for (const seg of String(input.command || '').split(/\|\||&&|[|;&\n]/)) {
+    if (!KEY_FILE.test(seg)) continue;
+    const urls = urlsIn(seg);
+    if (!/^\s*curl\s/.test(seg) || KEY_FILE.test(seg.replace(KEY_HEADER, '')) || KEY_LEAKY_FLAGS.test(seg) || /`/.test(seg) || !urls.length || !urls.every(onWorker)) return no;
+  }
+  return null;
+}
+
+/** A Keymaster write with Horace's copied words: one plain curl POST/PUT/PATCH to the worker, nothing else. */
+function moneyWriteProblem(cmd, writeUsed) {
+  if (writeUsed) return 'His words covered one action, and this run already made its write';
+  if (/[;&|\n`]/.test(cmd)) return 'Send the money write as one plain curl command, with nothing chained or piped';
+  if (/\bDELETE\b/i.test(cmd)) return 'A money write from a sub-run never deletes';
+  if (!/^\s*curl\s/.test(cmd)) return 'Send the money write with curl';
+  const urls = urlsIn(cmd);
+  if (urls.length !== 1 || !onWorker(urls[0])) return `A money write goes only to the Wolf Hall worker (${WORKER_HOST}), one request per command`;
+  return null;
+}
+
+/**
+ * Why a sub-run may not make this call (null when the normal approval gate decides).
+ * opts.approved: the handoff carries Horace's copied words. opts.writeUsed: this run already made its one approved write.
+ */
+export function subRunBlock(to, toolName, input = {}, dir = crewDir, { approved = false, writeUsed = false } = {}) {
   const name = CREW[to]?.name || to;
   let s = ''; try { s = JSON.stringify(input); } catch {}
   if (/oracle-self/i.test(s)) return "Her self's files are reached only through the Oracle's her_self tool";
   if (SUBRUN_DENY.has(toolName)) return `A sub-run doesn't use ${toolName}`;
+  const key = keyProblem(toolName, input, s);
+  if (key) return key;
   // Mifune's one connector: the Storehouse list and its counts (storehouse-tool.js, 12/3).
   if (toolName.startsWith('mcp__storehouse__') && to === 'mifune') return null;
   if (toolName.startsWith('mcp__')) return 'A sub-run has no connectors';
+  const noWritingGet = "A sub-run never loads /forecast or this week's /week-budget (both write to Notion)";
+  if (toolName === 'WebFetch' && writingGet(String(input.url || ''))) return noWritingGet;
   if (toolName === 'Bash') {
     const cmd = String(input.command || '');
     if (alwaysAsks('Bash', input) || /\bgit\b[^|;&]*\s(push|merge|rebase|reset|checkout|switch|stash)\b/.test(cmd)) return 'Deploys, pushes and branch changes stay in desktop sessions (Niobe and Neo), never in a sub-run';
-    if (WRITE_REQUEST.test(cmd) && !MAY_WRITE_APP.has(to)) return `${name} runs read-only from the Oracle: no write requests`;
+    if (urlsIn(cmd).some(writingGet)) return noWritingGet;
+    if (WRITE_REQUEST.test(cmd) && !MAY_WRITE_APP.has(to)) {
+      // Horace 12/4 ("1C"): Keymaster may make one money write when the handoff carries his copied words.
+      if (to !== 'keymaster' || !approved) return `${name} runs read-only from the Oracle: no write requests${to === 'keymaster' ? " (a money write needs Horace's own words copied into the handoff)" : ''}`;
+      const why = moneyWriteProblem(cmd, writeUsed);
+      if (why) return why;
+    }
     if (/\b(rm|mv|cp|tee|dd|chmod|chown|truncate|sed\s+-i)\b|(^|[^>&0-9])>>?\s*(?!\/dev\/null\b|&)\S/.test(cmd)) return 'A sub-run changes files only with Write or Edit, inside its own crew folder';
   }
   if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') {
@@ -221,6 +283,17 @@ export function subRunBlock(to, toolName, input = {}, dir = crewDir) {
   }
   return null;
 }
+
+// A Keymaster sub-run whose handoff carries Horace's copied words (Horace 12/4/2026, "1C 2A"): one money write.
+const KEY_CURL = `-H "X-Worker-Key: $(cat ~/projects/wolf-hall-app/.worker-key)" -H "Content-Type: application/json"`;
+const KEYMASTER_MONEY_WRITE = [
+  "Money write: Horace's words above, copied by code, authorize exactly the one action this ask names, nothing more. If his words don't clearly cover this exact action and amount, don't write: say so and stop.",
+  `Make it through the Wolf Hall app's own route, as ONE plain curl (nothing chained or piped), sending the key straight from its file and never printing it: curl -s -X POST https://${WORKER_HOST}/pool ${KEY_CURL} -d '{"amount":<the amount from his words>,"updatedBy":"Horace"}'`,
+  'Routes: set the Pool POST /pool {amount, updatedBy:"Horace"}; add a deposit POST /pool/add {amount, note, addedBy:"Horace"}; mark a bill paid (the Pay button, it lowers the Pool) PATCH /bills2/pay with the bill exactly as GET /bills2 shows it {type, id or name, due, amount, person}, using the real amount paid; a spending or budget entry POST /expense {amount, category, merchant, dateISO, deductPool} (deductPool:false when the Pool already includes it).',
+  "Read the record first with a GET (same key header) and check it with a GET afterward. Never load /forecast or this week's /week-budget (both write to Notion), never DELETE, never pay through a bank, card or store: the bank stays read-only.",
+  "Horace taps yes on the PC for the write itself. The run allows one write; after it, further writes are refused. In your answer, paste what you sent and what the GET afterward shows.",
+  "Otherwise work only on your own records, and only what this ask needs. You can't deploy or push here, and you can't write files outside your own crew folder.",
+];
 
 /** The text a sub-run starts with. */
 export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval }) {
@@ -234,9 +307,32 @@ export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approva
     '',
     'Rules for this run: re-read the sources yourself and check "built on" first; if it changed, say so and stop.',
     name === 'Mifune' ? 'For the Storehouse use your storehouse tools (list, then one update_counts call for every change; Horace taps once on the PC). Don\'t curl Wolf Hall for it.' : null,
-    'Work only on your own records, and only what this ask needs. You can\'t deploy, push, pay, or change the Pool, bills or budget here, and you can\'t write outside your own crew folder.',
+    ...(name === 'Keymaster' && approval ? KEYMASTER_MONEY_WRITE : ['Work only on your own records, and only what this ask needs. You can\'t deploy, push, pay, or change the Pool, bills or budget here, and you can\'t write outside your own crew folder.']),
     'Your answer goes back to the Oracle, who tells Horace. End with a plain answer of at most 150 words: what you found or did, the numbers pasted from their source, and anything left for Horace.',
   ].filter((x) => x != null).join('\n');
+}
+
+/**
+ * The gate every sub-run tool call passes: subRunBlock first, then the normal approval gate with trust mode OFF,
+ * so any write still waits for Horace's tap on the PC. A Keymaster run carrying his copied words gets one write
+ * request (counted only once he taps yes; the same tool call asked twice, by the hook and canUseTool, counts once).
+ * deps.classifyImpl / deps.requestApprovalImpl are for tests.
+ */
+export function subRunGate({ to, name, approval }, { dir, classifyImpl = classify, requestApprovalImpl = requestApproval } = {}) {
+  const approved = !!approval;
+  let writeId = null; // the tool call that used his words
+  return async (toolName, toolInput, sig, toolUseId = null) => {
+    const isWrite = toolName === 'Bash' && WRITE_REQUEST.test(String(toolInput?.command || ''));
+    const writeUsed = writeId != null && (toolUseId == null || toolUseId !== writeId);
+    const why = subRunBlock(to, toolName, toolInput, dir ?? crewDir, { approved, writeUsed });
+    if (why) return { allow: false, why };
+    const risk = classifyImpl(toolName, toolInput, { trust: false }); // trust mode is always off in a sub-run
+    if (!risk) return { allow: true };
+    const d = await requestApprovalImpl({ toolName, input: toolInput, ...risk, canAlways: false, signal: sig, who: name });
+    if (!d.approved) return { allow: false, why: d.timedOut ? 'Horace did not answer in time' : 'Horace said no' };
+    if (isWrite && approved && to === 'keymaster' && !MAY_WRITE_APP.has(to)) writeId = toolUseId ?? 'used';
+    return { allow: true };
+  };
 }
 
 /** Runs one specialist in its crew folder (its CLAUDE.md and the rulebook load from there) and returns its answer. */
@@ -246,16 +342,9 @@ export async function runSpecialist({ to, name, id, ask, builtOn, numbers, sourc
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 8 * 60 * 1000);
   signal?.addEventListener('abort', () => ac.abort(), { once: true });
-  const gateCall = async (toolName, toolInput, sig) => {
-    const why = subRunBlock(to, toolName, toolInput);
-    if (why) return { allow: false, why };
-    const risk = classify(toolName, toolInput, { trust: false }); // trust mode is always off in a sub-run
-    if (!risk) return { allow: true };
-    const d = await requestApproval({ toolName, input: toolInput, ...risk, canAlways: false, signal: sig, who: name });
-    return d.approved ? { allow: true } : { allow: false, why: d.timedOut ? 'Horace did not answer in time' : 'Horace said no' };
-  };
+  const gateCall = subRunGate({ to, name, approval });
   const env = { ...process.env, CLAUDE_CODE_MAX_RETRIES: config.claudeMaxRetries, API_TIMEOUT_MS: config.apiTimeoutMs };
-  for (const k of Object.keys(env)) if (/WATSON_TOKEN|HELPER_KEY|NOTION|SECRET|PASSWORD|ELEVEN|FMP|GMAIL|TOMTOM|BLINK/i.test(k) && !/^ANTHROPIC|^CLAUDE/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/WATSON_TOKEN|WORKER_KEY|HELPER_KEY|NOTION|SECRET|PASSWORD|ELEVEN|FMP|GMAIL|TOMTOM|BLINK/i.test(k) && !/^ANTHROPIC|^CLAUDE/.test(k)) delete env[k];
   const q = query({
     prompt: subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval }),
     options: {
@@ -271,13 +360,13 @@ export async function runSpecialist({ to, name, id, ask, builtOn, numbers, sourc
       maxTurns: 16,
       maxBudgetUsd: 1.5,
       abortController: ac,
-      hooks: { PreToolUse: [{ hooks: [async (input, _id, { signal: sig }) => {
+      hooks: { PreToolUse: [{ hooks: [async (input, toolUseId, { signal: sig }) => {
         if (input.hook_event_name !== 'PreToolUse') return {};
-        const g = await gateCall(input.tool_name, input.tool_input, sig);
+        const g = await gateCall(input.tool_name, input.tool_input, sig, toolUseId || input.tool_use_id);
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: g.allow ? 'allow' : 'deny', permissionDecisionReason: g.allow ? 'Allowed for this sub-run.' : g.why } };
       }], timeout: Math.ceil(config.approvalTimeoutMs / 1000) + 60 }] },
-      canUseTool: async (toolName, toolInput, { signal: sig }) => {
-        const g = await gateCall(toolName, toolInput, sig);
+      canUseTool: async (toolName, toolInput, { signal: sig, toolUseID }) => {
+        const g = await gateCall(toolName, toolInput, sig, toolUseID);
         return g.allow ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: g.why };
       },
       env,

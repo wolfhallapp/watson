@@ -515,7 +515,7 @@ export function createWatsonTools(send, currentSessionId = () => null) {
       ),
       tool(
         'crew_handoff',
-        `Hand a piece of work, a question or a change request to one of the crew specialists (${Object.values(CREW).filter((c) => c.name !== 'Oracle').map((c) => c.name).join(', ')}). In one call, code writes the specialist's inbox file, the add-only line in crew\\handoffs.md, the Crew Board card (via crew\\board-outbox.jsonl, which Ghost copies) and the Crew Ledger entry (via crew\\ledger-outbox.jsonl). Set run true to have the specialist do it now as a short sub-run and answer you here: allowed for ${[...SUBRUN_OK].map((k) => CREW[k].name).join(', ')} on read or own-record jobs, never past 80% of the week. Deploys, pushes and money moves are always a waiting card for his own session and never run. Put numbers in exactly as the source shows them.`,
+        `Hand a piece of work, a question or a change request to one of the crew specialists (${Object.values(CREW).filter((c) => c.name !== 'Oracle').map((c) => c.name).join(', ')}). In one call, code writes the specialist's inbox file, the add-only line in crew\\handoffs.md, the Crew Board card (via crew\\board-outbox.jsonl, which Ghost copies) and the Crew Ledger entry (via crew\\ledger-outbox.jsonl). Set run true to have the specialist do it now as a short sub-run and answer you here: allowed for ${[...SUBRUN_OK].map((k) => CREW[k].name).join(', ')} on read or own-record jobs, never past 80% of the week. Deploys and pushes are always a waiting card for his own session and never run. Money (Pool, bills, budget, payments): with approvalRef, hand it to Keymaster with run true and he makes that one write (Horace still taps yes on the PC); without it, a money move is a waiting card. Put numbers in exactly as the source shows them.`,
         {
           to: z.string().describe('The specialist, e.g. "Keymaster" or "Mifune"'),
           title: z.string().max(90).optional().describe('Short card title'),
@@ -524,7 +524,7 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           sources: z.array(z.object({ label: z.string(), url: z.string() })).min(1).describe('Links or paths: Notion row, commit, file or session'),
           numbers: z.string().optional().describe('Numbers pasted from the source, never retyped'),
           needsHorace: z.boolean().describe('True when Horace must decide; the card then tells him which session to open'),
-          approvalRef: z.string().optional().describe("Only when he OK'd exactly this: the id of his words from his_words. Code copies the quote; never type it yourself. Never for deploys, pushes or money."),
+          approvalRef: z.string().optional().describe("Only when he OK'd exactly this: the id of his words from his_words. Code copies the quote; never type it yourself. Never for deploys or pushes; money approvals go only to Keymaster."),
           run: z.boolean().optional().describe('Run the specialist now as a sub-run and get its answer back'),
         },
         async (args) => {

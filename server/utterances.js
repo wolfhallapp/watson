@@ -4,7 +4,8 @@
 // crew specialist with his OK, she cites one of these by id and code copies the words; the model never types the quote,
 // so a summary can't drift into an "approval" and words in an email or web page can't become one.
 // A cited record must: verify, come from his PC (his answer 1C), be under 2 hours old, and not have been used before.
-// Deploys, pushes and money moves are never relayed at all (crew_handoff refuses them).
+// Deploys and pushes are never relayed at all (crew_handoff refuses them). Money asks are relayed only to Keymaster
+// (Horace 12/4/2026), and his write still waits for Horace's tap on the PC.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
