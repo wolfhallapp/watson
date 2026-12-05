@@ -26,6 +26,16 @@ WHO = {
     'luke': ('ohwluke', 'a fluffy gray and white tabby cat', False),
     'snowball': ('ohwsnowball', 'a small white fluffy curly-haired dog', False),
 }
+# --desc v2 (12/5, fixes from the base sheets): say what the models kept getting wrong
+WHO_V2 = {
+    'horace': 'a heavyset bearded man in his late thirties with messy dark hair and a salt-and-pepper beard',
+    'taylor': 'a heavyset bearded man in his late thirties with short dark hair and a full dark beard',
+    'tati': 'a teenage girl with big curly dark hair, a round face and braces',
+    'katana': 'a twelve year old girl with dark hair pulled back and braces',
+    'kai': 'a five year old boy with long shaggy brown hair',
+    'leia': 'a young black and tan german shepherd mix dog with soft floppy-tipped ears and a light tan muzzle',
+    'luke': 'a fluffy long-haired gray and white tabby cat',
+}
 PEOPLE_SHOTS = [
     ('front close-up', 'photo of {t}, {c}, close-up portrait looking at the camera, soft window light, neutral expression'),
     ('three-quarter, smiling', 'photo of {t}, {c}, three-quarter view, smiling, sitting on a couch in a cozy living room'),
@@ -76,6 +86,51 @@ def embed(path):
     return f.normed_embedding
 
 
+def run_graph(g, out):
+    import shutil, time, urllib.request
+    pid = zimg.post('/prompt', {'prompt': g})['prompt_id']
+    while True:
+        hist = json.load(urllib.request.urlopen(f'{zimg.COMFY}/history/{pid}'))
+        if pid in hist:
+            st = hist[pid].get('status', {})
+            if st.get('status_str') == 'error':
+                raise SystemExit(f'ComfyUI error: {json.dumps(st)[:800]}')
+            imgs = [i for n in hist[pid]['outputs'].values() for i in n.get('images', [])]
+            if imgs:
+                src = os.path.join(zimg.OUTPUT, imgs[0].get('subfolder', ''), imgs[0]['filename'])
+                shutil.copy(src, out); return out
+        time.sleep(1)
+
+
+def detail(path, prompt, lora, strength, seed, min_face=300):
+    """Face redraw (12/5): when the face is small (full-body shots), crop around it, re-render that crop at
+    1024 with the face model (img2img, denoise 0.4) and blend it back with a soft oval mask."""
+    import cv2
+    im = cv2.imread(path); fs = face_app().get(im)
+    if not fs:
+        return False
+    f = max(fs, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+    x0, y0, x1, y1 = f.bbox; fw = max(x1 - x0, y1 - y0)
+    if fw >= min_face:
+        return False
+    H, W = im.shape[:2]; side = int(min(fw * 2.4, W, H)); cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    l = int(min(max(cx - side / 2, 0), W - side)); t = int(min(max(cy - side / 2, 0), H - side))
+    crop = Image.open(path).convert('RGB').crop((l, t, l + side, t + side)).resize((1024, 1024), Image.LANCZOS)
+    name = f'detail_{os.path.basename(path)}'
+    crop.save(os.path.expanduser(f'~/comfy/input/{name}'))
+    g = zimg.workflow(prompt, [(lora, strength)], 1024, 1024, 8, seed, 'detail_' + str(seed))
+    g['load'] = {'class_type': 'LoadImage', 'inputs': {'image': name}}
+    g['latent'] = {'class_type': 'VAEEncode', 'inputs': {'pixels': ['load', 0], 'vae': ['vae', 0]}}
+    g['ks']['inputs']['denoise'] = 0.4
+    tmp = path + '.detail.png'; run_graph(g, tmp)
+    new = Image.open(tmp).convert('RGB').resize((side, side), Image.LANCZOS)
+    mask = Image.new('L', (side, side), 0); ImageDraw.Draw(mask).ellipse((side * .12, side * .08, side * .88, side * .92), fill=255)
+    from PIL import ImageFilter
+    mask = mask.filter(ImageFilter.GaussianBlur(side * .06))
+    base = Image.open(path).convert('RGB'); base.paste(new, (l, t), mask); base.save(path); os.remove(tmp)
+    return True
+
+
 def tile(path, label, score=None):
     im = ImageOps.fit(Image.open(path).convert('RGB'), (TILE, TILE))
     d = ImageDraw.Draw(im)
@@ -90,8 +145,11 @@ def tile(path, label, score=None):
     return im
 
 
-def sheet(n, tag, strength):
+def sheet(n, tag, strength, desc='base', do_detail=False, trigs={}):
     trig, cls, person = WHO[n]
+    trig = trigs.get(n, trig)
+    if desc == 'v2':
+        cls = WHO_V2.get(n, cls)
     lora = f'family/{n}-zimage.safetensors'
     if not os.path.exists(os.path.expanduser(f'~/comfy/models/loras/{lora}')):
         print(json.dumps({'who': n, 'skipped': 'no face model yet'}), flush=True); return None
@@ -109,6 +167,8 @@ def sheet(n, tag, strength):
         out = f'face-{tag}-{n}-{seed}'
         p = zimg.run(tmpl.format(t=trig, c=cls), [(lora, strength)], 1024, 1024, 8, seed, out)
         dst = os.path.join(OUT, tag, 'shots', os.path.basename(p)); os.replace(p, dst)
+        if do_detail and person and detail(dst, f'close-up photo of the face of {trig}, {cls}', lora, strength, seed):
+            label += ' +face'
         score = None
         if ref is not None:
             e = embed(dst)
@@ -125,12 +185,13 @@ def sheet(n, tag, strength):
         big = ImageFont.load_default()
     scores = [s for _, _, s in gen if s is not None]
     avg = f'   likeness avg {np.mean(scores):.2f}' if scores else ''
-    d.text((10, 8), f'{n.upper()}  ({tag}, strength {strength}){avg}', fill=(140, 255, 170), font=big)
+    d.text((10, 8), f'{n.upper()}  ({tag}){avg}', fill=(140, 255, 170), font=big)
     for i, p in enumerate(picks):
         canvas.paste(tile(p, 'REAL'), (i * TILE, 40))
     for i, (p, label, s) in enumerate(gen):
         canvas.paste(tile(p, label, s), ((i % 3) * TILE, 40 + TILE * (1 + i // 3)))
-    d.text((10, 40 + TILE * 3 + 12), 'green 0.50+ = looks like them   yellow 0.35-0.50 = so-so   red = stranger', fill=(200, 200, 200), font=big)
+    small = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 17) if os.path.exists('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') else big
+    d.text((10, 40 + TILE * 3 + 14), 'green 0.50+ = looks like them   yellow 0.35-0.50 = so-so   red = stranger', fill=(200, 200, 200), font=small)
     path = os.path.join(OUT, tag, f'{n}.jpg'); canvas.save(path, quality=90)
     return {'who': n, 'sheet': path, 'avg': float(np.mean(scores)) if scores else None, 'scores': scores, 'real_photos': len(reals)}
 
@@ -139,8 +200,11 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--who', default=','.join(WHO)); ap.add_argument('--tag', default='base')
     ap.add_argument('--strength', type=float, default=1.0)
+    ap.add_argument('--desc', default='base', choices=['base', 'v2']); ap.add_argument('--detail', action='store_true')
+    ap.add_argument('--trig', action='append', default=[], help='name=trigger, e.g. katana=ohwkx after a retrain')
     a = ap.parse_args()
-    results = [r for r in (sheet(n.strip(), a.tag, a.strength) for n in a.who.split(',')) if r]
+    trigs = dict(t.split('=', 1) for t in a.trig)
+    results = [r for r in (sheet(n.strip(), a.tag, a.strength, a.desc, a.detail, trigs) for n in a.who.split(',')) if r]
     os.makedirs(os.path.join(OUT, a.tag), exist_ok=True)
     with open(os.path.join(OUT, a.tag, 'summary.json'), 'w') as f:
         json.dump(results, f, indent=1)
