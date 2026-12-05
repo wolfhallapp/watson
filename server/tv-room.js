@@ -14,6 +14,7 @@ import { tvState, COMMERCIALS_DIR, SLIDES_DIR, PHOTOS_DIR } from './tv.js';
 import { CONTROL_FILE, inventory, syncControl, controlsFor, isOn, isPending, setSwitch, setOrder, airableNow, MEDIA_KINDS } from './tv-control.js';
 import { buildDeck, INFO_CARDS, infoLabel, cardOrder } from '../public/tv-deck.js';
 import * as sandbox from './tv-sandbox.js';
+import { studioSay, studioMusic } from './tv-studio.js';
 
 const strip = (html) => String(html || '').replace(/<h2>[\s\S]*?<\/h2>/, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&rsquo;/g, '’').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
@@ -54,7 +55,7 @@ export function upNext(s, { position = null, n = 20, now = new Date(), labelOf =
 }
 
 export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandbox.DRAFTS_DIR, live = () => null, tvStateImpl = tvState,
-  handoff, now = () => new Date(), photos } = {}) {
+  handoff, now = () => new Date(), photos, say = studioSay } = {}) {
   let position = null;
   const inv = () => inventory(dirs);
   const photoList = () => (photos ? photos() : inv().photo);
@@ -151,6 +152,14 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
     if (p === '/tvroom/order') { setOrder({ file, order: b.order, inv: inv(), now: now() }); json(res, 200, await roomState()); return; }
     if (p === '/tvroom/sandbox/save') { json(res, 200, { ok: true, ...sandbox.saveDraft(b, { dir: draftsDir, now: now(), photos: photoList() }) }); return; }
     if (p === '/tvroom/sandbox/delete') { json(res, 200, sandbox.deleteDraft(b.id, { dir: draftsDir })); return; }
+    // The Studio's rough cut: a line in its real voice with his direction, and a stand-in music bed (audio, not JSON).
+    if (p === '/tvroom/studio/say') {
+      const r = await say(b);
+      if (!r.ok) { json(res, r.status, { error: r.error }); return; }
+      res.writeHead(200, { ...headers, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'X-Cached': r.cached ? '1' : '0' }).end(r.audio);
+      return;
+    }
+    if (p === '/tvroom/studio/music') { res.writeHead(200, { ...headers, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(studioMusic(b.seconds)); return; }
     if (p === '/tvroom/sandbox/send') { json(res, 200, { ok: true, ...(await sandbox.sendToSati(b.id, { dir: draftsDir, now: now(), ...(handoff ? { handoff } : {}) })) }); return; }
     json(res, 404, { error: 'not found' });
   }

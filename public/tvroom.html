@@ -90,6 +90,13 @@
           <datalist id="speakers"><option value="Narrator"><option value="The Oracle"><option value="Horace"><option value="Taylor"><option value="Tatiyana"><option value="Katana"><option value="Jake"><option value="Kai"><option value="Pappy Skillet"></datalist>
           <div id="scenes" class="scenes"></div>
           <div class="row"><button id="addScene" type="button">+ Scene</button></div>
+          <h3>STUDIO <span class="dim">rough cut: the real voices, your timing, rough pictures</span></h3>
+          <div class="studio">
+            <div id="stage" class="stage" aria-live="off"><div class="st-empty">Press ▶ Rough cut to hear it with your timing.</div></div>
+            <div id="tline" class="tline" aria-label="Timeline"></div>
+            <div class="row"><button id="rcPlay" type="button">▶ Rough cut</button><button id="rcStop" type="button" class="ghost" disabled>■ Stop</button><label class="chk"><input id="rcMusic" type="checkbox" checked> Music bed</label><span id="rcMsg" class="msg" aria-live="polite"></span></div>
+            <p class="dim">Rough pictures are your chosen TV photo or the shot's words; Sati paints the real ones. The music bed is our jingle standing in for the mood you picked. Key shots get real video at the final render; the rest are sharp stills with the camera move.</p>
+          </div>
           <h3>STORYBOARD</h3>
           <div id="board" class="board"></div>
           <div class="row"><button id="cSave" type="button">Save draft</button><button id="cNew" type="button" class="ghost">Start over</button><span id="cMsg" class="msg" aria-live="polite"></span></div>

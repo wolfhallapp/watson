@@ -12,6 +12,8 @@ import { createTvRoom, upNext, parsePosition } from '../server/tv-room.js';
 import { buildDeck, infoCards, cardOrder, mixIn, DEFAULT_ORDER } from '../public/tv-deck.js';
 import { legacyCards } from './fixtures/tv-render-legacy.js';
 import { saveDraft, sendToSati, listDrafts, readDraft, deleteDraft, voices } from '../server/tv-sandbox.js';
+import { studioSay, studioMusic } from '../server/tv-studio.js';
+import { timeline, stressed } from '../public/studio-timing.js';
 import { setCrewDir, getCrewDir } from '../server/crew.js';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -309,9 +311,12 @@ test('sandbox: a script saves as a draft spec in the commercial maker\'s shape, 
   assert.equal(draft.name, 'ad-sandbox-dad-joke-deluxe'); assert.equal(draft.voice, 'pappy'); assert.equal(draft.format, 'skit');
   assert.equal(draft.kind, undefined, 'spec "kind" means person/dog/cat to the maker, so commercial|skit is "format"');
   assert.deepEqual(draft.photos, ['data/commercials/tv-photos/p-1.jpg']);
-  assert.deepEqual(draft.scenes, [{ prompt: 'He stands on a small comedy stage with a microphone.', motion: 'he grins' }, { prompt: 'He takes a bow.', motion: '' }]);
+  // No Studio fields yet: a zoom in, no key shot, the default hold, and a timing guessed from the words.
+  assert.deepEqual(draft.scenes, [{ prompt: 'He stands on a small comedy stage with a microphone.', motion: 'he grins', camera: 'in', video: false, hold: 0.8, seconds: 5.5 },
+    { prompt: 'He takes a bow.', motion: '', camera: 'in', video: false, hold: 0.8, seconds: 3.1 }]);
   assert.deepEqual(draft.lines.map((l) => [l.at, l.scene, l.speaker, l.text, l.delivery]), [
-    [0.6, 1, 'Narrator', 'Live, for one night only.', 'booming'], [2.7, 1, 'Horace', 'Is this thing on?', 'deadpan'], [5.6, 2, 'Narrator', 'He has heard your groans.', '']]);
+    [0.4, 1, 'Narrator', 'Live, for one night only.', 'booming'], [2.8, 1, 'Horace', 'Is this thing on?', 'deadpan'], [5.5, 2, 'Narrator', 'He has heard your groans.', '']]);
+  assert.equal(draft.seconds, 8.6);
   assert.equal(draft.title, 'DAD JOKE DELUXE'); assert.equal(draft.punch, 'NOW 50% CORNIER');
   assert.match(draft.music.tags, /sitcom/); assert.equal(draft.music.lyrics, '[instrumental]');
   assert.equal(draft.draft.status, 'draft'); assert.match(draft.draft.id, /^tvd-20261204-[a-f0-9]{6}$/);
@@ -437,4 +442,54 @@ test('the Virtual TV (Horace\'s 1D): a preview that can never change the real TV
   const html = fs.readFileSync(new URL('../public/tvroom.html', import.meta.url), 'utf8');
   for (const act of ['vtv-prev', 'vtv-hold', 'vtv-next', 'vtv-skip', 'vtv-sync']) assert.match(html, new RegExp(`data-act="${act}"`));
   assert.match(html, /<iframe id="vtv"[^>]*src="about:blank"/);
+});
+
+// ── The Studio (12/4, his 2C 3A) ──
+test('studio timing: pauses, measured lengths and holds set each shot; the first line gets a breath', () => {
+  const tl = timeline([
+    { hold: 1, lines: [{ text: 'Are you tired?', dur: 1.2 }, { text: 'Of THIS?', pause: 1.5, dur: 0.8 }] },
+    { camera: 'still', hold: null, lines: [{ text: '' }] },
+  ]);
+  assert.deepEqual(tl.scenes[0].lines, [{ at: 0.4, seconds: 1.2 }, { at: 3.3, seconds: 0.8 }]);
+  assert.equal(tl.scenes[0].seconds, 5.2); // 0.4 + 1.2 + .15 + 1.5 + .8 + .15 + hold 1
+  assert.deepEqual(tl.scenes[1], { start: 5.2, seconds: 2, lines: [] }); // a shot with no words still lasts 2 s
+  assert.equal(tl.total, 7.2); assert.equal(tl.guessed, false);
+  assert.equal(timeline([{ lines: [{ text: 'one two three' }] }]).guessed, true);
+  assert.equal(stressed('is this thing on', 'thing'), 'is this THING on');
+  assert.equal(stressed('nothing here', 'thing'), 'nothing here', 'whole words only');
+});
+
+test('studio: a draft keeps every shot\'s and line\'s direction, drops what isn\'t real, and refuses over a minute', () => {
+  const dir = tmp('drafts-');
+  const { draft } = saveDraft({ ...SCRIPT, scenes: [
+    { prompt: 'A stage.', camera: 'left', video: 1, hold: 9, photo: 'p-1',
+      lines: [{ text: 'Is this thing on?', style: 'deadpan', pause: 1.2, speed: 2, stress: 'thing', voice: 'oracle', dur: 1.6 },
+        { text: 'Hello', style: 'shouting', stress: 'nope', voice: 'ghost', dur: 99 }] },
+    { prompt: 'A bow.', camera: 'sideways', photo: 'ghost', lines: [{ text: 'Thank you.' }] },
+  ] }, { dir, now: NOW, photos: ['p-1'] });
+  assert.deepEqual(draft.scenes[0], { prompt: 'A stage.', motion: '', camera: 'left', video: true, hold: 4, photo: 'p-1', seconds: draft.scenes[0].seconds });
+  assert.deepEqual(draft.scenes[1].camera, 'in'); assert.equal(draft.scenes[1].photo, undefined);
+  const [a, b] = draft.lines;
+  assert.deepEqual([a.at, a.style, a.pause, a.speed, a.stress, a.voice, a.dur], [1.6, 'deadpan', 1.2, 1.25, 'thing', 'oracle', 1.6]);
+  assert.deepEqual([b.style, b.stress, b.voice, b.dur], ['natural', undefined, undefined, undefined]);
+  assert.equal(draft.seconds, draft.scenes[0].seconds + draft.scenes[1].seconds);
+  const long = { prompt: 'x', hold: 4, lines: [{ text: 'a', pause: 3, dur: 20 }] };
+  assert.throws(() => saveDraft({ ...SCRIPT, scenes: [long, long, long] }, { dir, photos: [] }), /under 60/);
+});
+
+test('studio: a line is voiced with its direction once, then served from the cache; bad asks are refused', async () => {
+  const dir = tmp('vc-'), calls = [];
+  const synth = async (text, voice, speed, opts) => { calls.push({ text, voice, speed, ...opts.say }); return { ok: true, audio: Buffer.from('RIFFfake') }; };
+  const ask = { voice: 'pappy', text: 'Is this thing on?', style: 'deadpan', speed: 0.9, stress: 'thing' };
+  const r1 = await studioSay(ask, { dir, synth });
+  assert.equal(r1.ok, true); assert.equal(r1.cached, false);
+  assert.deepEqual(calls, [{ text: 'Is this THING on?', voice: 'pappy', speed: 0.9, exaggeration: 0.25, cfg: 0.4 }]);
+  const r2 = await studioSay(ask, { dir, synth });
+  assert.equal(r2.cached, true); assert.equal(calls.length, 1); assert.equal(r2.audio.toString(), 'RIFFfake');
+  assert.equal((await studioSay({ ...ask, voice: 'nobody' }, { dir, synth })).status, 400);
+  assert.equal((await studioSay({ ...ask, text: '  ' }, { dir, synth })).status, 400);
+  const down = await studioSay({ ...ask, text: 'new' }, { dir, synth: async () => ({ ok: false, status: 503, error: 'Designed voice: busy' }) });
+  assert.deepEqual([down.ok, down.status, down.error], [false, 503, 'Designed voice: busy']);
+  const wav = studioMusic(3);
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF'); assert.equal(wav.readUInt32LE(24), 22050);
 });

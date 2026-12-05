@@ -9,6 +9,7 @@ import { DATA_DIR } from './config.js';
 import { DESIGNED_VOICES } from './tts.js';
 import { crewHandoff } from './crew.js';
 import { PRIVATE_LINE, PHOTOS_DIR, tvPhotos } from './tv.js';
+import { CAMERAS, STYLES, LIMITS, timeline, holdOf, pauseOf, speedOf } from '../public/studio-timing.js';
 
 export const DRAFTS_DIR = path.join(DATA_DIR, 'tv-sandbox', 'drafts');
 
@@ -69,19 +70,35 @@ function scriptDraft(b, photos) {
   const scenesIn = Array.isArray(b.scenes) ? b.scenes.slice(0, 8) : [];
   if (!scenesIn.length) throw bad('add at least one scene');
   const scenes = [], lines = [];
-  // Each scene is a 5-second clip (scripts/commercials/commercial.py); a scene's lines are spread across its clip.
+  // The Studio (12/4, his 2C 3A): each shot has a camera move, a key-shot flag (real video; the rest are stills
+  // with the move), a hold after its last line and an optional rough picture; each line its own direction. The
+  // timing comes from public/studio-timing.js, the same rules as the Control Room's rough cut.
   scenesIn.forEach((sc, i) => {
     const prompt = one(sc?.prompt, 400);
     if (!prompt) throw bad(`scene ${i + 1} needs a picture description`);
-    scenes.push({ prompt, motion: one(sc?.motion, 200) });
-    const ls = (Array.isArray(sc?.lines) ? sc.lines : []).slice(0, 6).map((l) => ({ speaker: one(l?.speaker, 40) || 'Narrator', text: one(l?.text, 300), delivery: one(l?.delivery, 120) })).filter((l) => l.text);
-    ls.forEach((l, j) => lines.push({ at: Math.round((i * 5 + 0.6 + j * (4.2 / ls.length)) * 10) / 10, scene: i + 1, ...l }));
+    const camera = CAMERAS.some((c) => c.id === sc?.camera) ? sc.camera : 'in';
+    const photo = sc?.photo && photos.includes(String(sc.photo)) ? String(sc.photo) : null;
+    scenes.push({ prompt, motion: one(sc?.motion, 200), camera, video: !!sc?.video, hold: holdOf(sc), ...(photo ? { photo } : {}) });
+    const ls = (Array.isArray(sc?.lines) ? sc.lines : []).slice(0, 6).map((l) => {
+      const text = one(l?.text, 300), stress = one(l?.stress, 40);
+      const dur = Number(l?.dur), lineVoice = voices().some((v) => v.id === l?.voice) ? l.voice : '';
+      return { speaker: one(l?.speaker, 40) || 'Narrator', text, delivery: one(l?.delivery, 120),
+        style: STYLES.some((x) => x.id === l?.style) ? l.style : 'natural', pause: pauseOf(l), speed: speedOf(l),
+        ...(stress && new RegExp(`\\b${stress.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text) ? { stress } : {}),
+        ...(lineVoice ? { voice: lineVoice } : {}), ...(dur > 0 && dur < 30 ? { dur: Math.round(dur * 100) / 100 } : {}) };
+    }).filter((l) => l.text);
+    ls.forEach((l) => lines.push({ scene: i + 1, ...l }));
   });
+  const tl = timeline(scenes.map((sc, i) => ({ ...sc, lines: lines.filter((l) => l.scene === i + 1) })));
+  if (tl.total > LIMITS.total) throw bad(`that runs ${tl.total} seconds; keep it under ${LIMITS.total}`);
+  tl.scenes.forEach((t, i) => { scenes[i].seconds = t.seconds; });
+  let k = 0;
+  tl.scenes.forEach((t) => t.lines.forEach((x) => { lines[k] = { at: x.at, ...lines[k] }; k++; }));
   if (!lines.length) throw bad('add at least one spoken line');
   return {
     name: `ad-sandbox-${slug(title)}`, format, voice,
     photos: picked.map((p) => path.relative(path.dirname(DATA_DIR), path.join(PHOTOS_DIR, `${p}.jpg`)).split(path.sep).join('/')),
-    scenes, lines, title: title.toUpperCase(), punch: one(b.punch, 60).toUpperCase(),
+    scenes, lines, seconds: tl.total, title: title.toUpperCase(), punch: one(b.punch, 60).toUpperCase(),
     ...(mood.tags ? { music: { tags: mood.tags, lyrics: '[instrumental]' } } : {}),
     mood: mood.id,
   };
@@ -136,7 +153,7 @@ export async function sendToSati(id, { dir = DRAFTS_DIR, now = new Date(), hando
   const what = d.draft.type === 'slide' ? 'TV slide' : `TV ${d.format || 'commercial'}`;
   const r = await handoff({
     to: 'sati', title: `${what}: ${one(d.title, 60)}`, needsHorace: false,
-    ask: `Make this ${what} for the kitchen TV from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}. When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
+    ask: `Make this ${what} for the kitchen TV from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}.${d.draft.type === 'slide' ? '' : ` He timed it in the Studio (${d.seconds || '?'} s): keep each scene's "seconds" and each line's "at"; scenes marked "video": true are the key shots for real video, the rest are sharp stills with their "camera" move; read each line with its "style", "pause", "speed" and "stress" word.`} When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
     builtOn: 'nothing live: a TV sandbox draft from the control room',
     sources: [{ label: 'Sandbox draft', url: file }],
   });

@@ -1,6 +1,7 @@
 // The TV control room (12/4/2026, Horace's picks 1A 2C 3A 4B 5A 6A 7A): the library with a switch on everything,
 // "Needs your OK", the info cards' order, "Coming up next" (built by the TV's own deck code on the server), and the
 // sandbox. Every write goes to /tvroom/* with his token in the Authorization header.
+import { CAMERAS, STYLES, LIMITS, timeline } from './studio-timing.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
@@ -179,7 +180,11 @@ document.addEventListener('click', (e) => {
 
 // ── Sandbox ──
 let sbx = null, slideId = null;
-const blankScript = () => ({ id: null, title: '', format: 'commercial', voice: '', mood: 'jingle', punch: '', photos: [], scenes: [{ prompt: '', motion: '', lines: [{ speaker: 'Narrator', text: '', delivery: '' }] }] });
+// The Studio (12/4, his 2C 3A): every shot has a camera move, a key-shot switch (real video), a hold and a rough
+// picture; every line its own voice, delivery, pause, speed and stressed word. Timing: public/studio-timing.js.
+const blankLine = (speaker = 'Narrator') => ({ speaker, text: '', delivery: '', style: 'natural', pause: 0, speed: 1, stress: '', voice: '' });
+const blankScene = () => ({ prompt: '', motion: '', camera: 'in', video: false, hold: 0.8, photo: '', lines: [blankLine()] });
+const blankScript = () => ({ id: null, title: '', format: 'commercial', voice: '', mood: 'jingle', punch: '', photos: [], scenes: [blankScene()] });
 let script = blankScript();
 const msg = (id, text, err) => { $(id).textContent = text; $(id).classList.toggle('err', !!err); };
 
@@ -228,24 +233,40 @@ function renderScriptForm() {
   if (script.voice) $('cVoice').value = script.voice;
   $('cMood').value = script.mood;
   $('cPhotos').innerHTML = (sbx ? sbx.photos : []).map((p) => `<button type="button" class="chip" data-photo="${esc(p)}" aria-pressed="${script.photos.includes(p) ? 'true' : 'false'}"><img src="${esc(fileUrl('photo', p))}" alt="" loading="lazy">${esc(p)}</button>`).join('') || '<span class="dim">No TV photos yet.</span>';
+  const sel = (f, list, v, label) => `<select data-f="${f}" aria-label="${label}">${list.map((x) => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+  const num = (f, v, [lo, hi], step, label) => `<input type="number" data-f="${f}" min="${lo}" max="${hi}" step="${step}" value="${esc(v)}" aria-label="${label}" title="${label}">`;
+  const photoOpts = [{ id: '', name: 'Rough picture: the words' }].concat((sbx ? sbx.photos : []).map((p) => ({ id: p, name: 'Photo: ' + p })));
+  const voiceOpts = [{ id: '', name: 'Script voice' }].concat(sbx ? sbx.voices : []);
   $('scenes').innerHTML = script.scenes.map((sc, i) => `<div class="scene" data-s="${i}">
-    <div class="sh"><span>SCENE ${i + 1} <span class="dim">· about 5 seconds</span></span>${script.scenes.length > 1 ? `<button type="button" class="warn" data-sx="del-scene" aria-label="Remove scene ${i + 1}">Remove</button>` : ''}</div>
+    <div class="sh"><span>SHOT ${i + 1} <span class="dim" data-len="${i}"></span></span>${script.scenes.length > 1 ? `<button type="button" class="warn" data-sx="del-scene" aria-label="Remove shot ${i + 1}">Remove</button>` : ''}</div>
     <textarea rows="2" data-f="prompt" maxlength="400" placeholder="What the picture shows: who is where, doing what, the setting and the light">${esc(sc.prompt)}</textarea>
     <input class="motion" data-f="motion" maxlength="200" placeholder="What moves in it (optional): he takes a bow and grins" value="${esc(sc.motion)}">
+    <div class="shot">${sel('camera', CAMERAS, sc.camera, 'Camera move')}
+      <label class="chk" title="Real video at the final render (slower to make); the rest are stills with the camera move"><input type="checkbox" data-f="video" ${sc.video ? 'checked' : ''}> Key shot: real video</label>
+      <label class="lbl">Hold after ${num('hold', sc.hold, LIMITS.hold, 0.1, 'Seconds to hold the picture after the last line')} s</label>
+      ${sel('photo', photoOpts, sc.photo || '', 'Rough picture for the preview')}</div>
     ${sc.lines.map((l, j) => `<div class="line" data-l="${j}">
       <input data-f="speaker" list="speakers" maxlength="40" placeholder="Speaker" value="${esc(l.speaker)}" aria-label="Speaker">
       <input class="ltxt" data-f="text" maxlength="300" placeholder="What they say" value="${esc(l.text)}" aria-label="Line">
-      <input data-f="delivery" maxlength="120" placeholder="How: deadpan, booming…" value="${esc(l.delivery)}" aria-label="Delivery note">
-      <button type="button" class="warn" data-sx="del-line" aria-label="Remove line" ${sc.lines.length > 1 ? '' : 'disabled'}>✕</button></div>`).join('')}
+      <button type="button" data-sx="hear" aria-label="Hear this line" title="Hear this line with its direction">▶</button>
+      <button type="button" class="warn" data-sx="del-line" aria-label="Remove line" ${sc.lines.length > 1 ? '' : 'disabled'}>✕</button>
+      <div class="dir">${sel('voice', voiceOpts, l.voice || '', 'Voice for this line')}${sel('style', STYLES, l.style || 'natural', 'Delivery')}
+        <label class="lbl">Pause ${num('pause', l.pause ?? 0, LIMITS.pause, 0.1, 'Seconds of silence before this line')} s</label>
+        <label class="lbl">Speed ${num('speed', l.speed ?? 1, LIMITS.speed, 0.05, 'Speed, 1 is normal')}</label>
+        <input data-f="stress" maxlength="40" placeholder="Word to stress" value="${esc(l.stress || '')}" aria-label="Word to stress">
+        <input data-f="delivery" maxlength="120" placeholder="Note for Sati (optional)" value="${esc(l.delivery)}" aria-label="Delivery note"></div></div>`).join('')}
     <div class="row"><button type="button" data-sx="add-line">+ Line</button></div></div>`).join('');
   renderBoard();
 }
 function renderBoard() {
-  const n = script.scenes.length;
+  const n = script.scenes.length, tl = timeline(script.scenes);
+  tl.scenes.forEach((t, i) => { const el = document.querySelector(`[data-len="${i}"]`); if (el) el.textContent = `· ${t.seconds} s${script.scenes[i].video ? ' · key shot' : ''}`; });
+  renderTimeline(tl);
   $('board').innerHTML = script.scenes.map((sc, i) => `<div class="sb">
     ${i === 0 && script.title ? `<div class="cap">${esc(script.title.toUpperCase())}</div>` : ''}
-    <div class="pic">🎞 ${esc(sc.prompt || 'Picture description…')}${sc.motion ? `<br><i>↻ ${esc(sc.motion)}</i>` : ''}</div>
-    ${sc.lines.filter((l) => l.text).map((l) => `<p><b>${esc(l.speaker || 'Narrator')}</b>${l.delivery ? ` <i>(${esc(l.delivery)})</i>` : ''}: ${esc(l.text)}</p>`).join('') || '<p class="dim">No lines yet.</p>'}
+    <div class="pic">🎞 ${esc(sc.prompt || 'Picture description…')}${sc.motion ? `<br><i>↻ ${esc(sc.motion)}</i>` : ''}<br><i>${esc((CAMERAS.find((c) => c.id === sc.camera) || CAMERAS[0]).name)}${sc.video ? ' · KEY SHOT, real video' : ''}</i></div>
+    ${sc.lines.filter((l) => l.text).map((l) => { const st = STYLES.find((x) => x.id === l.style); const how = [st && st.id !== 'natural' ? st.name.toLowerCase() : '', Number(l.pause) ? `pause ${l.pause} s` : '', l.stress ? `stress “${l.stress}”` : '', l.delivery].filter(Boolean).join(', ');
+      return `<p><b>${esc(l.speaker || 'Narrator')}</b>${how ? ` <i>(${esc(how)})</i>` : ''}: ${esc(l.text)}</p>`; }).join('') || '<p class="dim">No lines yet.</p>'}
     ${i === n - 1 && script.punch ? `<div class="cap">${esc(script.punch.toUpperCase())}</div>` : ''}
   </div>`).join('');
 }
@@ -264,19 +285,21 @@ $('cPhotos').addEventListener('click', (e) => {
 $('scenes').addEventListener('input', (e) => {
   const f = e.target.dataset.f, s = e.target.closest('[data-s]'); if (!f || !s) return;
   const sc = script.scenes[+s.dataset.s], l = e.target.closest('[data-l]');
-  if (l) sc.lines[+l.dataset.l][f] = e.target.value; else sc[f] = e.target.value;
+  const v = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value;
+  if (l) { const line = sc.lines[+l.dataset.l]; line[f] = v; if (['text', 'voice', 'style', 'speed', 'stress'].includes(f)) delete line.dur; } else sc[f] = v;
   renderBoard();
 });
 $('scenes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-sx]'); if (!b) return;
   const i = +b.closest('[data-s]').dataset.s, sc = script.scenes[i];
-  if (b.dataset.sx === 'add-line') { if (sc.lines.length < 6) sc.lines.push({ speaker: sc.lines[sc.lines.length - 1]?.speaker || 'Narrator', text: '', delivery: '' }); }
+  if (b.dataset.sx === 'hear') { hearLine(sc.lines[+b.closest('[data-l]').dataset.l], b); return; }
+  if (b.dataset.sx === 'add-line') { if (sc.lines.length < 6) sc.lines.push(blankLine(sc.lines[sc.lines.length - 1]?.speaker || 'Narrator')); }
   else if (b.dataset.sx === 'del-line') sc.lines.splice(+b.closest('[data-l]').dataset.l, 1);
   else if (b.dataset.sx === 'del-scene') script.scenes.splice(i, 1);
   renderScriptForm();
 });
-$('addScene').onclick = () => { if (script.scenes.length >= 8) { msg('cMsg', 'Eight scenes at most (about 40 seconds).', true); return; } script.scenes.push({ prompt: '', motion: '', lines: [{ speaker: 'Narrator', text: '', delivery: '' }] }); renderScriptForm(); };
-$('cNew').onclick = () => { script = blankScript(); if (sbx && sbx.voices[0]) script.voice = sbx.voices[0].id; renderScriptForm(); msg('cMsg', ''); };
+$('addScene').onclick = () => { if (script.scenes.length >= 8) { msg('cMsg', 'Eight scenes at most (about 40 seconds).', true); return; } script.scenes.push(blankScene()); renderScriptForm(); };
+$('cNew').onclick = () => { stopCut(); script = blankScript(); if (sbx && sbx.voices[0]) script.voice = sbx.voices[0].id; renderScriptForm(); msg('cMsg', ''); };
 $('cSave').onclick = async () => {
   msg('cMsg', 'saving…');
   try {
@@ -310,8 +333,11 @@ $('drafts').addEventListener('click', async (e) => {
     } else {
       script = { id: d.draft.id, title: d.title, format: d.format || 'commercial', voice: d.voice, mood: d.mood || 'jingle', punch: d.punch || '',
         photos: (d.photos || []).map((p) => p.split('/').pop().replace(/\.jpg$/, '')),
-        scenes: d.scenes.map((sc, i) => ({ prompt: sc.prompt, motion: sc.motion || '', lines: d.lines.filter((l) => l.scene === i + 1).map((l) => ({ speaker: l.speaker || 'Narrator', text: l.text, delivery: l.delivery || '' })) })) };
-      script.scenes.forEach((sc) => { if (!sc.lines.length) sc.lines.push({ speaker: 'Narrator', text: '', delivery: '' }); });
+        scenes: d.scenes.map((sc, i) => ({ ...blankScene(), prompt: sc.prompt, motion: sc.motion || '', camera: sc.camera || 'in', video: !!sc.video, hold: sc.hold ?? 0.8, photo: sc.photo || '',
+          lines: d.lines.filter((l) => l.scene === i + 1).map((l) => ({ ...blankLine(l.speaker || 'Narrator'), text: l.text, delivery: l.delivery || '', style: l.style || 'natural',
+            pause: l.pause ?? 0, speed: l.speed ?? 1, stress: l.stress || '', voice: l.voice || '', ...(l.dur ? { dur: l.dur } : {}) })) })) };
+      script.scenes.forEach((sc) => { if (!sc.lines.length) sc.lines.push(blankLine()); });
+      stopCut();
       renderScriptForm(); msg('cMsg', 'Editing a saved draft.'); $('cTitle').focus();
     }
   } else if (b.dataset.dx === 'send') {
@@ -329,6 +355,95 @@ $('drafts').addEventListener('click', async (e) => {
 
 if (token) { load(); loadSandbox(); } else $('login').hidden = false;
 setInterval(() => { if (!document.hidden && token && !busy && !drag && $('viewer').hidden) load(); }, 60000);
+
+// ── The Studio's rough cut (12/4, his 2C 3A): each line read by its real designed voice with his direction (cached on
+// the server), laid on the timeline with his pauses and holds; the shots play as rough pictures with their camera
+// move, the title on the first and the last-screen words on the last, over a stand-in music bed. ──
+const cut = { ctx: null, bufs: new Map(), nodes: [], timers: [], raf: 0, t0: 0, total: 0, busy: false };
+const sayKey = (l) => JSON.stringify([l.voice || script.voice, l.text.trim(), l.style || 'natural', Number(l.speed) || 1, (l.stress || '').trim()]);
+async function postAudio(pth, body) {
+  const r = await fetch(pth, { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { $('login').hidden = false; throw new Error('auth'); }
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'HTTP ' + r.status); }
+  return r.arrayBuffer();
+}
+const audioCtx = () => (cut.ctx ||= new AudioContext());
+async function lineBuffer(l) {
+  const k = sayKey(l);
+  if (!cut.bufs.has(k)) {
+    const ab = await postAudio('tvroom/studio/say', { voice: l.voice || script.voice, text: l.text, style: l.style, speed: l.speed, stress: l.stress });
+    cut.bufs.set(k, await audioCtx().decodeAudioData(ab));
+  }
+  const buf = cut.bufs.get(k);
+  l.dur = Math.round(buf.duration * 100) / 100;
+  return buf;
+}
+async function hearLine(l, btn) {
+  if (!l.text.trim()) return;
+  btn.disabled = true; msg('rcMsg', 'Voicing that line…');
+  try { const src = audioCtx().createBufferSource(); src.buffer = await lineBuffer(l); src.connect(cut.ctx.destination); await cut.ctx.resume(); src.start(); msg('rcMsg', `${l.dur} s`); renderBoard(); }
+  catch (e) { if (e.message !== 'auth') msg('rcMsg', "That line didn't voice: " + e.message, true); }
+  btn.disabled = false;
+}
+function renderTimeline(tl) {
+  const box = $('tline'); if (!box) return;
+  const total = Math.max(tl.total, 0.1);
+  box.innerHTML = tl.scenes.map((t, i) => `<div class="tl-s${script.scenes[i].video ? ' key' : ''}" data-i="${i}" title="Shot ${i + 1}: ${t.seconds} s"><span>${i + 1}</span>${t.lines.map((x, j) => `<i data-j="${j}"></i>`).join('')}</div>`).join('')
+    + `<div class="tl-head" id="tlHead"></div><div class="tl-total">${tl.total} s${tl.guessed ? ' · some lines guessed until you hear them' : ''}</div>`;
+  tl.scenes.forEach((t, i) => {
+    const el = box.querySelector(`[data-i="${i}"]`); el.style.width = (t.seconds / total * 100) + '%';
+    t.lines.forEach((x, j) => { const m = el.querySelector(`[data-j="${j}"]`); m.style.left = ((x.at - t.start) / t.seconds * 100) + '%'; m.style.width = (x.seconds / t.seconds * 100) + '%'; });
+  });
+}
+const MOVES = { in: ['scale(1)', 'scale(1.14)'], out: ['scale(1.14)', 'scale(1)'], left: ['scale(1.12) translateX(4%)', 'scale(1.12) translateX(-4%)'], right: ['scale(1.12) translateX(-4%)', 'scale(1.12) translateX(4%)'], still: ['scale(1)', 'scale(1)'] };
+function showShot(i, t) {
+  const sc = script.scenes[i], last = i === script.scenes.length - 1;
+  $('stage').innerHTML = `<div class="st-pic">${sc.photo ? `<img src="${esc(fileUrl('photo', sc.photo))}" alt="">` : `<div class="st-card">${esc(sc.prompt || 'Shot ' + (i + 1))}${sc.motion ? `<small>↻ ${esc(sc.motion)}</small>` : ''}</div>`}</div>
+    ${sc.video ? '<div class="st-badge">KEY SHOT · real video</div>' : ''}${i === 0 && script.title ? `<div class="st-cap top">${esc(script.title.toUpperCase())}</div>` : ''}
+    ${last && script.punch ? `<div class="st-cap low">${esc(script.punch.toUpperCase())}</div>` : ''}<div class="st-sub" id="stSub"></div>`;
+  $('stage').querySelector('.st-pic').animate((MOVES[sc.camera] || MOVES.in).map((transform) => ({ transform })), { duration: t.seconds * 1000, fill: 'forwards', easing: 'ease-in-out' });
+}
+function stopCut() {
+  cut.timers.forEach(clearTimeout); cut.timers = []; cancelAnimationFrame(cut.raf);
+  cut.nodes.forEach((n) => { try { n.stop(); } catch { /* not started */ } }); cut.nodes = [];
+  const h = $('tlHead'); if (h) h.style.left = '0';
+  $('rcStop').disabled = true; $('rcPlay').disabled = false;
+}
+async function roughCut() {
+  if (cut.busy) return;
+  stopCut();
+  const said = script.scenes.flatMap((sc) => sc.lines).filter((l) => l.text.trim());
+  if (!said.length) { msg('rcMsg', 'Write a line first.', true); return; }
+  if (!script.voice) { msg('rcMsg', 'Pick a voice first.', true); return; }
+  cut.busy = true; $('rcPlay').disabled = true;
+  try {
+    const ctx = audioCtx(); await ctx.resume();
+    for (let k = 0; k < said.length; k++) { if (!cut.bufs.has(sayKey(said[k]))) msg('rcMsg', `Voicing line ${k + 1} of ${said.length}…`); await lineBuffer(said[k]); }
+    const tl = timeline(script.scenes); renderBoard();
+    if (tl.total > LIMITS.total) { msg('rcMsg', `That runs ${tl.total} seconds; keep it under ${LIMITS.total}.`, true); return; }
+    let music = null;
+    if ($('rcMusic').checked && script.mood !== 'none') { const k = 'music:' + Math.ceil(tl.total + 1); if (!cut.bufs.has(k)) cut.bufs.set(k, await ctx.decodeAudioData(await postAudio('tvroom/studio/music', { seconds: Math.ceil(tl.total + 1) }))); music = cut.bufs.get(k); }
+    const t0 = ctx.currentTime + 0.25; cut.t0 = t0; cut.total = tl.total;
+    if (music) { const g = ctx.createGain(); g.gain.value = 0.14; g.connect(ctx.destination); const m = ctx.createBufferSource(); m.buffer = music; m.connect(g); m.start(t0); m.stop(t0 + tl.total); cut.nodes.push(m); }
+    let k = 0;
+    tl.scenes.forEach((t, i) => {
+      cut.timers.push(setTimeout(() => showShot(i, t), 250 + t.start * 1000));
+      script.scenes[i].lines.filter((l) => l.text.trim()).forEach((l, j) => {
+        const src = ctx.createBufferSource(); src.buffer = cut.bufs.get(sayKey(said[k++])); src.connect(ctx.destination); src.start(t0 + t.lines[j].at); cut.nodes.push(src);
+        cut.timers.push(setTimeout(() => { const s = $('stSub'); if (s) s.innerHTML = `<b>${esc(l.speaker || 'Narrator')}</b> ${esc(l.text)}`; }, 250 + t.lines[j].at * 1000));
+        cut.timers.push(setTimeout(() => { const s = $('stSub'); if (s) s.textContent = ''; }, 250 + (t.lines[j].at + t.lines[j].seconds) * 1000));
+      });
+    });
+    cut.timers.push(setTimeout(() => { stopCut(); msg('rcMsg', `That's the cut: ${tl.total} s.`); }, 250 + tl.total * 1000 + 300));
+    const tick = () => { const h = $('tlHead'); if (h) h.style.left = Math.min(100, Math.max(0, (cut.ctx.currentTime - cut.t0) / cut.total * 100)) + '%'; cut.raf = requestAnimationFrame(tick); };
+    cut.raf = requestAnimationFrame(tick);
+    $('rcStop').disabled = false;
+    msg('rcMsg', `Playing ${tl.total} s.`);
+  } catch (e) { if (e.message !== 'auth') msg('rcMsg', "The rough cut stopped: " + e.message, true); stopCut(); }
+  finally { cut.busy = false; if ($('rcStop').disabled) $('rcPlay').disabled = false; }
+}
+$('rcPlay').onclick = roughCut;
+$('rcStop').onclick = () => { stopCut(); msg('rcMsg', 'Stopped.'); };
 
 // ── Virtual TV (12/4, Horace's 1D): tv.html?preview=1 in a frame, driven by messages. It plays the same deck as the
 // kitchen TV but never reports a position, never speaks and keeps its sound on this PC, so nothing here changes the

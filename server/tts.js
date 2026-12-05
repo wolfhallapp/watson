@@ -75,7 +75,7 @@ export const designedRef = (id, dir = path.join(DATA_DIR, 'voices', 'ref')) => p
 export const DESIGNED_SAY = { exaggeration: 0.5, cfg: 0.4 };
 let designedN = 0;
 /** { ok: true, audio: Buffer (wav), type } or { ok: false, status, error }. getReader is swappable for tests. */
-export async function synthesizeDesigned(text, id, speed, { getReader, dir } = {}) {
+export async function synthesizeDesigned(text, id, speed, { getReader, dir, say } = {}) {
   if (!isDesignedVoice(id)) return { ok: false, status: 400, error: 'unknown designed voice' };
   let ref = designedRef(id, dir);
   // A <id>.qwen.wav (+ .qwen.txt, what it says) means Qwen's clone model reads this voice (Trinity, 11/23).
@@ -88,7 +88,7 @@ export async function synthesizeDesigned(text, id, speed, { getReader, dir } = {
     let refText = ''; if (useQwen) { try { refText = fs.readFileSync(ref.replace(/.wav$/, '.txt'), 'utf8').trim(); } catch { /* x-vector only */ } }
     const out = path.join(path.dirname(ref), `..`, `out-${process.pid}-${++designedN}.wav`);
     const sp = Math.min(1.3, Math.max(0.7, Number(speed) || 1));
-    const r = await rd.say(String(text).slice(0, 1000), ref, out, useQwen ? { ref_text: refText } : { ...DESIGNED_SAY, speed: sp });
+    const r = await rd.say(String(text).slice(0, 1000), ref, out, useQwen ? { ref_text: refText } : { ...DESIGNED_SAY, ...(say || {}), speed: sp }); // say: the Studio's line direction
     if (!r.ok || !fs.existsSync(out)) return { ok: false, status: 502, error: `Designed voice: ${r.error || 'no audio'}` };
     const audio = fs.readFileSync(out);
     try { fs.unlinkSync(out); } catch { /* */ }
