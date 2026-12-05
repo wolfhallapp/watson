@@ -3,6 +3,10 @@
 # and clean title / punchline text drawn on afterward so words never garble. Free, local, private.
 #   python3 commercial.py spec.json      (run with ~/comfy/.venv/bin/python; ComfyUI must be up for the picture steps)
 # spec: {name, voice, photos:[...], keep, scenes:[{prompt, motion}], lines:[{at, text}], title, punch, music?:{tags, lyrics}}
+# Studio specs (12/4, the Control Room's Studio; scenes carry "seconds"): each scene lasts its own seconds; only scenes
+# with "video": true are animated by Wan, the rest are sharp stills with their "camera" move; a scene's "photo" (a TV
+# photo) is its source picture, else Z-Image paints it from the words; each line is read in its own "voice" with its
+# "style", "speed" and "stress" through the Studio's reader (the take he heard in the rough cut, from its cache).
 import json, os, subprocess, sys, glob, random
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageDraw, ImageFont
@@ -44,6 +48,37 @@ def caption(im, text, where, size):
         y += lh
     return im
 
+STUDIO_W, STUDIO_H = 1280, 720
+# The Studio's camera moves (public/tvroom.js MOVES): (scale, x shift as a share of the width) at the start and end.
+MOVES = {'in': ((1, 0), (1.14, 0)), 'out': ((1.14, 0), (1, 0)), 'left': ((1.12, 0.04), (1.12, -0.04)),
+         'right': ((1.12, -0.04), (1.12, 0.04)), 'still': ((1, 0), (1, 0))}
+
+def cover(im, w, h):
+    """The picture cropped to the w:h shape (centred), at least w x h."""
+    r = max(w / im.width, h / im.height)
+    im = im.resize((max(w, round(im.width * r)), max(h, round(im.height * r))), Image.LANCZOS)
+    x, y = (im.width - w) // 2, (im.height - h) // 2
+    return im.crop((x, y, x + w, y + h))
+
+def camera_frames(im, move, n, w, h):
+    """n frames of a gentle zoom or pan across a still, eased in and out, like the Studio's rough cut."""
+    base = cover(im.convert('RGB'), w * 2, h * 2)  # twice the size, so a 1.14x zoom stays sharp
+    (s0, x0), (s1, x1) = MOVES.get(move, MOVES['in'])
+    for k in range(n):
+        t = k / max(1, n - 1); t = t * t * (3 - 2 * t)
+        sc, tx = s0 + (s1 - s0) * t, x0 + (x1 - x0) * t
+        bw, bh = base.width / sc, base.height / sc
+        cx = min(max(base.width / 2 - tx * base.width, bw / 2), base.width - bw / 2)
+        cy = base.height / 2
+        yield base.resize((w, h), Image.BICUBIC, box=(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2))
+
+def say(spec, ln, wav):
+    """One voice-over line: the Studio's reader with his direction, or the spec's one voice for older specs."""
+    if 'style' in ln or 'voice' in ln:
+        run('node', os.path.join(ROOT, 'scripts/commercials/say.mjs'), '--line', wav, json.dumps({
+            'voice': ln.get('voice') or spec['voice'], 'text': ln['text'], 'style': ln.get('style'), 'speed': ln.get('speed'), 'stress': ln.get('stress')}), cwd=ROOT)
+    else: run('node', os.path.join(ROOT, 'scripts/commercials/say.mjs'), spec['voice'], wav, ln['text'], cwd=ROOT)
+
 def load_audio(path):
     import av
     c = av.open(path); rs = av.AudioResampler(format='fltp', layout='stereo', rate=SR); chunks = []
@@ -62,44 +97,79 @@ def main():
             import urllib.request
             urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8188/free', data=b'{"unload_models": true, "free_memory": true}', headers={'Content-Type': 'application/json'}), timeout=30)
         except Exception: pass
-        for j, ln in todo: run('node', os.path.join(ROOT, 'scripts/commercials/say.mjs'), spec['voice'], os.path.join(work, f'line{j}.wav'), ln['text'], cwd=ROOT)
+        for j, ln in todo: say(spec, ln, os.path.join(work, f'line{j}.wav'))
         subprocess.run(['pkill', '-f', 'cookvoice_serve.py|qwenclone_serve.py'])
     # 1. Wide, text-free scene stills from the person's own photos.
+    # 11/30 "group": up to 3 photos, one per person (Qwen-Image-Edit takes up to 3), full-quality stills and 720p clips.
+    group = bool(spec.get('group'))
+    studio = any('seconds' in sc for sc in spec['scenes'])
+    vw, vh = (STUDIO_W, STUDIO_H) if studio else (1280, 704) if group else (W, H)
     srcs = []
-    for i, p in enumerate(spec['photos'][:1]):  # 11/24 tests: a second photo of the same person adds a second person
-        d = os.path.join(work, f'src{i}.jpg'); upright(os.path.join(ROOT, p), d); srcs.append(d)
+    for i, p in enumerate(spec['photos'][:3 if group else 1]):  # 11/24 tests: a second photo of the SAME person adds a second person
+        d = os.path.join(work, f'src{i}.jpg'); upright(p if os.path.isabs(p) else os.path.join(ROOT, p), d); srcs.append(d)
     clips = []
     for i, sc in enumerate(spec['scenes']):
         still = os.path.join(OUT, 'slides', f'{name}-scene{i + 1}.png')
+        src = [os.path.join(ROOT, 'data/commercials/tv-photos', sc['photo'] + '.jpg')] if studio and sc.get('photo') else srcs
+        if studio and src is not srcs and not os.path.exists(src[0]): raise SystemExit(f"scene {i + 1}: the photo {sc['photo']} is gone")
+        if studio and src is not srcs:
+            d = os.path.join(work, f'scene{i + 1}-src.jpg'); upright(src[0], d); src = [d]
+        if not os.path.exists(still) and studio and not src:
+            # No photo to start from: Z-Image paints the scene from his words.
+            run(PY, os.path.join(ROOT, 'scripts/commercials/zimg.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
+                '--prompt', f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot, warm, bright, family friendly. Absolutely no text, no letters, no words, no signs anywhere in the image.")
         if not os.path.exists(still):
-            prompt = (f"{sc['prompt']} {spec['keep']} Wide 16:9 TV commercial shot. Exactly ONE {spec.get('kind', 'person')} in the picture, "
-                      'large and clearly visible, the whole face showing with nothing in front of it. '
+            who = (f'Exactly {len(srcs)} people in the picture, one from each photo, all large and clearly visible, every face showing with nothing in front of it. '
+                   if group else f"Exactly ONE {spec.get('kind', 'person')} in the picture, large and clearly visible, the whole face showing with nothing in front of it. ")
+            prompt = (f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot. " + who +
                       'Absolutely no text, no letters, no words, no signs anywhere in the image.')
             run(PY, os.path.join(ROOT, 'scripts/commercials/slide.py'), '--out', f'{name}-scene{i + 1}', '--prompt', prompt,
-                '--fast', '--size', '1344x768', '--seed', str(spec.get('seed', 1000) + i), *srcs)
+                *([] if group else ['--fast']), '--size', '1344x768', '--seed', str(spec.get('seed', 1000) + i), *src)
         clip = os.path.join(OUT, 'clips', f'{name}-scene{i + 1}.mp4')
+        if studio and not sc.get('video'): clips.append(still); continue  # a still with its camera move, drawn in step 2
         if not os.path.exists(clip):
-            run(PY, os.path.join(ROOT, 'scripts/commercials/video.py'), '--out', f'{name}-scene{i + 1}', '--w', str(W), '--h', str(H), '--frames', str(FRAMES),
-                '--prompt', sc['motion'] + ', the face stays exactly the same, smooth natural motion, steady camera', still)
+            run(PY, os.path.join(ROOT, 'scripts/commercials/video.py'), '--out', f'{name}-scene{i + 1}', '--w', str(vw), '--h', str(vh), '--frames', str(FRAMES),
+                '--prompt', (sc.get('motion') or 'gentle natural movement') + ', the face stays exactly the same, smooth natural motion, steady camera', still)
         clips.append(clip)
     # 2. Frames, with the title on the first clip and the punchline on the last.
     import av
     frames, last_clean = [], None
-    for ci, c in enumerate(clips):
+    if studio:
+        # Each scene lasts exactly its seconds; streamed, so a minute at 720p never sits in memory at once.
+        counts = [max(1, round(float(sc['seconds']) * FPS)) for sc in spec['scenes']]
+        end_frame = {}
+        def studio_frames():
+            for ci, (c, sc, n) in enumerate(zip(clips, spec['scenes'], counts)):
+                if c.endswith('.mp4'):  # a key shot: Wan's clip, holding its last frame if the scene runs longer
+                    got = [fr.to_image().convert('RGB') for fr in av.open(c).decode(video=0)][:n]
+                    seq = (cover(im, vw, vh) for im in got + [got[-1]] * (n - len(got)))
+                else: seq = camera_frames(Image.open(c), sc.get('camera', 'in'), n, vw, vh)
+                for k, im in enumerate(seq):
+                    end_frame['im'] = im
+                    if ci == 0 and k >= 6: im = caption(im.copy(), spec['title'], 'bottom', 72)
+                    if ci == len(clips) - 1 and k >= n // 3 and spec.get('punch'): im = caption(im.copy(), spec['punch'], 'bottom', 56)
+                    yield im
+            end = end_frame['im'].filter(ImageFilter.GaussianBlur(8))
+            caption(end, spec['title'], 'top', 72); caption(end, 'A WOLF HALL PRODUCTION', 'bottom', 42)
+            for _ in range(FPS * 2): yield end
+        frames = studio_frames()
+        secs = (sum(counts) + FPS * 2) / FPS
+    for ci, c in enumerate([] if studio else clips):
         for k, fr in enumerate(av.open(c).decode(video=0)):
             im = fr.to_image().convert('RGB'); last_clean = im.copy()
             if ci == 0 and k >= 6: caption(im, spec['title'], 'bottom', 52)  # 11/24: at the top it sat on the face
             if ci == len(clips) - 1 and k >= FRAMES // 3: caption(im, spec['punch'], 'bottom', 40)
             frames.append(im)
-    end = last_clean.filter(ImageFilter.GaussianBlur(6))  # the end card starts from a frame with no words on it
-    caption(end, spec['title'], 'top', 52); caption(end, 'A WOLF HALL PRODUCTION', 'bottom', 30)
-    frames += [end] * (FPS * 2)
-    secs = len(frames) / FPS
+    if not studio:
+        end = last_clean.filter(ImageFilter.GaussianBlur(6))  # the end card starts from a frame with no words on it
+        caption(end, spec['title'], 'top', 52); caption(end, 'A WOLF HALL PRODUCTION', 'bottom', 30)
+        frames += [end] * (FPS * 2)
+        secs = len(frames) / FPS
     # 3. Voice-over lines (generated before the picture steps by the caller, or here if missing) and music.
     mix = np.zeros((2, int(secs * SR)), np.float32); talk = np.zeros(mix.shape[1], np.float32)
     for j, ln in enumerate(spec['lines']):
         wav = os.path.join(work, f'line{j}.wav')
-        if not os.path.exists(wav): run('node', os.path.join(ROOT, 'scripts/commercials/say.mjs'), spec['voice'], wav, ln['text'], cwd=ROOT)
+        if not os.path.exists(wav): say(spec, ln, wav)
         a = load_audio(wav); s = int(ln['at'] * SR); e = min(mix.shape[1], s + a.shape[1])
         mix[:, s:e] += a[:, :e - s]; talk[s:e] = 1
     music = os.path.join(work, 'music.flac')
@@ -119,10 +189,10 @@ def main():
     # 4. One MP4 with picture and sound.
     dst = os.path.join(OUT, name, name + '.mp4'); os.makedirs(os.path.dirname(dst), exist_ok=True)
     with av.open(dst, 'w') as o:
-        vs = o.add_stream('libx264', rate=FPS); vs.width, vs.height, vs.pix_fmt = W, H, 'yuv420p'; vs.options = {'crf': '18'}
+        vs = o.add_stream('libx264', rate=FPS); vs.width, vs.height, vs.pix_fmt = vw, vh, 'yuv420p'; vs.options = {'crf': '18'}
         as_ = o.add_stream('aac', rate=SR); as_.layout = 'stereo'
         for im in frames:
-            for p in vs.encode(av.VideoFrame.from_image(im.resize((W, H)))): o.mux(p)
+            for p in vs.encode(av.VideoFrame.from_image(im.resize((vw, vh)))): o.mux(p)
         for p in vs.encode(): o.mux(p)
         step = 1024
         for s in range(0, mix.shape[1], step):
