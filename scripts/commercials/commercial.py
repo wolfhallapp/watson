@@ -10,10 +10,13 @@
 import json, os, subprocess, sys, glob, random
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageDraw, ImageFont
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import castshot  # who a scene names (12/5)
 
 ROOT = '/mnt/c/Users/Owner/Documents/watson'
 OUT = os.path.join(ROOT, 'data/commercials')
 PY = sys.executable
+FACEPY = os.path.expanduser('~/facevenv/bin/python')  # insightface lives here (castshot.py)
 W, H, FPS, FRAMES = 832, 480, 24, 121  # 16:9-ish for the TV, ~5 s per clip
 SR = 44100
 
@@ -115,9 +118,16 @@ def main():
         if studio and src is not srcs:
             d = os.path.join(work, f'scene{i + 1}-src.jpg'); upright(src[0], d); src = [d]
         if not os.path.exists(still) and studio and not src:
-            # No photo to start from: Z-Image paints the scene from his words.
-            run(PY, os.path.join(ROOT, 'scripts/commercials/zimg.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
-                '--prompt', f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot, warm, bright, family friendly. Absolutely no text, no letters, no words, no signs anywhere in the image.")
+            # No photo to start from: Z-Image paints the scene from his words. 12/5: when the words name family,
+            # castshot.py adds their face models and redraws each face with its own model (needs insightface).
+            words = f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot, warm, bright, family friendly. Absolutely no text, no letters, no words, no signs anywhere in the image."
+            cast = sc.get('cast') or castshot.cast_in(sc['prompt'])
+            if cast and os.path.exists(FACEPY):
+                run(FACEPY, os.path.join(ROOT, 'scripts/commercials/castshot.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
+                    '--cast', ','.join(cast), '--prompt', words)
+            else:
+                run(PY, os.path.join(ROOT, 'scripts/commercials/zimg.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
+                    '--prompt', words)
         if not os.path.exists(still):
             who = (f'Exactly {len(srcs)} people in the picture, one from each photo, all large and clearly visible, every face showing with nothing in front of it. '
                    if group else f"Exactly ONE {spec.get('kind', 'person')} in the picture, large and clearly visible, the whole face showing with nothing in front of it. ")

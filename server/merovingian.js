@@ -55,7 +55,7 @@ export function libraryText() {
     return `- ${n}: "${title}" (${format}) · ${s}`;
   });
   let loras = []; try { loras = fs.readdirSync(LORAS).filter((f) => f.endsWith('.safetensors') && !/test/i.test(f)).map((f) => f.replace(/-zimage\.safetensors$/, '')); } catch { /* */ }
-  return `Commercials and skits (${names.length}):\n${rows.join('\n') || '(none)'}\n\nFace models (Z-Image LoRAs): ${loras.join(', ') || '(none)'}. Kai has none yet.\n`
+  return `Commercials and skits (${names.length}):\n${rows.join('\n') || '(none)'}\n\nFace models (Z-Image LoRAs): ${loras.join(', ') || '(none)'}.\n`
     + `TV photos you can use as a shot's picture: ${tvPhotos().length} (list them with tv_photos).\n`
     + `Voices: ${voices().map((v) => `${v.id} (${v.name})`).join('; ')}.\nMusic moods: ${MOODS.map((m) => m.id).join(', ')}.\n`
     + `Camera moves: ${CAMERAS.map((c) => c.id).join(', ')}. Line styles: ${STYLES.map((s) => s.id).join(', ')}.`;

@@ -19,7 +19,7 @@ WHO = {
     'horace': ('ohwhorace', 'a bearded man', True),
     'taylor': ('ohwtaylor', 'a bearded man with short dark hair', True),
     'tati': ('ohwtati', 'a teenage girl with long dark hair', True),
-    'katana': ('ohwkatana', 'a young girl about twelve years old', True),
+    'katana': ('ohwkx', 'a twelve year old girl', True),  # 12/5 retrain: ohwkatana drew a sword
     'jake': ('ohwjake', 'a young man in his late teens with dark hair and a thin mustache', True),
     'kai': ('ohwkai', 'a five year old boy', True),
     'leia': ('ohwleia', 'a young black and tan german shepherd mix dog with big ears', False),
@@ -32,6 +32,7 @@ WHO_V2 = {
     'taylor': 'a heavyset bearded man in his late thirties with short dark hair and a full dark beard',
     'tati': 'a teenage girl with big curly dark hair, a round face and braces',
     'katana': 'a twelve year old girl with dark hair pulled back and braces',
+    'jake': 'a young man in his late teens with thick wavy dark brown hair, a thin mustache and light stubble',
     'kai': 'a five year old boy with long shaggy brown hair',
     'leia': 'a young black and tan german shepherd mix dog with soft floppy-tipped ears and a light tan muzzle',
     'luke': 'a fluffy long-haired gray and white tabby cat',
@@ -102,15 +103,18 @@ def run_graph(g, out):
         time.sleep(1)
 
 
-def detail(path, prompt, lora, strength, seed, min_face=300):
+def detail(path, prompt, lora, strength, seed, min_face=300, bbox=None):
     """Face redraw (12/5): when the face is small (full-body shots), crop around it, re-render that crop at
-    1024 with the face model (img2img, denoise 0.4) and blend it back with a soft oval mask."""
+    1024 with the face model (img2img, denoise 0.4) and blend it back with a soft oval mask.
+    bbox picks which face (castshot.py, one per person); default the largest."""
     import cv2
-    im = cv2.imread(path); fs = face_app().get(im)
-    if not fs:
-        return False
-    f = max(fs, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-    x0, y0, x1, y1 = f.bbox; fw = max(x1 - x0, y1 - y0)
+    im = cv2.imread(path)
+    if bbox is None:
+        fs = face_app().get(im)
+        if not fs:
+            return False
+        bbox = max(fs, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])).bbox
+    x0, y0, x1, y1 = bbox; fw = max(x1 - x0, y1 - y0)
     if fw >= min_face:
         return False
     H, W = im.shape[:2]; side = int(min(fw * 2.4, W, H)); cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
