@@ -15,6 +15,7 @@ import { CONTROL_FILE, inventory, syncControl, controlsFor, isOn, isPending, set
 import { buildDeck, INFO_CARDS, infoLabel, cardOrder } from '../public/tv-deck.js';
 import * as sandbox from './tv-sandbox.js';
 import { studioSay, studioMusic } from './tv-studio.js';
+import { createLab } from './tv-lab.js';
 
 const strip = (html) => String(html || '').replace(/<h2>[\s\S]*?<\/h2>/, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&rsquo;/g, '’').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
@@ -55,10 +56,12 @@ export function upNext(s, { position = null, n = 20, now = new Date(), labelOf =
 }
 
 export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandbox.DRAFTS_DIR, live = () => null, tvStateImpl = tvState,
-  handoff, now = () => new Date(), photos, say = studioSay } = {}) {
+  handoff, now = () => new Date(), photos, say = studioSay, labDir } = {}) {
   let position = null;
   const inv = () => inventory(dirs);
   const photoList = () => (photos ? photos() : inv().photo);
+  const lab = createLab({ ...(labDir ? { dir: labDir } : {}), commercialsDir: dirs.commercialsDir || COMMERCIALS_DIR, list: () => inv().commercial,
+    titleOf: (n) => commercialTitle(n, dirs.commercialsDir || COMMERCIALS_DIR), ...(handoff ? { handoff } : {}), draftsDir, photos: photoList, now });
 
   /** What GET /tv/state answers: today's TV with his switches and order applied (live camera included). */
   async function stateForTv() {
@@ -138,6 +141,15 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       serveFile(req, res, path.join(dir, `${name}.${ext}`), { png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' }[ext], headers);
       return;
     }
+    const lm = p.match(/^\/tvroom\/lab\/cut\/([a-z0-9-]+)\/(c\d{13}-\d{1,10})\.mp4$/);
+    if (lm) { // a kept cut, for the Lab's side by side (his token only, like the library's files)
+      const who = whoIs(url.searchParams.get('t') || header);
+      if (who !== 'horace') { if (!who) refuse('tv lab cut with a bad token'); res.writeHead(who ? 403 : 401, headers).end(who ? 'not for this token' : 'bad token'); return; }
+      const f = lab.cutFile(lm[1], lm[2]);
+      if (!f || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(f ? 405 : 404, headers).end(); return; }
+      serveFile(req, res, f, 'video/mp4', headers);
+      return;
+    }
     const who = whoIs(header);
     if (!who) { refuse('tv room request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
     if (who !== 'horace') { json(res, 403, { error: 'the TV’s token can’t change the TV; open this on the Oracle with your own token' }); return; }
@@ -146,6 +158,7 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       json(res, 200, { drafts: sandbox.listDrafts({ dir: draftsDir }), templates: sandbox.SLIDE_TEMPLATES, voices: sandbox.voices(), moods: sandbox.MOODS.map(({ id, name }) => ({ id, name })), photos: photoList() });
       return;
     }
+    if (req.method === 'GET' && p === '/tvroom/lab') { json(res, 200, lab.state()); return; }
     if (req.method !== 'POST') { json(res, 404, { error: 'not found' }); return; }
     const b = await readJson(req, 100000);
     if (p === '/tvroom/switch') { setSwitch({ file, keys: b.keys ?? b.key, on: !!b.on, inv: inv(), now: now() }); json(res, 200, await roomState()); return; }
@@ -160,6 +173,9 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       return;
     }
     if (p === '/tvroom/studio/music') { res.writeHead(200, { ...headers, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(studioMusic(b.seconds)); return; }
+    if (p === '/tvroom/lab/score') { json(res, 200, { ok: true, card: lab.score(b), ...lab.state() }); return; }
+    if (p === '/tvroom/lab/remake') { json(res, 200, { ok: true, ...(await lab.remake(b)) }); return; }
+    if (p === '/tvroom/lab/studio') { json(res, 200, { ok: true, ...lab.toStudio(b) }); return; }
     if (p === '/tvroom/sandbox/send') { json(res, 200, { ok: true, ...(await sandbox.sendToSati(b.id, { dir: draftsDir, now: now(), ...(handoff ? { handoff } : {}) })) }); return; }
     json(res, 404, { error: 'not found' });
   }

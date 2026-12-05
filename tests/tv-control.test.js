@@ -14,6 +14,7 @@ import { legacyCards } from './fixtures/tv-render-legacy.js';
 import { saveDraft, sendToSati, listDrafts, readDraft, deleteDraft, voices } from '../server/tv-sandbox.js';
 import { studioSay, studioMusic } from '../server/tv-studio.js';
 import { timeline, stressed } from '../public/studio-timing.js';
+import { createLab } from '../server/tv-lab.js';
 import { setCrewDir, getCrewDir } from '../server/crew.js';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -492,4 +493,43 @@ test('studio: a line is voiced with its direction once, then served from the cac
   assert.deepEqual([down.ok, down.status, down.error], [false, 503, 'Designed voice: busy']);
   const wav = studioMusic(3);
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF'); assert.equal(wav.readUInt32LE(24), 22050);
+});
+
+// ── The Quality Lab (12/4, his 1D step C) ──
+test('lab: a scorecard keeps the scored cut, a re-render is a new cut, notes go to Sati once, and a spec opens in the Studio', async () => {
+  const cdir = tmp('com-'), dir = tmp('lab-'), drafts = tmp('dr-'), cards = [];
+  fs.mkdirSync(path.join(cdir, 'ad-pappy'), { recursive: true }); fs.mkdirSync(path.join(cdir, 'specs'));
+  fs.writeFileSync(path.join(cdir, 'ad-pappy', 'ad-pappy.mp4'), 'cut one');
+  fs.writeFileSync(path.join(cdir, 'specs', 'pappy.json'), JSON.stringify({ name: 'ad-pappy', title: "PAPPY'S KITCHEN", voice: 'pappy', punch: 'COME AND GET IT',
+    scenes: [{ prompt: 'a soggy supper', motion: 'rain' }, { prompt: 'Pappy and his skillet', motion: 'he grins' }],
+    lines: [{ at: 0.6, text: 'Tired of soggy suppers?' }, { at: 5.6, text: "I'm Pappy Skillet." }] }));
+  let t = Date.parse('2026-12-04T20:00:00Z');
+  const lab = createLab({ dir, commercialsDir: cdir, list: () => ['ad-pappy'], titleOf: () => ({ title: "Pappy's Kitchen", format: 'commercial' }),
+    handoff: async (c) => { cards.push(c); return { ok: true, id: 'card-' + cards.length }; }, draftsDir: drafts, now: () => new Date(t += 1000) });
+  assert.throws(() => lab.score({ name: 'ad-pappy', scores: { timing: 6 } }), /1 to 5/);
+  assert.throws(() => lab.score({ name: 'ad-pappy', scores: {} }), /at least one/);
+  assert.throws(() => lab.score({ name: '../x', scores: { timing: 2 } }), /no such/);
+  await assert.rejects(lab.remake({ name: 'ad-pappy' }), /score it first/);
+  const c1 = lab.score({ name: 'ad-pappy', scores: { timing: 2, voice: 4, motion: 1 }, notes: 'Hold the skillet shot a beat longer.' });
+  assert.equal(fs.readFileSync(lab.cutFile('ad-pappy', c1.cut), 'utf8'), 'cut one');
+  assert.equal(lab.cutFile('ad-pappy', '../../etc'), null);
+  let s = lab.state().items[0];
+  assert.equal(s.scoredThisCut, true); assert.deepEqual(s.cuts, [c1.cut]); assert.equal(s.hasSpec, true);
+  // Sati gets the scores, the notes and what to fix first; a second send waits for a new score.
+  const r = await lab.remake({ name: 'ad-pappy' });
+  assert.equal(r.card, 'card-1'); assert.equal(cards[0].to, 'sati'); assert.equal(cards[0].needsHorace, false);
+  assert.match(cards[0].ask, /Timing 2\/5, Voice 4\/5, Motion 1\/5/); assert.match(cards[0].ask, /Hold the skillet shot/); assert.match(cards[0].ask, /Fix the timing and motion first/);
+  await assert.rejects(lab.remake({ name: 'ad-pappy' }), /already went/);
+  // Sati's remake replaces the mp4: a new cut, not yet scored, with the old one kept for side by side.
+  const later = new Date(Date.now() + 60000); fs.writeFileSync(path.join(cdir, 'ad-pappy', 'ad-pappy.mp4'), 'cut two, longer'); fs.utimesSync(path.join(cdir, 'ad-pappy', 'ad-pappy.mp4'), later, later);
+  s = lab.state().items[0];
+  assert.equal(s.scoredThisCut, false); assert.notEqual(s.cut, c1.cut); assert.deepEqual(s.cuts, [c1.cut]);
+  const c2 = lab.score({ name: 'ad-pappy', scores: { timing: 4 } });
+  assert.deepEqual(lab.state().items[0].cuts, [c2.cut, c1.cut]);
+  // Open in Studio: an old spec becomes a Studio draft, lines in their 5-second scenes, stills by default.
+  const { draft } = lab.toStudio({ name: 'ad-pappy' });
+  assert.equal(draft.title, "PAPPY'S KITCHEN"); assert.equal(draft.voice, 'pappy');
+  assert.deepEqual(draft.lines.map((l) => [l.scene, l.text]), [[1, 'Tired of soggy suppers?'], [2, "I'm Pappy Skillet."]]);
+  assert.deepEqual(draft.scenes.map((x) => [x.camera, x.video]), [['in', false], ['in', false]]);
+  assert.ok(fs.existsSync(path.join(drafts, draft.draft.id + '.json')));
 });

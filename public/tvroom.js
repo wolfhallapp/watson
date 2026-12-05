@@ -89,6 +89,7 @@ document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
   document.querySelectorAll('#lib .tab').forEach((t) => { t.hidden = t.id !== 'tab-' + tab; });
   renderFilter();
+  if (tab === 'lab') loadLab();
 }; });
 document.querySelectorAll('#filter [data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; renderFilter(); if (st) renderGrid(tab); }; });
 
@@ -444,6 +445,79 @@ async function roughCut() {
 }
 $('rcPlay').onclick = roughCut;
 $('rcStop').onclick = () => { stopCut(); msg('rcMsg', 'Stopped.'); };
+
+// ── The Quality Lab (12/4, his 1D step C): a scorecard per cut, the old cut beside the new, and his notes going to
+// Sati with the remake or into a Studio draft. Server: server/tv-lab.js. ──
+let labSt = null, labName = null, labPick = {};
+const cutUrl = (name, cut) => `tvroom/lab/cut/${encodeURIComponent(name)}/${encodeURIComponent(cut)}.mp4?t=${encodeURIComponent(token)}`;
+const cutWhen = (cut) => { const ms = Number(String(cut).slice(1, 14)); return ms ? dayTime(new Date(ms).toISOString()) : ''; };
+const avg = (sc) => { const v = Object.values(sc || {}); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : null; };
+async function loadLab() {
+  if (!token) return;
+  try { labSt = await api('tvroom/lab'); renderLab(); } catch (e) { if (e.message !== 'auth') msg('labMsg', "couldn't load the lab: " + e.message, true); }
+}
+function renderLab() {
+  const items = labSt.items.slice().sort((a, b) => (a.scoredThisCut - b.scoredThisCut) || a.title.localeCompare(b.title));
+  $('labList').innerHTML = items.map((it) => {
+    const a = it.last ? avg(it.last.scores) : null;
+    const tag = !it.last ? '<span class="dim">not scored yet</span>' : it.scoredThisCut ? `★ ${a ?? '—'}` : `<span class="newcut">new cut since your ★ ${a ?? '—'}</span>`;
+    return `<button type="button" class="lab-item${it.name === labName ? ' on' : ''}" data-lab="${esc(it.name)}"><b>${esc(it.title)}</b><small>${esc(it.format)} · ${tag}</small></button>`;
+  }).join('') || '<p class="note">No commercials or skits yet.</p>';
+  if (labName) openLab(labName, true);
+}
+function openLab(name, keep) {
+  const it = labSt.items.find((x) => x.name === name); if (!it) { $('labPanel').hidden = true; labName = null; return; }
+  const changed = labName !== name; labName = name;
+  document.querySelectorAll('.lab-item').forEach((b) => b.classList.toggle('on', b.dataset.lab === name));
+  $('labPanel').hidden = false; $('labTitle').textContent = it.title.toUpperCase();
+  if (changed || !keep) { $('labA').src = fileUrl('commercial', name); labPick = {}; $('labNotes').value = ''; msg('labMsg', ''); }
+  const older = it.cuts.filter((c) => c !== it.cut);
+  const scoreOf = (cut) => { const c = it.cards.find((x) => x.cut === cut); return c ? ` · ★ ${avg(c.scores) ?? '—'}` : ''; };
+  const prev = $('labCut').value;
+  $('labCut').innerHTML = older.length ? older.map((c) => `<option value="${esc(c)}">${esc(cutWhen(c))}${esc(scoreOf(c))}</option>`).join('') : '<option value="">No earlier cut kept yet</option>';
+  if (older.includes(prev)) $('labCut').value = prev;
+  const b = $('labCut').value; const want = b ? cutUrl(name, b) : '';
+  if ((changed || !keep) || $('labB').dataset.src !== want) { $('labB').dataset.src = want; if (want) $('labB').src = want; else $('labB').removeAttribute('src'); }
+  $('labB').muted = $('labMuteB').checked;
+  $('labMarks').innerHTML = labSt.marks.map((m) => `<div class="mark"><span class="mn">${esc(m.name)}<small>${esc(m.hint)}</small></span>
+    ${[1, 2, 3, 4, 5].map((v) => `<button type="button" class="star" data-mark="${m.id}" data-v="${v}" aria-pressed="${labPick[m.id] >= v ? 'true' : 'false'}" aria-label="${esc(m.name)} ${v} of 5">★</button>`).join('')}</div>`).join('');
+  $('labCards').innerHTML = it.cards.length ? it.cards.map((c) => `<div class="lab-card"><span class="grow"><b>${esc(dayTime(c.at))}</b>${c.cut === it.cut ? ' · this cut' : ` · cut of ${esc(cutWhen(c.cut))}`}<br>
+    ${labSt.marks.filter((m) => c.scores[m.id]).map((m) => `${esc(m.name)} ${'★'.repeat(c.scores[m.id])}${'☆'.repeat(5 - c.scores[m.id])}`).join(' · ')}
+    ${c.notes ? `<br><i>${esc(c.notes)}</i>` : ''}</span><span class="st ${c.sentAt ? 'req' : ''}">${c.sentAt ? `sent to Sati ${esc(dayTime(c.sentAt))}` : ''}</span></div>`).join('') : '<p class="note">No scorecards yet.</p>';
+  $('labStudio').disabled = !it.hasSpec;
+  $('labRemake').disabled = !it.last || !!it.last.sentAt;
+}
+$('labList').addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (b) { openLab(b.dataset.lab); $('labPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+$('labCut').onchange = () => openLab(labName, true);
+$('labMuteB').onchange = () => { $('labB').muted = $('labMuteB').checked; };
+$('labMarks').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mark]'); if (!b) return;
+  const id = b.dataset.mark, v = +b.dataset.v; labPick[id] = labPick[id] === v ? undefined : v;
+  document.querySelectorAll(`[data-mark="${id}"]`).forEach((x) => x.setAttribute('aria-pressed', labPick[id] >= +x.dataset.v ? 'true' : 'false'));
+});
+$('labBoth').onclick = () => { for (const v of [$('labA'), $('labB')]) { if (!v.getAttribute('src')) continue; v.currentTime = 0; v.play().catch(() => {}); } };
+$('labStop').onclick = () => { for (const v of [$('labA'), $('labB')]) v.pause(); };
+$('labSave').onclick = async () => {
+  msg('labMsg', 'saving…');
+  try { labSt = await api('tvroom/lab/score', { name: labName, scores: labPick, notes: $('labNotes').value }); labPick = {}; $('labNotes').value = ''; renderLab(); msg('labMsg', 'Saved, and this cut is kept for side by side.'); }
+  catch (e) { if (e.message !== 'auth') msg('labMsg', 'Not saved: ' + e.message, true); }
+};
+$('labRemake').onclick = async () => {
+  const it = labSt.items.find((x) => x.name === labName);
+  if (!confirm(`Send your newest scorecard for "${it.title}" to Sati to remake? It goes on her list as a card; nothing airs until you OK the new cut.`)) return;
+  try { const r = await api('tvroom/lab/remake', { name: labName }); msg('labMsg', `Sent. Sati's card: ${r.card || '(written)'}.`); loadLab(); }
+  catch (e) { if (e.message !== 'auth') msg('labMsg', e.message, true); }
+};
+$('labStudio').onclick = async () => {
+  try {
+    const r = await api('tvroom/lab/studio', { name: labName });
+    await loadSandbox();
+    document.querySelector('[data-tab="sandbox"]').click();
+    const ed = document.querySelector(`[data-dx="edit"][data-id="${r.draft.draft.id}"]`); if (ed) ed.click();
+    msg('cMsg', `Opened from the Lab as a new draft${r.warnings.length ? ': ' + r.warnings.join(' ') : ''}. Shots open as stills with a camera move; tick "Key shot" where real video earns its keep.`, r.warnings.length > 0);
+    $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { if (e.message !== 'auth') msg('labMsg', e.message, true); }
+};
 
 // ── Virtual TV (12/4, Horace's 1D): tv.html?preview=1 in a frame, driven by messages. It plays the same deck as the
 // kitchen TV but never reports a position, never speaks and keeps its sound on this PC, so nothing here changes the

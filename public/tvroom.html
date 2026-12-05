@@ -49,7 +49,7 @@
 
   <section class="panel" id="lib">
     <h2><span>LIBRARY</span><span class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="info" class="on">Info cards</button><button type="button" role="tab" data-tab="slide">Slides</button><button type="button" role="tab" data-tab="photo">Photos</button><button type="button" role="tab" data-tab="commercial">Commercials &amp; skits</button><button type="button" role="tab" data-tab="sandbox">Sandbox</button>
+      <button type="button" role="tab" data-tab="info" class="on">Info cards</button><button type="button" role="tab" data-tab="slide">Slides</button><button type="button" role="tab" data-tab="photo">Photos</button><button type="button" role="tab" data-tab="commercial">Commercials &amp; skits</button><button type="button" role="tab" data-tab="sandbox">Sandbox</button><button type="button" role="tab" data-tab="lab">Quality Lab</button>
     </span></h2>
     <div class="filter" id="filter" hidden>
       <button type="button" data-f="all" class="on">All</button><button type="button" data-f="on">On</button><button type="button" data-f="off">Off</button><button type="button" data-f="new">Needs OK</button>
@@ -62,6 +62,23 @@
     <div class="tab" id="tab-slide" hidden><div id="grid-slide" class="grid"></div></div>
     <div class="tab" id="tab-photo" hidden><div id="grid-photo" class="grid"></div></div>
     <div class="tab" id="tab-commercial" hidden><div id="grid-commercial" class="grid"></div></div>
+    <div class="tab" id="tab-lab" hidden>
+      <p class="note">Score each cut on timing, voice, motion and picture. Your scored cut is kept, so when Sati remakes it you can play the old and the new side by side. "Send notes to Sati to remake" puts your scores and notes on her card; "Open in Studio" turns it into a Studio draft you can re-time.</p>
+      <div id="labList" class="lab-list"></div>
+      <section id="labPanel" class="lab-panel" hidden>
+        <h3 id="labTitle"></h3>
+        <div class="lab-vs">
+          <figure><figcaption>The cut on the TV now</figcaption><video id="labA" controls playsinline preload="metadata"></video></figure>
+          <figure><figcaption>Compare with <select id="labCut" aria-label="An earlier cut"></select></figcaption><video id="labB" controls playsinline preload="metadata"></video></figure>
+        </div>
+        <div class="row"><button id="labBoth" type="button">▶ Play both</button><button id="labStop" type="button" class="ghost">■ Stop both</button><label class="chk"><input id="labMuteB" type="checkbox" checked> Sound from the left only</label></div>
+        <div id="labMarks" class="marks"></div>
+        <textarea id="labNotes" rows="3" maxlength="1500" placeholder="What to fix: hold the picture a beat after the punchline, Pappy should sound tired, the dog's legs melt in shot 3…"></textarea>
+        <div class="row"><button id="labSave" type="button">Save score</button><button id="labRemake" type="button">Send notes to Sati to remake</button><button id="labStudio" type="button" class="ghost">Open in Studio</button><span id="labMsg" class="msg" aria-live="polite"></span></div>
+        <h3>SCORECARDS</h3>
+        <div id="labCards" class="lab-cards"></div>
+      </section>
+    </div>
     <div class="tab" id="tab-sandbox" hidden>
       <p class="note">Try ideas here. Nothing in the sandbox airs. Save makes a draft; "Send to Sati" puts a card on her list to make it, and what she makes comes back to "Needs your OK".</p>
       <div class="sbx">
