@@ -68,6 +68,8 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'microphone=(self)',
 };
+const TV_FRAMEABLE_HEADERS = { ...SECURITY_HEADERS,
+  'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'") };
 
 const json = (res, status, body) => res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
 
@@ -294,7 +296,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(404, SECURITY_HEADERS).end('Not found');
     return;
   }
-  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  // The Control Room's Virtual TV frames tv.html (12/4), so that one page may be framed by our own pages; nothing else.
+  const headers = rel === '/tv.html' ? TV_FRAMEABLE_HEADERS : SECURITY_HEADERS;
+  res.writeHead(200, { ...headers, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   fs.createReadStream(file).pipe(res);
 });
 
