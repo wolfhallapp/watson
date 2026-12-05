@@ -20,7 +20,7 @@ $('lf').onsubmit = (e) => { e.preventDefault(); token = $('tok').value.trim(); l
 const sync = (text, err) => { $('sync').textContent = text; $('sync').classList.toggle('err', !!err); };
 const fileUrl = (kind, name) => `tvroom/file/${kind}/${encodeURIComponent(name)}.${{ slide: 'png', photo: 'jpg', commercial: 'mp4' }[kind]}?t=${encodeURIComponent(token)}`;
 
-let st = null, tab = 'info', filter = 'all', busy = false;
+let st = null, tab = 'onair', filter = 'all', query = '', busy = false;
 const KIND_NAME = { info: 'Info card', slide: 'Slide', photo: 'Photo', commercial: 'Commercial', live: 'Live camera' };
 
 async function load() {
@@ -35,6 +35,10 @@ function apply(s) {
   b.hidden = s.mode !== 'fallback';
   b.textContent = s.mode === 'fallback' ? 'The TV\'s control file couldn\'t be read, so the TV is airing everything the way it did before the control room. Your next switch writes a fresh file (the old one is kept aside).' : '';
   renderUpNext(); renderPending(); renderInfo(); renderGrid('slide'); renderGrid('photo'); renderGrid('commercial'); renderFilter();
+  // Room counts in the sidebar: how many are on, of how many.
+  for (const [k, id] of [['info', 'navInfo'], ['slide', 'navSlide'], ['photo', 'navPhoto'], ['commercial', 'navCommercial']]) {
+    const all = s.library[k] || []; $(id).textContent = `${all.filter((x) => x.on).length}/${all.length}`; $(id).title = `${all.filter((x) => x.on).length} on, of ${all.length}`;
+  }
   vtvSend({ cmd: 'status' }); // the Virtual TV's line names things from the library, now that it's here
 }
 $('refresh').onclick = () => { load(); loadSandbox(); };
@@ -69,30 +73,50 @@ function renderPending() {
   const items = ['slide', 'photo', 'commercial'].flatMap((k) => st.library[k].filter((x) => x.pending).map((x) => ({ k, x })));
   $('pendingPanel').hidden = !items.length;
   $('pendingN').textContent = items.length;
+  $('okBadge').hidden = $('navPending').hidden = !items.length;
+  $('okBadgeN').textContent = $('navPending').textContent = items.length;
   $('pending').innerHTML = items.map(({ k, x }) => tile(k, x, true)).join('');
 }
 function renderGrid(kind) {
   const all = st.library[kind];
-  const list = all.filter((x) => filter === 'all' || (filter === 'on' && x.on && !x.pending) || (filter === 'off' && !x.on && !x.pending) || (filter === 'new' && x.pending));
-  $('grid-' + kind).innerHTML = list.length ? list.map((x) => tile(kind, x, false)).join('') : '<p class="note">Nothing here.</p>';
+  const q = query.trim().toLowerCase();
+  const list = all.filter((x) => filter === 'all' || (filter === 'on' && x.on && !x.pending) || (filter === 'off' && !x.on && !x.pending) || (filter === 'new' && x.pending))
+    .filter((x) => !q || `${x.name} ${x.title || ''}`.toLowerCase().includes(q));
+  $('grid-' + kind).innerHTML = list.length ? list.map((x) => tile(kind, x, false)).join('') : `<p class="note">${q ? `Nothing matches “${esc(query.trim())}”.` : 'Nothing here.'}</p>`;
 }
 function renderFilter() {
   const media = tab === 'slide' || tab === 'photo' || tab === 'commercial';
   $('filter').hidden = !media;
-  if (!media || !st) return;
+  if (!media) return;
+  $('libTitle').innerHTML = { slide: 'SLIDES <span class="dim">pictures with words, made by Sati</span>', photo: 'PHOTOS <span class="dim">family photos the TV shows</span>', commercial: 'COMMERCIALS &amp; SKITS <span class="dim">tap one to watch it</span>' }[tab];
+  if (!st) return;
   const all = st.library[tab];
   $('fcount').textContent = `${all.filter((x) => x.on).length} on · ${all.filter((x) => !x.on && !x.pending).length} off · ${all.filter((x) => x.pending).length} need your OK`;
   document.querySelectorAll('#filter [data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
 }
-document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
+// Rooms (12/5 rework): the sidebar's buttons. The Virtual TV is big in On Air and a corner screen everywhere else.
+function goRoom(room) {
+  const b = document.querySelector(`.side [data-tab="${room}"]`) || document.querySelector('.side [data-tab="onair"]');
   tab = b.dataset.tab;
-  document.querySelectorAll('[data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+  document.querySelectorAll('.side [data-tab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
   document.querySelectorAll('#lib .tab').forEach((t) => { t.hidden = t.id !== 'tab-' + tab; });
-  renderFilter();
+  document.body.dataset.room = tab; try { localStorage.setItem('tvroom.room', tab); } catch { /* */ }
+  if (tab !== 'slide' && tab !== 'photo' && tab !== 'commercial') { query = ''; $('libSearch').value = ''; }
+  renderFilter(); if (st && (tab === 'slide' || tab === 'photo' || tab === 'commercial')) renderGrid(tab);
+  requestAnimationFrame(vtvFit); vtvSound();
   if (tab === 'lab') loadLab();
   if (tab === 'director') dirStart();
-}; });
+}
+document.querySelectorAll('.side [data-tab]').forEach((b) => { b.onclick = () => { goRoom(b.dataset.tab); window.scrollTo({ top: 0 }); }; });
+document.querySelectorAll('[data-room]').forEach((b) => { b.onclick = () => { goRoom(b.dataset.room); window.scrollTo({ top: 0, behavior: 'smooth' }); }; });
 document.querySelectorAll('#filter [data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; renderFilter(); if (st) renderGrid(tab); }; });
+$('libSearch').oninput = () => { query = $('libSearch').value; if (st) renderGrid(tab); };
+const pipOff = (off) => { document.body.classList.toggle('pip-off', off); try { localStorage.setItem('tvroom.pipOff', off ? '1' : ''); } catch { /* */ } requestAnimationFrame(vtvFit); vtvSound(); };
+// The Virtual TV stays quiet where it can't be seen or would talk over his work: the Director, Studio and Lab rooms
+// (no corner screen there) and when the corner screen is tucked away. His own Mute box always wins.
+const QUIET_ROOMS = ['director', 'sandbox', 'lab'];
+function vtvSound() { vtvSend({ cmd: 'mute', on: $('vtvMute').checked || (tab !== 'onair' && (QUIET_ROOMS.includes(tab) || document.body.classList.contains('pip-off'))) }); }
+$('pipHide').onclick = () => pipOff(true);
 
 async function setSwitch(keys, on) {
   if (busy) return; busy = true;
@@ -514,7 +538,7 @@ $('labStudio').onclick = async () => {
   try {
     const r = await api('tvroom/lab/studio', { name: labName });
     await loadSandbox();
-    document.querySelector('[data-tab="sandbox"]').click();
+    goRoom('sandbox');
     const ed = document.querySelector(`[data-dx="edit"][data-id="${r.draft.draft.id}"]`); if (ed) ed.click();
     msg('cMsg', `Opened from the Lab as a new draft${r.warnings.length ? ': ' + r.warnings.join(' ') : ''}. Shots open as stills with a camera move; tick "Key shot" where real video earns its keep.`, r.warnings.length > 0);
     $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -575,7 +599,7 @@ $('dirSelf').addEventListener('click', async (e) => {
 $('dirOpen').onclick = async () => {
   const id = $('dirPick').value; if (!id) return;
   await loadSandbox();
-  document.querySelector('[data-tab="sandbox"]').click();
+  goRoom('sandbox');
   const ed = document.querySelector(`[data-dx="edit"][data-id="${id}"]`); if (ed) ed.click();
   $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
@@ -604,6 +628,7 @@ addEventListener('message', (e) => {
   $('vtvStatus').innerHTML = m.n ? `<b>${esc(KIND_NAME[m.kind] || m.kind || '…')}</b> · ${esc(vtvLabel(m))}${m.oneoff ? ' <span class="dim">(played from the library)</span>' : ''}<br>`
     + `${m.oneoff ? 'one-off' : `${m.idx + 1} of ${m.n}`} · pass ${m.pass + 1} · ${esc(at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${m.held ? ' · <b>held</b>' : ''}${m.muted ? ' · muted' : ''}` : 'nothing to show yet';
   const h = $('vtvHold'); h.textContent = m.held ? '▶ Go' : '⏸ Hold'; h.classList.toggle('on', !!m.held);
+  const ph = document.querySelector('.pipHold'); ph.textContent = m.held ? '▶' : '⏸'; ph.classList.toggle('on', !!m.held);
 });
 function vtvAct(act, b) {
   if (act === 'vtv-prev') vtvSend({ cmd: 'prev' });
@@ -616,7 +641,8 @@ function vtvAct(act, b) {
     else $('vtvStatus').textContent = "The kitchen TV hasn't checked in lately, so there's nothing to match. Is it on?";
   } else if (act === 'vtv-play') {
     vtvSend({ cmd: 'play', kind: b.dataset.kind, name: b.dataset.name });
-    $('vtvPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (tab === 'onair') $('vtvPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else pipOff(false); // the corner screen plays it, and comes back if it was tucked away
   }
 }
 $('vtvTime').onchange = () => {
@@ -625,6 +651,8 @@ $('vtvTime').onchange = () => {
   const d = new Date(); d.setHours(Number(h), 0, 0, 0);
   vtvSend({ cmd: 'time', at: d.toISOString() });
 };
-$('vtvMute').onchange = () => vtvSend({ cmd: 'mute', on: $('vtvMute').checked });
-vtvFrame.addEventListener('load', () => { if ($('vtvMute').checked) vtvSend({ cmd: 'mute', on: true }); if ($('vtvTime').value) $('vtvTime').onchange(); });
+$('vtvMute').onchange = () => vtvSound();
+vtvFrame.addEventListener('load', () => { vtvSound(); if ($('vtvTime').value) $('vtvTime').onchange(); });
 vtvStart();
+try { if (localStorage.getItem('tvroom.pipOff')) document.body.classList.add('pip-off'); } catch { /* */ }
+goRoom((() => { try { return localStorage.getItem('tvroom.room') || 'onair'; } catch { return 'onair'; } })());

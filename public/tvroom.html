@@ -13,129 +13,247 @@
 </head>
 <body>
 <canvas id="rain" aria-hidden="true"></canvas>
-<div class="wrap">
+<div class="wrap room-wrap">
   <header class="top">
-    <div><h1>TV CONTROL ROOM</h1><div class="sub">What the kitchen TV plays. Off stays off until you turn it on; nothing new airs until you OK it. <span id="sync" class="sync">connecting…</span></div></div>
-    <nav><a href="/">Oracle</a><a href="tv.html" target="_blank" rel="noopener">Open the TV</a><button id="refresh" type="button" title="Read everything again">⟳ Refresh</button></nav>
+    <div><h1>TV CONTROL ROOM</h1><div class="sub">What the kitchen TV plays. Off stays off; nothing new airs until you OK it. <span id="sync" class="sync">connecting…</span></div></div>
+    <nav><button id="okBadge" type="button" class="okbadge" data-room="onair" hidden title="New things waiting for your OK">● <b id="okBadgeN">0</b> need your OK</button><a href="/">Oracle</a><a href="tv.html" target="_blank" rel="noopener">Open the TV</a><button id="refresh" type="button" title="Read everything again">⟳ Refresh</button></nav>
   </header>
 
   <div id="banner" class="banner" role="status" hidden></div>
 
-  <section class="panel" id="vtvPanel">
-    <h2><span>VIRTUAL TV</span><span id="vtvNote" class="dim">the kitchen TV, live, on your screen. Nothing you do here changes the real TV.</span></h2>
-    <div class="vtv">
-      <div class="vtv-screen"><iframe id="vtv" title="Virtual TV: what the kitchen TV plays" src="about:blank" allow="autoplay; fullscreen"></iframe></div>
-      <div class="vtv-ctl">
-        <div class="row"><button type="button" data-act="vtv-prev" title="Back one">⏮ Back</button><button type="button" id="vtvHold" data-act="vtv-hold" title="Hold this one on screen">⏸ Hold</button><button type="button" data-act="vtv-next" title="Next one">Next ⏭</button></div>
-        <div class="row"><button type="button" data-act="vtv-skip" title="Jump to the next pass through the deck (new slides, photos and commercials take their turn)">⏩ Skip ahead a pass</button><button type="button" data-act="vtv-sync" title="Jump to where the kitchen TV is right now">↺ Match the real TV</button></div>
-        <label>Pretend it's <select id="vtvTime"><option value="">now</option><option value="7">7 AM (morning)</option><option value="12">noon</option><option value="17">5 PM (traffic time)</option><option value="19">7 PM (dinner)</option><option value="23">11 PM (quiet hours)</option></select></label>
-        <label class="chk"><input type="checkbox" id="vtvMute"> Mute the Virtual TV</label>
-        <div id="vtvStatus" class="vtv-status" aria-live="polite">starting…</div>
-        <div class="dim small">Tip: every slide, photo and commercial below has <b>▶ TV</b> to play it here now, even if it's off or new.</div>
-      </div>
-    </div>
-  </section>
+  <div class="rooms">
+    <aside class="side" role="tablist" aria-label="Rooms">
+      <div class="side-g">WATCH</div>
+      <button type="button" role="tab" data-tab="onair" class="on"><i aria-hidden="true">📺</i><span>On Air</span><b class="n hot" id="navPending" hidden></b></button>
+      <div class="side-g">LIBRARY</div>
+      <button type="button" role="tab" data-tab="info"><i aria-hidden="true">🗒</i><span>Info cards</span><b class="n" id="navInfo"></b></button>
+      <button type="button" role="tab" data-tab="slide"><i aria-hidden="true">🖼</i><span>Slides</span><b class="n" id="navSlide"></b></button>
+      <button type="button" role="tab" data-tab="photo"><i aria-hidden="true">📷</i><span>Photos</span><b class="n" id="navPhoto"></b></button>
+      <button type="button" role="tab" data-tab="commercial"><i aria-hidden="true">🎬</i><span>Skits &amp; ads</span><b class="n" id="navCommercial"></b></button>
+      <div class="side-g">MAKE</div>
+      <button type="button" role="tab" data-tab="director"><i aria-hidden="true">🎩</i><span>Director</span></button>
+      <button type="button" role="tab" data-tab="sandbox"><i aria-hidden="true">✏️</i><span>Studio</span></button>
+      <div class="side-g">CHECK</div>
+      <button type="button" role="tab" data-tab="lab"><i aria-hidden="true">⭐</i><span>Quality Lab</span></button>
+      <div class="side-g">HELP</div>
+      <button type="button" role="tab" data-tab="guide"><i aria-hidden="true">❓</i><span>Guide</span></button>
+    </aside>
 
-  <section class="panel">
-    <h2><span>COMING UP NEXT</span><span id="posnote" class="dim"></span></h2>
-    <div id="upnext" class="strip" aria-label="Coming up next, in the order the TV plays it"></div>
-  </section>
-
-  <section class="panel" id="pendingPanel" hidden>
-    <h2><span>NEEDS YOUR OK <b id="pendingN" class="count"></b></span><span class="ctl"><button id="okAll" type="button">OK all</button><button id="offAll" type="button" class="warn">Keep all off</button></span></h2>
-    <p class="note">New from Sati. None of these airs until you switch it on.</p>
-    <div id="pending" class="grid"></div>
-  </section>
-
-  <section class="panel" id="lib">
-    <h2><span>LIBRARY</span><span class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="info" class="on">Info cards</button><button type="button" role="tab" data-tab="slide">Slides</button><button type="button" role="tab" data-tab="photo">Photos</button><button type="button" role="tab" data-tab="commercial">Commercials &amp; skits</button><button type="button" role="tab" data-tab="sandbox">Sandbox</button><button type="button" role="tab" data-tab="director">Director</button><button type="button" role="tab" data-tab="lab">Quality Lab</button>
-    </span></h2>
-    <div class="filter" id="filter" hidden>
-      <button type="button" data-f="all" class="on">All</button><button type="button" data-f="on">On</button><button type="button" data-f="off">Off</button><button type="button" data-f="new">Needs OK</button>
-      <span id="fcount" class="dim"></span>
-    </div>
-    <div class="tab" id="tab-info">
-      <p class="note">Drag a card by its ⠿ handle, or use ▲ ▼. The TV plays them in this order, with pictures and commercials mixed in between.</p>
-      <ol id="infoList" class="cards"></ol>
-    </div>
-    <div class="tab" id="tab-slide" hidden><div id="grid-slide" class="grid"></div></div>
-    <div class="tab" id="tab-photo" hidden><div id="grid-photo" class="grid"></div></div>
-    <div class="tab" id="tab-commercial" hidden><div id="grid-commercial" class="grid"></div></div>
-    <div class="tab" id="tab-director" hidden>
-      <p class="note">Talk with the Merovingian, by voice or typing, and his storyboard fills in on the right as he writes. "Open in Studio" loads it into the script maker for a rough cut, and you send it to Sati yourself. R-rated drafts play on your PC only and never have the kids in them.</p>
-      <div class="dir-wrap">
-        <div class="dir-chat"><iframe id="dirFrame" title="The Merovingian" src="about:blank" allow="microphone; autoplay"></iframe></div>
-        <section class="dir-board">
-          <div class="row"><label class="lbl">His storyboard <select id="dirPick" aria-label="Which draft"></select></label><button id="dirOpen" type="button">Open in Studio</button><span id="dirMsg" class="msg" aria-live="polite"></span></div>
-          <div id="dirBoard" class="board dir-sb"><p class="note">Nothing yet. Tell him what you want to make.</p></div>
-          <h3>HIS SELF <span class="dim">how he's growing; undo anything</span></h3>
-          <div id="dirSelf" class="dir-self"></div>
+    <main id="lib" class="main">
+      <section class="panel" id="vtvPanel">
+          <h2><span>VIRTUAL TV</span><span class="pipbar"><button type="button" data-act="vtv-prev" title="Back one" aria-label="Back one">⏮</button><button type="button" data-act="vtv-hold" class="pipHold" title="Hold or go" aria-label="Hold or go">⏸</button><button type="button" data-act="vtv-next" title="Next one" aria-label="Next one">⏭</button><button type="button" data-room="onair" title="Big screen (On Air)" aria-label="Big screen">⤢</button><button type="button" id="pipHide" title="Tuck the corner screen away" aria-label="Tuck away">✕</button></span><span id="vtvNote" class="dim">the kitchen TV, live, on your screen. Nothing you do here changes the real TV.</span></h2>
+          <div class="vtv">
+            <div class="vtv-screen"><iframe id="vtv" title="Virtual TV: what the kitchen TV plays" src="about:blank" allow="autoplay; fullscreen"></iframe></div>
+            <div class="vtv-ctl">
+              <div class="row"><button type="button" data-act="vtv-prev" title="Back one">⏮ Back</button><button type="button" id="vtvHold" data-act="vtv-hold" title="Hold this one on screen">⏸ Hold</button><button type="button" data-act="vtv-next" title="Next one">Next ⏭</button></div>
+              <div class="row"><button type="button" data-act="vtv-skip" title="Jump to the next pass through the deck (new slides, photos and commercials take their turn)">⏩ Skip ahead a pass</button><button type="button" data-act="vtv-sync" title="Jump to where the kitchen TV is right now">↺ Match the real TV</button></div>
+              <label>Pretend it's <select id="vtvTime"><option value="">now</option><option value="7">7 AM (morning)</option><option value="12">noon</option><option value="17">5 PM (traffic time)</option><option value="19">7 PM (dinner)</option><option value="23">11 PM (quiet hours)</option></select></label>
+              <label class="chk"><input type="checkbox" id="vtvMute"> Mute the Virtual TV</label>
+              <div id="vtvStatus" class="vtv-status" aria-live="polite">starting…</div>
+              <div class="dim small">Tip: every slide, photo and commercial below has <b>▶ TV</b> to play it here now, even if it's off or new.</div>
+            </div>
+          </div>
         </section>
+
+
+
+      <div class="tab" id="tab-onair">
+        <section class="panel">
+            <h2><span>COMING UP NEXT</span><span id="posnote" class="dim"></span></h2>
+            <div id="upnext" class="strip" aria-label="Coming up next, in the order the TV plays it"></div>
+          </section>
+
+
+        <section class="panel" id="pendingPanel" hidden>
+            <h2><span>NEEDS YOUR OK <b id="pendingN" class="count"></b></span><span class="ctl"><button id="okAll" type="button">OK all</button><button id="offAll" type="button" class="warn">Keep all off</button></span></h2>
+            <p class="note">New from Sati. None of these airs until you switch it on.</p>
+            <div id="pending" class="grid"></div>
+          </section>
+
+
       </div>
-    </div>
-    <div class="tab" id="tab-lab" hidden>
-      <p class="note">Score each cut on timing, voice, motion and picture. Your scored cut is kept, so when Sati remakes it you can play the old and the new side by side. "Send notes to Sati to remake" puts your scores and notes on her card; "Open in Studio" turns it into a Studio draft you can re-time.</p>
-      <div id="labList" class="lab-list"></div>
-      <section id="labPanel" class="lab-panel" hidden>
-        <h3 id="labTitle"></h3>
-        <div class="lab-vs">
-          <figure><figcaption>The cut on the TV now</figcaption><video id="labA" controls playsinline preload="metadata"></video></figure>
-          <figure><figcaption>Compare with <select id="labCut" aria-label="An earlier cut"></select></figcaption><video id="labB" controls playsinline preload="metadata"></video></figure>
+
+      <div class="filter" id="filter" hidden>
+        <h2 class="rt" id="libTitle"></h2>
+        <div class="frow"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="on">On</button><button type="button" data-f="off">Off</button><button type="button" data-f="new">Needs OK</button><input id="libSearch" type="search" placeholder="Search by name…" aria-label="Search this part of the library"><span id="fcount" class="dim"></span></div>
+      </div>
+      <div class="tab" id="tab-info" hidden>
+        <h2 class="rt">INFO CARDS <span class="dim">the live cards, in the order the TV plays them</span></h2>
+            <p class="note">Drag a card by its ⠿ handle, or use ▲ ▼. The TV plays them in this order, with pictures and commercials mixed in between.</p>
+            <ol id="infoList" class="cards"></ol>
+          </div>
+
+      <div class="tab" id="tab-slide" hidden><div id="grid-slide" class="grid"></div></div>
+      <div class="tab" id="tab-photo" hidden><div id="grid-photo" class="grid"></div></div>
+      <div class="tab" id="tab-commercial" hidden><div id="grid-commercial" class="grid"></div></div>
+      <div class="tab" id="tab-director" hidden>
+        <h2 class="rt">DIRECTOR <span class="dim">the Merovingian writes skits with you</span></h2>
+            <p class="note">Talk with the Merovingian, by voice or typing, and his storyboard fills in on the right as he writes. "Open in Studio" loads it into the script maker for a rough cut, and you send it to Sati yourself. R-rated drafts play on your PC only and never have the kids in them.</p>
+            <div class="dir-wrap">
+              <div class="dir-chat"><iframe id="dirFrame" title="The Merovingian" src="about:blank" allow="microphone; autoplay"></iframe></div>
+              <section class="dir-board">
+                <div class="row"><label class="lbl">His storyboard <select id="dirPick" aria-label="Which draft"></select></label><button id="dirOpen" type="button">Open in Studio</button><span id="dirMsg" class="msg" aria-live="polite"></span></div>
+                <div id="dirBoard" class="board dir-sb"><p class="note">Nothing yet. Tell him what you want to make.</p></div>
+                <h3>HIS SELF <span class="dim">how he's growing; undo anything</span></h3>
+                <div id="dirSelf" class="dir-self"></div>
+              </section>
+            </div>
+          </div>
+
+      <div class="tab" id="tab-lab" hidden>
+        <h2 class="rt">QUALITY LAB <span class="dim">score cuts, compare old and new, send remakes</span></h2>
+            <p class="note">Score each cut on timing, voice, motion and picture. Your scored cut is kept, so when Sati remakes it you can play the old and the new side by side. "Send notes to Sati to remake" puts your scores and notes on her card; "Open in Studio" turns it into a Studio draft you can re-time.</p>
+            <div id="labList" class="lab-list"></div>
+            <section id="labPanel" class="lab-panel" hidden>
+              <h3 id="labTitle"></h3>
+              <div class="lab-vs">
+                <figure><figcaption>The cut on the TV now</figcaption><video id="labA" controls playsinline preload="metadata"></video></figure>
+                <figure><figcaption>Compare with <select id="labCut" aria-label="An earlier cut"></select></figcaption><video id="labB" controls playsinline preload="metadata"></video></figure>
+              </div>
+              <div class="row"><button id="labBoth" type="button">▶ Play both</button><button id="labStop" type="button" class="ghost">■ Stop both</button><label class="chk"><input id="labMuteB" type="checkbox" checked> Sound from the left only</label></div>
+              <div id="labMarks" class="marks"></div>
+              <textarea id="labNotes" rows="3" maxlength="1500" placeholder="What to fix: hold the picture a beat after the punchline, Pappy should sound tired, the dog's legs melt in shot 3…"></textarea>
+              <div class="row"><button id="labSave" type="button">Save score</button><button id="labRemake" type="button">Send notes to Sati to remake</button><button id="labStudio" type="button" class="ghost">Open in Studio</button><span id="labMsg" class="msg" aria-live="polite"></span></div>
+              <h3>SCORECARDS</h3>
+              <div id="labCards" class="lab-cards"></div>
+            </section>
+          </div>
+
+      <div class="tab" id="tab-sandbox" hidden>
+        <h2 class="rt">STUDIO <span class="dim">make slides and scripts; nothing here airs</span></h2>
+            <p class="note">Try ideas here. Nothing in the sandbox airs. Save makes a draft; "Send to Sati" puts a card on her list to make it, and what she makes comes back to "Needs your OK".</p>
+            <div class="sbx">
+              <section class="maker">
+                <h3>SLIDE MAKER</h3>
+                <div class="form">
+                  <label>Look <select id="sTpl"></select></label>
+                  <label>Title <input id="sTitle" maxlength="60" placeholder="Taylor's Famous Brisket"></label>
+                  <label>Line <input id="sLine" maxlength="160" placeholder="Twelve hours of smoke. Worth every minute."></label>
+                  <label>Photo <select id="sPhoto"><option value="">No photo</option></select></label>
+                </div>
+                <div class="tvp-wrap"><div id="sPreview" class="tvp tpl-matrix"></div><div class="dim">Preview at the TV's shape (16:9)</div></div>
+                <div class="row"><button id="sSave" type="button">Save draft</button><button id="sNew" type="button" class="ghost">Start over</button><span id="sMsg" class="msg" aria-live="polite"></span></div>
+              </section>
+              <section class="maker">
+                <h3>SCRIPT MAKER <span class="dim">commercials and skits</span></h3>
+                <div class="form">
+                  <label>Title <input id="cTitle" maxlength="60" placeholder="Dad Joke Deluxe"></label>
+                  <label>Kind <select id="cFormat"><option value="commercial">Commercial</option><option value="skit">Skit</option></select></label>
+                  <label>Voice <select id="cVoice"></select></label>
+                  <label>Music <select id="cMood"></select></label>
+                  <label>Last-screen words <input id="cPunch" maxlength="60" placeholder="Now 50% cornier"></label>
+                  <label>Rating <select id="cRating"><option value="family">Family (can air on the kitchen TV)</option><option value="mature">R: your PC only, never the kids</option></select></label>
+                </div>
+                <div class="chips-l">Photos to work from <span class="dim">(up to 3, optional)</span></div>
+                <div id="cPhotos" class="chips"></div>
+                <datalist id="speakers"><option value="Narrator"><option value="The Oracle"><option value="Horace"><option value="Taylor"><option value="Tatiyana"><option value="Katana"><option value="Jake"><option value="Kai"><option value="Pappy Skillet"></datalist>
+                <div id="scenes" class="scenes"></div>
+                <div class="row"><button id="addScene" type="button">+ Scene</button></div>
+                <h3>STUDIO <span class="dim">rough cut: the real voices, your timing, rough pictures</span></h3>
+                <div class="studio">
+                  <div id="stage" class="stage" aria-live="off"><div class="st-empty">Press ▶ Rough cut to hear it with your timing.</div></div>
+                  <div id="tline" class="tline" aria-label="Timeline"></div>
+                  <div class="row"><button id="rcPlay" type="button">▶ Rough cut</button><button id="rcStop" type="button" class="ghost" disabled>■ Stop</button><label class="chk"><input id="rcMusic" type="checkbox" checked> Music bed</label><span id="rcMsg" class="msg" aria-live="polite"></span></div>
+                  <p class="dim">Rough pictures are your chosen TV photo or the shot's words; Sati paints the real ones. The music bed is our jingle standing in for the mood you picked. Key shots get real video at the final render; the rest are sharp stills with the camera move.</p>
+                </div>
+                <h3>STORYBOARD</h3>
+                <div id="board" class="board"></div>
+                <div class="row"><button id="cSave" type="button">Save draft</button><button id="cNew" type="button" class="ghost">Start over</button><span id="cMsg" class="msg" aria-live="polite"></span></div>
+              </section>
+            </div>
+            <h3>DRAFTS</h3>
+            <div id="drafts" class="drafts"></div>
+          </div>
+      <div class="tab" id="tab-guide" hidden>
+        <h2 class="rt">GUIDE <span class="dim">how to use the Control Room</span></h2>
+        <div class="guide">
+          <section class="gcard">
+            <h3>📺 The short version</h3>
+            <ol>
+              <li><b>On Air</b> shows what the kitchen TV is playing, what's next, and anything new waiting for your OK.</li>
+              <li>The <b>Library</b> rooms hold everything the TV can play. Flip a switch to turn something on or off.</li>
+              <li><b>Director</b> and <b>Studio</b> are where new skits and slides get made. <b>Quality Lab</b> is where you grade them.</li>
+              <li>Nothing new ever airs on its own. Sati's new work waits in <b>Needs your OK</b> until you put it on.</li>
+            </ol>
+          </section>
+
+          <section class="gcard">
+            <h3>📺 On Air</h3>
+            <ul>
+              <li><b>Virtual TV</b> is a copy of the kitchen TV on your screen. Nothing you do to it changes the real TV.</li>
+              <li><b>⏮ Back</b>, <b>⏸ Hold</b> and <b>Next ⏭</b> step through it. Hold freezes the current item so you can study it.</li>
+              <li><b>↺ Match the real TV</b> jumps to whatever the kitchen TV is showing right now.</li>
+              <li><b>Pretend it's…</b> shows what the TV plays at another time of day. Mornings, dinner and quiet hours all play differently.</li>
+              <li><b>Coming up next</b> lists the next items in order. Tap one for a big preview.</li>
+              <li><b>Needs your OK</b> shows only when Sati has made something new. <b>Put it on</b> airs it, and <b>Keep off</b> parks it. <b>OK all</b> and <b>Keep all off</b> handle the whole pile.</li>
+              <li>The amber <b>● need your OK</b> badge at the top shows how many are waiting, from any room.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>🖥 The corner screen</h3>
+            <ul>
+              <li>When you leave On Air, the Virtual TV shrinks into the bottom-right corner and keeps playing.</li>
+              <li>Its small buttons are back, hold and next. <b>⤢</b> takes you back to On Air, and <b>✕</b> tucks it away.</li>
+              <li><b>▶ TV</b> on any slide, photo or skit plays it in the corner screen right away, even if it's off or still new. The corner screen pops back up if you had tucked it away.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>🗂 Library: Info cards, Slides, Photos, Commercials &amp; skits</h3>
+            <ul>
+              <li>Each item has an <b>On/Off switch</b>. It saves the moment you tap it, and the kitchen TV picks it up on its next pass.</li>
+              <li><b>All / On / Off / Needs OK</b> filter the list. <b>Search</b> finds an item by name or title.</li>
+              <li>Tap a picture for a big preview. Skits play right there.</li>
+              <li>A red <b>R</b> marks an R-rated skit. Those play on your PC only, never on the kitchen TV, and they never include the kids.</li>
+              <li><b>Info cards</b> are the live cards (weather, church and the like). Drag one by its ⠿ handle or use ▲ ▼ to change the order. A card with nothing to show right now waits quietly until it has something.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>🎩 Director (the Merovingian)</h3>
+            <ul>
+              <li>Talk or type with him on the left. Tell him the idea, who's in it, the tone and the length, and he pitches a few takes.</li>
+              <li>His storyboard fills in on the right as he writes: every shot, every line, the timing.</li>
+              <li><b>Open in Studio</b> loads his draft into the Studio so you can hear a rough cut and adjust it.</li>
+              <li><b>His self</b> shows how he's growing and what he's learned of your taste. <b>Undo</b> takes back any change.</li>
+              <li>Name family in a shot's words ("Jake and Taylor argue over a taco") and the final render uses their real face models.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>✏️ Studio</h3>
+            <ul>
+              <li><b>Slide maker:</b> pick a look, type a title and a line, add a photo if you like. The preview shows the TV's exact shape. <b>Save draft</b> keeps it.</li>
+              <li><b>Script maker:</b> title, kind, voice, music, last-screen words and rating, then your scenes. Each scene has its picture words, motion, camera move, seconds, and lines with voice, style, pause and the word to stress.</li>
+              <li><b>▶ Rough cut</b> plays it with the real voices and your timing over rough pictures, so you can fix the timing before anything is rendered.</li>
+              <li><b>Key shot</b> gets real moving video in the final render. Use it on the two or three shots that need motion; the rest are sharp stills with a camera move.</li>
+              <li><b>Drafts</b> at the bottom: edit one, or <b>send it to Sati</b>. She makes it when the graphics card is free, and it comes back to <b>Needs your OK</b>.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>⭐ Quality Lab</h3>
+            <ul>
+              <li>Pick a skit or commercial, watch it, and give 1 to 5 stars for timing, voice, motion and picture, plus a note on what to fix.</li>
+              <li><b>Save score</b> keeps that cut. After a remake, <b>Compare with</b> plays the old and new side by side, and <b>▶ Play both</b> starts them together.</li>
+              <li><b>Send notes to Sati to remake</b> puts your scores and notes on her list. <b>Open in Studio</b> turns the cut into a draft you can re-time yourself.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>💡 Good to know</h3>
+            <ul>
+              <li>The TV never shows money, bills or anything private, and it's quiet from 11 PM to 6 AM.</li>
+              <li><b>⟳ Refresh</b> reads everything again if something looks stale.</li>
+              <li>Rendering uses the graphics card, so the Oracle's voice sleeps while Sati works.</li>
+              <li>The room you were last in opens next time.</li>
+            </ul>
+          </section>
         </div>
-        <div class="row"><button id="labBoth" type="button">▶ Play both</button><button id="labStop" type="button" class="ghost">■ Stop both</button><label class="chk"><input id="labMuteB" type="checkbox" checked> Sound from the left only</label></div>
-        <div id="labMarks" class="marks"></div>
-        <textarea id="labNotes" rows="3" maxlength="1500" placeholder="What to fix: hold the picture a beat after the punchline, Pappy should sound tired, the dog's legs melt in shot 3…"></textarea>
-        <div class="row"><button id="labSave" type="button">Save score</button><button id="labRemake" type="button">Send notes to Sati to remake</button><button id="labStudio" type="button" class="ghost">Open in Studio</button><span id="labMsg" class="msg" aria-live="polite"></span></div>
-        <h3>SCORECARDS</h3>
-        <div id="labCards" class="lab-cards"></div>
-      </section>
-    </div>
-    <div class="tab" id="tab-sandbox" hidden>
-      <p class="note">Try ideas here. Nothing in the sandbox airs. Save makes a draft; "Send to Sati" puts a card on her list to make it, and what she makes comes back to "Needs your OK".</p>
-      <div class="sbx">
-        <section class="maker">
-          <h3>SLIDE MAKER</h3>
-          <div class="form">
-            <label>Look <select id="sTpl"></select></label>
-            <label>Title <input id="sTitle" maxlength="60" placeholder="Taylor's Famous Brisket"></label>
-            <label>Line <input id="sLine" maxlength="160" placeholder="Twelve hours of smoke. Worth every minute."></label>
-            <label>Photo <select id="sPhoto"><option value="">No photo</option></select></label>
-          </div>
-          <div class="tvp-wrap"><div id="sPreview" class="tvp tpl-matrix"></div><div class="dim">Preview at the TV's shape (16:9)</div></div>
-          <div class="row"><button id="sSave" type="button">Save draft</button><button id="sNew" type="button" class="ghost">Start over</button><span id="sMsg" class="msg" aria-live="polite"></span></div>
-        </section>
-        <section class="maker">
-          <h3>SCRIPT MAKER <span class="dim">commercials and skits</span></h3>
-          <div class="form">
-            <label>Title <input id="cTitle" maxlength="60" placeholder="Dad Joke Deluxe"></label>
-            <label>Kind <select id="cFormat"><option value="commercial">Commercial</option><option value="skit">Skit</option></select></label>
-            <label>Voice <select id="cVoice"></select></label>
-            <label>Music <select id="cMood"></select></label>
-            <label>Last-screen words <input id="cPunch" maxlength="60" placeholder="Now 50% cornier"></label>
-            <label>Rating <select id="cRating"><option value="family">Family (can air on the kitchen TV)</option><option value="mature">R: your PC only, never the kids</option></select></label>
-          </div>
-          <div class="chips-l">Photos to work from <span class="dim">(up to 3, optional)</span></div>
-          <div id="cPhotos" class="chips"></div>
-          <datalist id="speakers"><option value="Narrator"><option value="The Oracle"><option value="Horace"><option value="Taylor"><option value="Tatiyana"><option value="Katana"><option value="Jake"><option value="Kai"><option value="Pappy Skillet"></datalist>
-          <div id="scenes" class="scenes"></div>
-          <div class="row"><button id="addScene" type="button">+ Scene</button></div>
-          <h3>STUDIO <span class="dim">rough cut: the real voices, your timing, rough pictures</span></h3>
-          <div class="studio">
-            <div id="stage" class="stage" aria-live="off"><div class="st-empty">Press ▶ Rough cut to hear it with your timing.</div></div>
-            <div id="tline" class="tline" aria-label="Timeline"></div>
-            <div class="row"><button id="rcPlay" type="button">▶ Rough cut</button><button id="rcStop" type="button" class="ghost" disabled>■ Stop</button><label class="chk"><input id="rcMusic" type="checkbox" checked> Music bed</label><span id="rcMsg" class="msg" aria-live="polite"></span></div>
-            <p class="dim">Rough pictures are your chosen TV photo or the shot's words; Sati paints the real ones. The music bed is our jingle standing in for the mood you picked. Key shots get real video at the final render; the rest are sharp stills with the camera move.</p>
-          </div>
-          <h3>STORYBOARD</h3>
-          <div id="board" class="board"></div>
-          <div class="row"><button id="cSave" type="button">Save draft</button><button id="cNew" type="button" class="ghost">Start over</button><span id="cMsg" class="msg" aria-live="polite"></span></div>
-        </section>
       </div>
-      <h3>DRAFTS</h3>
-      <div id="drafts" class="drafts"></div>
-    </div>
-  </section>
+    </main>
+  </div>
   <p class="foot">The TV never shows money, bills or anything private, and it stays quiet from 11 PM to 6 AM. Switches save the moment you tap them.</p>
 </div>
 <div id="viewer" class="viewer" hidden><div class="vbox" role="dialog" aria-modal="true" aria-label="Preview"><button id="vclose" type="button">Close</button><div id="vbody"></div></div></div>
