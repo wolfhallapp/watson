@@ -7,7 +7,7 @@
 # with "video": true are animated by Wan, the rest are sharp stills with their "camera" move; a scene's "photo" (a TV
 # photo) is its source picture, else Z-Image paints it from the words; each line is read in its own "voice" with its
 # "style", "speed" and "stress" through the Studio's reader (the take he heard in the rough cut, from its cache).
-import json, os, subprocess, sys, glob, random
+import json, os, subprocess, sys, glob, random, time
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageDraw, ImageFont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -90,9 +90,30 @@ def load_audio(path):
     for o in rs.resample(None): chunks.append(o.to_ndarray())
     return np.concatenate(chunks, axis=1) if chunks else np.zeros((2, 0), np.float32)
 
+class Progress:
+    """Sati's queue (12/5): the Control Room's progress bar reads work/<name>/progress.json. Weights are rough
+    minutes on the 5070: a voice line 1, a still 3, a key-shot video 10, music 2, the final encode 3."""
+    def __init__(self, spec, work):
+        sc = spec['scenes']; studio = any('seconds' in x for x in sc)
+        self.total = len(spec['lines']) + 3 * len(sc) + 10 * sum(1 for x in sc if x.get('video') or not studio) + (2 if spec.get('music') else 0) + 3
+        self.done, self.file = 0, os.path.join(work, 'progress.json')
+        self.info = {'name': spec['name'], 'title': spec.get('title', ''), 'draft': spec.get('draft'), 'card': spec.get('card'),
+                     'started': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
+    def step(self, label, units=0, **extra):
+        self.done = min(self.total, self.done + units)
+        d = {**self.info, 'label': label, 'done': self.done, 'total': self.total, 'pct': round(100 * self.done / self.total),
+             'at': time.strftime('%Y-%m-%dT%H:%M:%S%z'), **extra}
+        tmp = self.file + '.tmp'
+        with open(tmp, 'w') as f: json.dump(d, f)
+        os.replace(tmp, self.file)
+
+PROG = None
+
 def main():
+    global PROG
     spec = json.load(open(sys.argv[1])); name = spec['name']
     work = os.path.join(OUT, 'work', name); os.makedirs(work, exist_ok=True)
+    prog = PROG = Progress(spec, work); prog.step('Starting', len(spec['lines']) - sum(1 for j, _ in enumerate(spec['lines']) if not os.path.exists(os.path.join(work, f'line{j}.wav'))))
     # 0. Voice-over first, with ComfyUI's models out of the graphics card; the voice readers are closed after.
     todo = [(j, ln) for j, ln in enumerate(spec['lines']) if not os.path.exists(os.path.join(work, f'line{j}.wav'))]
     if todo:
@@ -100,7 +121,7 @@ def main():
             import urllib.request
             urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8188/free', data=b'{"unload_models": true, "free_memory": true}', headers={'Content-Type': 'application/json'}), timeout=30)
         except Exception: pass
-        for j, ln in todo: say(spec, ln, os.path.join(work, f'line{j}.wav'))
+        for j, ln in todo: prog.step(f'Reading line {j + 1} of {len(spec["lines"])}'); say(spec, ln, os.path.join(work, f'line{j}.wav')); prog.step(f'Read line {j + 1}', 1)
         subprocess.run(['pkill', '-f', 'cookvoice_serve.py|qwenclone_serve.py'])
     # 1. Wide, text-free scene stills from the person's own photos.
     # 11/30 "group": up to 3 photos, one per person (Qwen-Image-Edit takes up to 3), full-quality stills and 720p clips.
@@ -113,6 +134,7 @@ def main():
     clips = []
     for i, sc in enumerate(spec['scenes']):
         still = os.path.join(OUT, 'slides', f'{name}-scene{i + 1}.png')
+        prog.step(f"Painting shot {i + 1} of {len(spec['scenes'])}")
         src = [os.path.join(ROOT, 'data/commercials/tv-photos', sc['photo'] + '.jpg')] if studio and sc.get('photo') else srcs
         if studio and src is not srcs and not os.path.exists(src[0]): raise SystemExit(f"scene {i + 1}: the photo {sc['photo']} is gone")
         if studio and src is not srcs:
@@ -135,11 +157,14 @@ def main():
                       'Absolutely no text, no letters, no words, no signs anywhere in the image.')
             run(PY, os.path.join(ROOT, 'scripts/commercials/slide.py'), '--out', f'{name}-scene{i + 1}', '--prompt', prompt,
                 *([] if group else ['--fast']), '--size', '1344x768', '--seed', str(spec.get('seed', 1000) + i), *src)
+        prog.step(f'Painted shot {i + 1}', 3)
         clip = os.path.join(OUT, 'clips', f'{name}-scene{i + 1}.mp4')
         if studio and not sc.get('video'): clips.append(still); continue  # a still with its camera move, drawn in step 2
+        prog.step(f'Animating key shot {i + 1} (the slow part)')
         if not os.path.exists(clip):
             run(PY, os.path.join(ROOT, 'scripts/commercials/video.py'), '--out', f'{name}-scene{i + 1}', '--w', str(vw), '--h', str(vh), '--frames', str(FRAMES),
                 '--prompt', (sc.get('motion') or 'gentle natural movement') + ', the face stays exactly the same, smooth natural motion, steady camera', still)
+        prog.step(f'Animated shot {i + 1}', 10)
         clips.append(clip)
     # 2. Frames, with the title on the first clip and the punchline on the last.
     import av
@@ -183,6 +208,7 @@ def main():
         a = load_audio(wav); s = int(ln['at'] * SR); e = min(mix.shape[1], s + a.shape[1])
         mix[:, s:e] += a[:, :e - s]; talk[s:e] = 1
     music = os.path.join(work, 'music.flac')
+    if spec.get('music'): prog.step('Making the music')
     if spec.get('music') and not os.path.exists(music) and os.path.exists(os.path.expanduser('~/comfy/models/checkpoints/ace_step_1.5_turbo_aio.safetensors')):
         mu = spec['music']
         run(PY, os.path.join(ROOT, 'scripts/commercials/music.py'), '--out', music, '--tags', mu['tags'], '--lyrics', mu.get('lyrics', '[instrumental]'),
@@ -195,6 +221,8 @@ def main():
         gain = 0.32 - 0.2 * np.clip(duck, 0, 1)
         fade = np.minimum(1, np.minimum(np.arange(m.shape[1]) / (SR * 0.5), (m.shape[1] - np.arange(m.shape[1])) / (SR * 1.5)))
         mix += m * gain * fade
+    if spec.get('music'): prog.step('Music done', 2)
+    prog.step('Putting the final cut together')
     peak = np.abs(mix).max() or 1; mix = (mix / max(1, peak / 0.95)).astype(np.float32)
     # 4. One MP4 with picture and sound.
     dst = os.path.join(OUT, name, name + '.mp4'); os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -209,7 +237,13 @@ def main():
             fr = av.AudioFrame.from_ndarray(np.ascontiguousarray(mix[:, s:s + step]), format='fltp', layout='stereo'); fr.sample_rate = SR; fr.pts = s
             for p in as_.encode(fr): o.mux(p)
         for p in as_.encode(): o.mux(p)
+    prog.step('Ready for your OK', prog.total, finished=True, out=dst)
     print(json.dumps({'ok': True, 'out': dst, 'seconds': round(secs, 1), 'music': os.path.exists(music)}))
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except BaseException as e:  # the queue shows a stopped render instead of a bar that never moves
+        if PROG and not (isinstance(e, SystemExit) and e.code in (0, None)):
+            PROG.step('Stopped', 0, error=(str(e) or type(e).__name__)[:300])
+        raise

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { DATA_DIR } from './config.js';
 import { DESIGNED_VOICES } from './tts.js';
 import { crewHandoff } from './crew.js';
+import { SATI_STATUS_ASK } from './tv-sati.js';
 import { PRIVATE_LINE, PHOTOS_DIR, tvPhotos } from './tv.js';
 import { CAMERAS, STYLES, LIMITS, timeline, holdOf, pauseOf, speedOf } from '../public/studio-timing.js';
 
@@ -170,7 +171,7 @@ export async function sendToSati(id, { dir = DRAFTS_DIR, now = new Date(), hando
   const what = d.draft.type === 'slide' ? 'TV slide' : `TV ${d.format || 'commercial'}`;
   const r = await handoff({
     to: 'sati', title: `${what}: ${one(d.title, 60)}`, needsHorace: false,
-    ask: `${d.rating === 'mature' ? 'R-RATED (plays on Horace\'s PC only, never the kitchen TV; keep "rating": "mature" in the spec). ' : ''}Make this ${what} for ${d.rating === 'mature' ? 'Horace\'s Control Room' : 'the kitchen TV'} from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}.${d.draft.type === 'slide' ? '' : ` He timed it in the Studio (${d.seconds || '?'} s): make it with scripts/commercials/commercial.py, which keeps his timing, reads each line with his direction (the takes he heard come from the Studio's cache), animates only the "video": true key shots and gives the rest their camera move.`} When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
+    ask: `${d.rating === 'mature' ? 'R-RATED (plays on Horace\'s PC only, never the kitchen TV; keep "rating": "mature" in the spec). ' : ''}Make this ${what} for ${d.rating === 'mature' ? 'Horace\'s Control Room' : 'the kitchen TV'} from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}.${d.draft.type === 'slide' ? '' : ` He timed it in the Studio (${d.seconds || '?'} s): make it with scripts/commercials/commercial.py, which keeps his timing, reads each line with his direction (the takes he heard come from the Studio's cache), animates only the "video": true key shots and gives the rest their camera move.`} When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on. Keep "draft": "${id}" in the spec. ${SATI_STATUS_ASK}`,
     builtOn: 'nothing live: a TV sandbox draft from the control room',
     sources: [{ label: 'Sandbox draft', url: file }],
   });

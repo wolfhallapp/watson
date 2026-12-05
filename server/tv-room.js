@@ -6,6 +6,7 @@
 //   GET  /tvroom/file/<kind>/<name>.<ext>?t=   a thumbnail or preview of anything in the library, even if off or new
 //   GET  /tvroom/sandbox                   drafts, slide looks, voices, music moods, photos
 //   POST /tvroom/sandbox/save | send | delete   drafts, and "Send to Sati to make" (a crew card, never a render)
+//   GET  /tvroom/sati                      Sati's queue: her cards, each render's progress, her notes, suggestions (read-only)
 // Horace's Oracle token only. A TV-only token (WATSON_TV_TOKEN) is refused here, and a write must carry his token in
 // the Authorization header: a token riding a URL (?t=, as the TV's pictures and videos do) never changes anything.
 import fs from 'node:fs';
@@ -17,6 +18,8 @@ import * as sandbox from './tv-sandbox.js';
 import { studioSay, studioMusic } from './tv-studio.js';
 import { createLab } from './tv-lab.js';
 import { readSelf, undoChange, SELF_FILE } from './merovingian-self.js';
+import { satiQueue } from './tv-sati.js';
+import { getCrewDir } from './crew.js';
 
 const strip = (html) => String(html || '').replace(/<h2>[\s\S]*?<\/h2>/, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&rsquo;/g, '’').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
@@ -161,6 +164,11 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       return;
     }
     if (req.method === 'GET' && p === '/tvroom/lab') { json(res, 200, lab.state()); return; }
+    if (req.method === 'GET' && p === '/tvroom/sati') {
+      const s = await roomState();
+      json(res, 200, { ok: true, ...satiQueue({ crewDir: getCrewDir(), workDir: path.join(dirs.commercialsDir || COMMERCIALS_DIR, 'work'), draftsDir, library: s.library.commercial, now: now() }) });
+      return;
+    }
     if (req.method === 'GET' && p === '/tvroom/director/self') { json(res, 200, readSelf(selfFile)); return; }
     if (req.method !== 'POST') { json(res, 404, { error: 'not found' }); return; }
     const b = await readJson(req, 100000);

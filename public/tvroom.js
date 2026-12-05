@@ -41,7 +41,7 @@ function apply(s) {
   }
   vtvSend({ cmd: 'status' }); // the Virtual TV's line names things from the library, now that it's here
 }
-$('refresh').onclick = () => { load(); loadSandbox(); };
+$('refresh').onclick = () => { load(); loadSandbox(); satiLoad(); };
 
 // ── Coming up next ──
 function thumb(kind, name, small) {
@@ -106,6 +106,7 @@ function goRoom(room) {
   requestAnimationFrame(vtvFit); vtvSound();
   if (tab === 'lab') loadLab();
   if (tab === 'director') dirStart();
+  if (tab === 'sati') satiLoad();
 }
 document.querySelectorAll('.side [data-tab]').forEach((b) => { b.onclick = () => { goRoom(b.dataset.tab); window.scrollTo({ top: 0 }); }; });
 document.querySelectorAll('[data-room]').forEach((b) => { b.onclick = () => { goRoom(b.dataset.room); window.scrollTo({ top: 0, behavior: 'smooth' }); }; });
@@ -604,6 +605,63 @@ $('dirOpen').onclick = async () => {
   $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
+// ── Sati's queue (12/5, his "yes with a progress bar, suggestions and her feedback"): her cards, each render's real
+// progress (commercial.py writes it), her own notes back, and suggestions. Read-only; it refreshes while the room is open. ──
+let satiQ = null, satiTimer = 0;
+const KIND_TAG = { make: 'Make', remake: 'Remake', slide: 'Slide', other: 'Card' };
+const STEPS = [['waiting', 'Sent'], ['working', 'Picked up'], ['making', 'Making'], ['ready', 'Ready for your OK']];
+function stepIndex(c) { return { waiting: 0, working: c.progress ? 2 : 1, stalled: 2, stuck: c.progress ? 2 : 1, made: 3, ready: 3, done: 4 }[c.stage] ?? 0; }
+async function satiLoad() {
+  if (!token) return;
+  try { satiQ = await api('tvroom/sati'); satiRender(); } catch (e) { if (e.message !== 'auth') msg('satiMsg', "couldn't read her queue: " + e.message, true); }
+}
+function satiCard(c) {
+  const at = stepIndex(c), left = c.eta ? Math.max(1, Math.round((new Date(c.eta) - Date.now()) / 60000)) : null;
+  const her = c.her && (c.her.note || c.her.suggestions.length) ? `<div class="her"><b>Sati says</b>${c.her.updated ? ` <span class="dim">${esc(dayTime(c.her.updated))}</span>` : ''}
+      ${c.her.note ? `<p>${esc(c.her.note)}</p>` : ''}${c.her.suggestions.length ? `<ul>${c.her.suggestions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  const inLib = c.render && st?.library?.commercial?.some((x) => x.name === c.render);
+  return `<div class="scard st-${esc(c.stage)}">
+    <div class="sc-h"><span class="ktag k-${esc(c.kind)}">${esc(KIND_TAG[c.kind] || 'Card')}</span>${c.mature ? '<span class="rtag">R</span>' : ''}<b>${esc(c.title.replace(/^(Remake|TV \w+):\s*/i, ''))}</b><span class="dim">sent ${esc(dayTime(c.sent))}</span></div>
+    <ol class="steps">${STEPS.map(([, n], i) => `<li class="${i < at ? 'did' : i === at ? 'now' : ''}">${esc(n)}</li>`).join('')}</ol>
+    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${c.pct}"><i data-pct="${c.pct}"></i></div>
+    <div class="sc-l"><span>${esc(c.label)}</span><span>${c.pct}%${left ? ` · about ${left} min left (≈${esc(time(c.eta))})` : ''}</span></div>
+    ${her}
+    ${c.result ? `<p class="dim">Card result: ${esc(c.result)}</p>` : ''}
+    <div class="row">${c.draft ? `<button type="button" data-sati="draft" data-id="${esc(c.draft)}">Open the draft in Studio</button>` : ''}${inLib ? `<button type="button" class="vbtn" data-act="vtv-play" data-kind="commercial" data-name="${esc(c.render)}">▶ TV</button>` : ''}${c.stage === 'ready' ? '<button type="button" data-sati="onair">OK it in On Air</button>' : ''}${c.stage === 'waiting' || c.stage === 'stuck' || c.stage === 'stalled' ? '<button type="button" class="ghost" data-sati="copy">Copy "check your inbox"</button>' : ''}</div>
+    <details class="ask"><summary>What she was asked</summary><p>${esc(c.ask)}</p></details>
+  </div>`;
+}
+function satiRender() {
+  const q = satiQ; if (!q) return;
+  const live = q.cards.filter((c) => c.stage !== 'done'), done = q.cards.filter((c) => c.stage === 'done').slice(0, 15);
+  $('navSati').textContent = live.length || ''; $('navSati').classList.toggle('hot', live.some((c) => c.stage === 'ready' || c.stage === 'stuck' || c.stage === 'stalled'));
+  $('satiSession').textContent = q.session;
+  $('satiGpu').innerHTML = q.gpu.free ? '<b class="ok">●</b> Graphics card free' : `<b class="busy">●</b> Graphics card busy: ${esc(q.gpu.who)} until ${esc(time(q.gpu.until))}`;
+  $('satiSug').innerHTML = q.suggestions.map((x) => `<li><i>${esc(x.icon)}</i><span>${esc(x.text)}</span>${x.act === 'copy' ? '<button type="button" class="ghost" data-sati="copy">Copy</button>' : x.act === 'onair' ? '<button type="button" data-sati="onair">On Air</button>' : ''}</li>`).join('');
+  $('satiCards').innerHTML = live.length ? live.map(satiCard).join('') : '<p class="note">Nothing in the works. Send her something from the Director, the Studio or the Quality Lab.</p>';
+  $('satiDone').innerHTML = done.map(satiCard).join(''); $('satiDoneN').textContent = done.length ? `(${done.length})` : '';
+  // Widths set from script: the page's security rules block inline style attributes.
+  document.querySelectorAll('#tab-sati .bar i[data-pct]').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* older path below */ }
+  const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove(); return ok;
+}
+$('satiCopy').onclick = async () => { msg('satiMsg', (await copyText(satiQ?.phrase || "Check your inbox and make what's waiting.")) ? `Copied. Paste it into her "${satiQ?.session || 'Kitchen TV'}" session in Claude.` : 'Copy didn\'t work; type it in her session.'); };
+$('tab-sati').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sati]'); if (!b) return;
+  if (b.dataset.sati === 'copy') $('satiCopy').click();
+  else if (b.dataset.sati === 'onair') goRoom('onair');
+  else if (b.dataset.sati === 'draft') {
+    await loadSandbox(); goRoom('sandbox');
+    const ed = document.querySelector(`[data-dx="edit"][data-id="${b.dataset.id}"]`); if (ed) ed.click(); else msg('cMsg', 'That draft is gone from the Studio.', true);
+    $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+});
+// Every 8 s while the room is open, every minute otherwise (for the sidebar's count).
+satiTimer = setInterval(() => { if (!document.hidden && (tab === 'sati' || Date.now() % 60000 < 8000)) satiLoad(); }, 8000);
+
 // ── Virtual TV (12/4, Horace's 1D): tv.html?preview=1 in a frame, driven by messages. It plays the same deck as the
 // kitchen TV but never reports a position, never speaks and keeps its sound on this PC, so nothing here changes the
 // real TV. "▶ TV" on any slide, photo or commercial plays it now, even if it's off or waiting for his OK. ──
@@ -656,3 +714,4 @@ vtvFrame.addEventListener('load', () => { vtvSound(); if ($('vtvTime').value) $(
 vtvStart();
 try { if (localStorage.getItem('tvroom.pipOff')) document.body.classList.add('pip-off'); } catch { /* */ }
 goRoom((() => { try { return localStorage.getItem('tvroom.room') || 'onair'; } catch { return 'onair'; } })());
+satiLoad();

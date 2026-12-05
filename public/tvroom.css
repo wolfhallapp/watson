@@ -228,3 +228,35 @@ body.pip-off:not([data-room=onair]) #vtvPanel,body[data-room=director] #vtvPanel
 /* Room headings outside a .panel keep the panel look */
 #lib .tab h3{font-size:12px;letter-spacing:2px;color:var(--g);margin:14px 0 6px;font-weight:bold}
 #lib .gcard h3{margin:2px 0 8px;font-size:14px;letter-spacing:1px}
+/* Sati's queue (12/5) */
+.sati-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:16px;padding:6px 12px;font-size:13px;color:var(--ink);background:rgba(0,0,0,.4)}
+.pill b{font-weight:normal;color:var(--g2)}.pill .ok{color:var(--g)}.pill .busy{color:var(--amber)}
+.sati-sug{border:1px solid rgba(255,211,107,.35);border-radius:10px;padding:4px 12px 10px;background:rgba(30,22,0,.35)}
+.sati-sug h3{color:#ffd36b!important}
+.sati-sug ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.sati-sug li{display:grid;grid-template-columns:24px 1fr auto;gap:8px;align-items:center;font-size:13.5px;line-height:1.45;color:var(--ink)}
+.sati-sug li i{font-style:normal;color:#ffd36b;text-align:center}
+.sati-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+@media (max-width:700px){.sati-cards{grid-template-columns:1fr}}
+.scard{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:rgba(0,0,0,.45)}
+.scard.st-ready{border-color:rgba(255,176,32,.7);box-shadow:0 0 14px rgba(255,176,32,.18)}
+.scard.st-stuck,.scard.st-stalled{border-color:rgba(255,93,93,.6)}
+.sc-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sc-h b{font-weight:normal;font-size:15px;color:#eaffef}
+.ktag{font-size:10px;letter-spacing:1px;text-transform:uppercase;border-radius:6px;padding:2px 7px;color:#000;background:var(--g2)}
+.ktag.k-remake{background:#ffd36b}.ktag.k-slide{background:#7fd3ff}
+.steps{display:flex;list-style:none;margin:10px 0 6px;padding:0;gap:4px}
+.steps li{flex:1;font-size:11px;text-align:center;color:var(--mut);border-top:3px solid #14301d;padding-top:4px}
+.steps li.did{color:var(--g2);border-color:#0c6b2c}.steps li.now{color:#eaffef;border-color:var(--g);text-shadow:0 0 8px rgba(0,255,65,.5)}
+.st-stuck .steps li.now,.st-stalled .steps li.now{border-color:var(--red);color:var(--red)}
+.bar{height:12px;border-radius:6px;background:#0a1f12;border:1px solid rgba(0,255,65,.25);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#0c6b2c,var(--g));box-shadow:0 0 10px rgba(0,255,65,.5);transition:width .6s ease}
+.st-working .bar i{background:linear-gradient(90deg,#0c6b2c,var(--g),#0c6b2c);background-size:200% 100%;animation:barrun 1.6s linear infinite}
+@keyframes barrun{to{background-position:-200% 0}}
+.st-ready .bar i{background:linear-gradient(90deg,#a86a00,var(--amber))}.st-stuck .bar i,.st-stalled .bar i{background:var(--red)}
+.sc-l{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--g2);margin-top:5px}
+.her{margin-top:10px;border-left:3px solid #ff9de2;background:rgba(60,10,45,.35);border-radius:0 8px 8px 0;padding:6px 10px;font-size:13px;color:var(--ink)}
+.her>b{color:#ff9de2;font-weight:normal;letter-spacing:1px}.her p{margin:4px 0}.her ul{margin:4px 0 2px 18px;padding:0}
+.ask summary,.sati-done summary{cursor:pointer;font-size:12px;color:var(--mut);margin-top:8px}
+.sati-done summary{font-size:12px;letter-spacing:2px;color:var(--g);margin:16px 0 8px}
+.ask p{font-size:12px;color:var(--mut);line-height:1.5}

@@ -33,6 +33,7 @@
       <div class="side-g">MAKE</div>
       <button type="button" role="tab" data-tab="director"><i aria-hidden="true">🎩</i><span>Director</span></button>
       <button type="button" role="tab" data-tab="sandbox"><i aria-hidden="true">✏️</i><span>Studio</span></button>
+      <button type="button" role="tab" data-tab="sati"><i aria-hidden="true">🎞</i><span>Sati's queue</span><b class="n" id="navSati"></b></button>
       <div class="side-g">CHECK</div>
       <button type="button" role="tab" data-tab="lab"><i aria-hidden="true">⭐</i><span>Quality Lab</span></button>
       <div class="side-g">HELP</div>
@@ -164,6 +165,14 @@
             <h3>DRAFTS</h3>
             <div id="drafts" class="drafts"></div>
           </div>
+      <div class="tab" id="tab-sati" hidden>
+        <h2 class="rt">SATI'S QUEUE <span class="dim">what she's making, how far along, and what she says</span></h2>
+        <div class="sati-top"><span id="satiGpu" class="pill"></span><span class="pill">Her session: <b id="satiSession">Kitchen TV</b></span><button id="satiCopy" type="button" title="Copy the words to paste into her session">Copy "check your inbox"</button><span id="satiMsg" class="msg" aria-live="polite"></span></div>
+        <section class="sati-sug"><h3>SUGGESTIONS</h3><ul id="satiSug"></ul></section>
+        <h3>IN THE WORKS</h3>
+        <div id="satiCards" class="sati-cards"></div>
+        <details class="sati-done"><summary>FINISHED <span id="satiDoneN" class="dim"></span></summary><div id="satiDone" class="sati-cards"></div></details>
+      </div>
       <div class="tab" id="tab-guide" hidden>
         <h2 class="rt">GUIDE <span class="dim">how to use the Control Room</span></h2>
         <div class="guide">
@@ -172,7 +181,7 @@
             <ol>
               <li><b>On Air</b> shows what the kitchen TV is playing, what's next, and anything new waiting for your OK.</li>
               <li>The <b>Library</b> rooms hold everything the TV can play. Flip a switch to turn something on or off.</li>
-              <li><b>Director</b> and <b>Studio</b> are where new skits and slides get made. <b>Quality Lab</b> is where you grade them.</li>
+              <li><b>Director</b> and <b>Studio</b> are where new skits and slides get made. <b>Sati's queue</b> shows how far along she is. <b>Quality Lab</b> is where you grade them.</li>
               <li>Nothing new ever airs on its own. Sati's new work waits in <b>Needs your OK</b> until you put it on.</li>
             </ol>
           </section>
@@ -228,7 +237,20 @@
               <li><b>Script maker:</b> title, kind, voice, music, last-screen words and rating, then your scenes. Each scene has its picture words, motion, camera move, seconds, and lines with voice, style, pause and the word to stress.</li>
               <li><b>▶ Rough cut</b> plays it with the real voices and your timing over rough pictures, so you can fix the timing before anything is rendered.</li>
               <li><b>Key shot</b> gets real moving video in the final render. Use it on the two or three shots that need motion; the rest are sharp stills with a camera move.</li>
-              <li><b>Drafts</b> at the bottom: edit one, or <b>send it to Sati</b>. She makes it when the graphics card is free, and it comes back to <b>Needs your OK</b>.</li>
+              <li><b>Drafts</b> at the bottom: edit one, or <b>send it to Sati</b>. Follow it in <b>Sati's queue</b>; the finished cut comes back to <b>Needs your OK</b>.</li>
+            </ul>
+          </section>
+
+          <section class="gcard">
+            <h3>🎞 Sati's queue</h3>
+            <ul>
+              <li>Everything you send her lands here: <b>Send to Sati</b> from the Studio, <b>Send notes to Sati to remake</b> from the Lab, and cards the Oracle hands her.</li>
+              <li>Each card has a <b>progress bar</b> and four steps: <b>Sent</b>, <b>Picked up</b>, <b>Making</b> and <b>Ready for your OK</b>. While she renders, it shows the real step ("Painting shot 2 of 3") and about how many minutes are left.</li>
+              <li><b>She doesn't start on her own.</b> She works only while her <b>Kitchen TV</b> session is open in Claude. Tap <b>Copy "check your inbox"</b>, open her session, and paste it in.</li>
+              <li><b>Sati says</b> holds her notes back to you: what she made, what didn't work, and her ideas for next time.</li>
+              <li><b>Suggestions</b> at the top tell you what to do next: when cards are waiting, whether the graphics card is free, when two cards should be done in one pass, and when a cut is ready to watch.</li>
+              <li>A red bar means a render stopped or stalled. Open her session and ask her to check it.</li>
+              <li>When a cut is ready, <b>▶ TV</b> plays it in the corner screen, and <b>OK it in On Air</b> takes you to switch it on.</li>
             </ul>
           </section>
 

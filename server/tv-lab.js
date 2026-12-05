@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { COMMERCIALS_DIR } from './tv.js';
 import { crewHandoff } from './crew.js';
+import { SATI_STATUS_ASK } from './tv-sati.js';
 import { saveDraft } from './tv-sandbox.js';
 
 export const LAB_DIR = path.join(DATA_DIR, 'tv-sandbox', 'lab');
@@ -100,7 +101,7 @@ export function createLab({ dir = LAB_DIR, commercialsDir = COMMERCIALS_DIR, lis
       to: 'sati', title: `Remake: ${one(title, 60)}`, needsHorace: false,
       ask: `Horace scored "${one(title, 60)}" in the Quality Lab${marks ? ` (${marks})` : ''}.${last.notes ? ` His notes: "${last.notes}".` : ''}`
         + `${weak.length ? ` Fix the ${weak.join(' and ')} first.` : ''} Remake it from ${sp ? sp.file : 'its spec'} with scripts/commercials/commercial.py`
-        + ' (a spec timed in the Studio keeps his timing, camera moves and key shots). The new cut replaces the old one and comes back to "Needs your OK"; he compares them side by side in the Lab.',
+        + ' (a spec timed in the Studio keeps his timing, camera moves and key shots). The new cut replaces the old one and comes back to "Needs your OK"; he compares them side by side in the Lab. ' + SATI_STATUS_ASK,
       builtOn: 'nothing live: a Quality Lab scorecard from the TV control room',
       sources: [{ label: 'Scorecards', url: scoresFile }, ...(sp ? [{ label: 'Spec', url: sp.file }] : [])],
     });
