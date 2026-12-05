@@ -1,8 +1,15 @@
-import { Voice, speechSupported, parseYesNo, setWakeWord, ARCHITECT_WAKE, TRINITY_WAKE, MORPHEUS_WAKE, KEYMASTER_WAKE, PERSEPHONE_WAKE } from './voice.js';
+import { Voice, speechSupported, parseYesNo, setWakeWord, ARCHITECT_WAKE, TRINITY_WAKE, MORPHEUS_WAKE, KEYMASTER_WAKE, PERSEPHONE_WAKE, MEROVINGIAN_WAKE } from './voice.js';
 
 // One script for both agents' pages: the Oracle (index.html) and the Architect (architect.html, <body data-agent="architect">).
-const AGENT = ['architect', 'trinity', 'morpheus', 'keymaster', 'persephone'].includes(document.body.dataset.agent) ? document.body.dataset.agent : 'oracle';
-const P = AGENT === 'persephone' ? {
+const AGENT = ['architect', 'trinity', 'morpheus', 'keymaster', 'persephone', 'merovingian'].includes(document.body.dataset.agent) ? document.body.dataset.agent : 'oracle';
+const P = AGENT === 'merovingian' ? {
+  name: 'The Merovingian', short: 'Merovingian', settingsKey: 'merovingian.settings', ws: '/ws?agent=merovingian', pronoun: 'he',
+  automatic: 'Automatic (free browser voice, a theatrical man, a touch of French)',
+  test: 'Ah, Neo. Causality. There is no escape from it. Now: what story shall we tell?',
+  newChat: 'Start a new conversation? The Merovingian will forget this chat (your drafts and what he has learned of your taste stay).',
+  voicePrefs: [/Henri.*Natural/i, /Remy.*Natural/i, /Google français/i, /Microsoft (Paul|Claude)/i, /Ryan.*Natural/i, /Google UK English Male/i, /\bmale/i],
+  pitch: 0.85, rateFactor: 0.92, kokoroDefault: 'kk:bm_fable',
+} : AGENT === 'persephone' ? {
   name: 'Persephone', short: 'Persephone', settingsKey: 'persephone.settings', ws: '/ws?agent=persephone', pronoun: 'she',
   automatic: 'Automatic (free browser voice, an elegant woman, a touch of French)',
   test: 'Bonsoir, Horace. Welcome to my house. Every table is accounted for, and I keep the books myself.',
@@ -50,6 +57,7 @@ if (AGENT === 'trinity') setWakeWord(TRINITY_WAKE);
 if (AGENT === 'morpheus') setWakeWord(MORPHEUS_WAKE);
 if (AGENT === 'keymaster') setWakeWord(KEYMASTER_WAKE);
 if (AGENT === 'persephone') setWakeWord(PERSEPHONE_WAKE);
+if (AGENT === 'merovingian') setWakeWord(MEROVINGIAN_WAKE);
 // The other agent, so this page can say when they're working or have something for Horace.
 const PEERS = { oracle: { name: 'The Oracle', href: '/', her: 'her' }, architect: { name: 'The Architect', href: 'architect.html', her: 'him' } };
 

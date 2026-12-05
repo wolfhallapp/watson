@@ -59,6 +59,17 @@ function slideDraft(b, photos) {
   };
 }
 
+// R-rated drafts (the Merovingian, 12/4, Horace's picks): the kids never appear in them, by name, nickname or photo.
+// Tatiyana (13), Katana (12) and Kai (5); a TV photo is theirs when its name starts with theirs (tati-..., kai-...).
+export const KIDS = /\b(tatiyana|tati|tatty|katana|kat|kai)\b/i;
+const kidPhoto = (p) => /^(tatiyana|tati|katana|kai|girls|hall-sisters)(-|$)/i.test(String(p));
+export function kidsIn(spec, scenePhotos = []) {
+  const texts = [spec.title, spec.punch, ...(spec.scenes || []).flatMap((x) => [x.prompt, x.motion]), ...(spec.lines || []).flatMap((l) => [l.text, l.speaker, l.delivery])];
+  const words = [...new Set(texts.filter(Boolean).map((t) => String(t).match(KIDS)?.[0]).filter(Boolean))];
+  const pics = [...(spec.photos || []).map((p) => String(p).split('/').pop().replace(/\.jpg$/, '')), ...scenePhotos].filter(kidPhoto);
+  return [...words, ...pics];
+}
+
 /** A commercial or skit draft, in the shape of data/commercials/specs/*.json (name, voice, photos, scenes, lines, title, punch, music). */
 function scriptDraft(b, photos) {
   const title = one(b.title, 60);
@@ -67,7 +78,7 @@ function scriptDraft(b, photos) {
   const voice = voices().some((v) => v.id === b.voice) ? b.voice : 'oracle';
   const mood = MOODS.find((m) => m.id === b.mood) || MOODS[0];
   const picked = (Array.isArray(b.photos) ? b.photos : []).map(String).filter((p) => photos.includes(p)).slice(0, 3);
-  const scenesIn = Array.isArray(b.scenes) ? b.scenes.slice(0, 8) : [];
+  const scenesIn = Array.isArray(b.scenes) ? b.scenes.slice(0, LIMITS.scenes) : [];
   if (!scenesIn.length) throw bad('add at least one scene');
   const scenes = [], lines = [];
   // The Studio (12/4, his 2C 3A): each shot has a camera move, a key-shot flag (real video; the rest are stills
@@ -79,7 +90,7 @@ function scriptDraft(b, photos) {
     const camera = CAMERAS.some((c) => c.id === sc?.camera) ? sc.camera : 'in';
     const photo = sc?.photo && photos.includes(String(sc.photo)) ? String(sc.photo) : null;
     scenes.push({ prompt, motion: one(sc?.motion, 200), camera, video: !!sc?.video, hold: holdOf(sc), ...(photo ? { photo } : {}) });
-    const ls = (Array.isArray(sc?.lines) ? sc.lines : []).slice(0, 6).map((l) => {
+    const ls = (Array.isArray(sc?.lines) ? sc.lines : []).slice(0, LIMITS.lines).map((l) => {
       const text = one(l?.text, 300), stress = one(l?.stress, 40);
       const dur = Number(l?.dur), lineVoice = voices().some((v) => v.id === l?.voice) ? l.voice : '';
       return { speaker: one(l?.speaker, 40) || 'Narrator', text, delivery: one(l?.delivery, 120),
@@ -91,6 +102,11 @@ function scriptDraft(b, photos) {
   });
   const tl = timeline(scenes.map((sc, i) => ({ ...sc, lines: lines.filter((l) => l.scene === i + 1) })));
   if (tl.total > LIMITS.total) throw bad(`that runs ${tl.total} seconds; keep it under ${LIMITS.total}`);
+  const rating = b.rating === 'mature' ? 'mature' : 'family';
+  if (rating === 'mature') {
+    const kids = kidsIn({ title, punch: b.punch, scenes, lines, photos: picked }, scenes.map((x) => x.photo).filter(Boolean));
+    if (kids.length) throw bad(`An R-rated draft never has the kids in it (${kids.join(', ')}). Take them out, or make it family-rated.`);
+  }
   tl.scenes.forEach((t, i) => { scenes[i].seconds = t.seconds; });
   let k = 0;
   tl.scenes.forEach((t) => t.lines.forEach((x) => { lines[k] = { at: x.at, ...lines[k] }; k++; }));
@@ -98,7 +114,7 @@ function scriptDraft(b, photos) {
   return {
     name: `ad-sandbox-${slug(title)}`, format, voice,
     photos: picked.map((p) => path.relative(path.dirname(DATA_DIR), path.join(PHOTOS_DIR, `${p}.jpg`)).split(path.sep).join('/')),
-    scenes, lines, seconds: tl.total, title: title.toUpperCase(), punch: one(b.punch, 60).toUpperCase(),
+    scenes, lines, seconds: tl.total, rating, title: title.toUpperCase(), punch: one(b.punch, 60).toUpperCase(),
     ...(mood.tags ? { music: { tags: mood.tags, lyrics: '[instrumental]' } } : {}),
     mood: mood.id,
   };
@@ -118,9 +134,10 @@ export function saveDraft(body, { dir = DRAFTS_DIR, now = new Date(), photos = t
     if (old.draft.type !== type) throw bad('a draft keeps its type');
     meta = { ...old.draft, status: 'draft', ...(old.draft.status === 'requested' ? { editedAfterSend: at } : {}) };
   }
-  const draft = { ...spec, draft: { ...meta, updated: at } };
+  const by = b.by === 'merovingian' ? 'merovingian' : 'horace';
+  const draft = { ...spec, draft: { ...meta, updated: at, by } };
   writeAtomic(fileOf(dir, meta.id), draft);
-  const words = privateWords(draft);
+  const words = draft.rating === 'mature' ? [] : privateWords(draft);
   return { draft, warnings: words.length ? [`These words never go on the TV: ${words.join(', ')}. Change them before sending it to Sati.`] : [] };
 }
 
@@ -147,13 +164,13 @@ export async function sendToSati(id, { dir = DRAFTS_DIR, now = new Date(), hando
   const d = readDraft(id, { dir });
   if (!d) throw Object.assign(new Error('no such draft'), { status: 404 });
   if (d.draft.status === 'requested') throw Object.assign(new Error('already sent to Sati'), { status: 409 });
-  const words = privateWords(d);
+  const words = d.rating === 'mature' ? [] : privateWords(d); // an R cut never airs, so only family cuts are held to the TV's privacy words
   if (words.length) throw bad(`Not sent: these words never go on the TV (${words.join(', ')}).`);
   const file = fileOf(dir, id);
   const what = d.draft.type === 'slide' ? 'TV slide' : `TV ${d.format || 'commercial'}`;
   const r = await handoff({
     to: 'sati', title: `${what}: ${one(d.title, 60)}`, needsHorace: false,
-    ask: `Make this ${what} for the kitchen TV from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}.${d.draft.type === 'slide' ? '' : ` He timed it in the Studio (${d.seconds || '?'} s): make it with scripts/commercials/commercial.py, which keeps his timing, reads each line with his direction (the takes he heard come from the Studio's cache), animates only the "video": true key shots and gives the rest their camera move.`} When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
+    ask: `${d.rating === 'mature' ? 'R-RATED (plays on Horace\'s PC only, never the kitchen TV; keep "rating": "mature" in the spec). ' : ''}Make this ${what} for ${d.rating === 'mature' ? 'Horace\'s Control Room' : 'the kitchen TV'} from Horace's sandbox draft "${one(d.title, 60)}" (${d.draft.type === 'slide' ? `look: ${d.template}` : `voice: ${d.voice}, ${d.scenes.length} scene${d.scenes.length === 1 ? '' : 's'}`}). The draft spec is at ${file}.${d.draft.type === 'slide' ? '' : ` He timed it in the Studio (${d.seconds || '?'} s): make it with scripts/commercials/commercial.py, which keeps his timing, reads each line with his direction (the takes he heard come from the Studio's cache), animates only the "video": true key shots and gives the rest their camera move.`} When it's made it lands in the TV control room's "Needs your OK" and airs only after he switches it on.`,
     builtOn: 'nothing live: a TV sandbox draft from the control room',
     sources: [{ label: 'Sandbox draft', url: file }],
   });

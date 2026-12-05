@@ -25,6 +25,7 @@ export const MORPHEUS_WAKE = /\b(?:hey\s+|ok(?:ay)?\s+)?(morpheus|morphius|morph
 export const KEYMASTER_WAKE = /\b(?:hey\s+|ok(?:ay)?\s+)?(?:the\s+)?(key\s?masters?|keymastor|key\s?mister|qi\s?master|kee\s?master)\b[\s,.!?:-]*/i;
 // Persephone (2026-11-06): keeper of the casino, in her chateau page. Speech-to-text often splits or mishears her name.
 export const PERSEPHONE_WAKE = /\b(?:hey\s+|ok(?:ay)?\s+)?(persephone|persephany|persefone|percephone|perse\s?phone|percy\s?phone|purse\s?a\s?phone|per\s?sephone|persa\s?phone)\b[\s,.!?:-]*/i;
+export const MEROVINGIAN_WAKE = /\b(?:hey\s+|ok(?:ay)?\s+)?(?:the\s+)?(merovingian|merovingien|mero\s?vingian|merry\s?vingian|marovingian|merovinjun|director)\b[\s,.!?:-]*/i;
 export const TRINITY_WAKE = /\b(?:hey\s+|ok(?:ay)?\s+)?(trinity|trinidy|trinitee|trinite)\b[\s,.!?:-]*/i;
 let WAKE = ORACLE_WAKE;
 /** Which name wakes this page: ORACLE_WAKE (default) or ARCHITECT_WAKE. */

@@ -57,11 +57,11 @@ function renderUpNext() {
 // ── Library ──
 const switchHtml = (key, on) => `<button type="button" class="sw" role="switch" aria-checked="${on ? 'true' : 'false'}" data-act="switch" data-key="${esc(key)}" title="${on ? 'On the TV. Tap to switch off.' : 'Off. Tap to put it on the TV.'}"><i></i><span>${on ? 'On' : 'Off'}</span></button>`;
 function tile(kind, it, pendingView) {
-  const sub = it.pending ? 'new · needs your OK' : it.on ? 'on the TV' : 'off';
+  const sub = it.mature ? 'R · your PC only' : it.pending ? 'new · needs your OK' : it.on ? 'on the TV' : 'off';
   const name = kind === 'commercial' ? it.title : it.name, small = kind === 'commercial' ? `${it.format} · ${it.name} · ${sub}` : sub;
   return `<div class="tile ${it.pending ? 'pending' : it.on ? '' : 'off'}">
     <button type="button" class="th" data-act="view" data-kind="${kind}" data-name="${esc(it.name)}" data-label="${esc(name)}" aria-label="Preview ${esc(name)}">${thumb(kind, it.name)}${kind === 'commercial' ? '<span class="play">▶ play</span>' : ''}</button>
-    <div class="meta"><div class="t" title="${esc(name)}">${esc(name)}<small>${esc(small)}</small></div><button type="button" class="vbtn" data-act="vtv-play" data-kind="${kind}" data-name="${esc(it.name)}" title="Play it on the Virtual TV now">▶ TV</button>${pendingView ? '' : switchHtml(it.key, it.on)}</div>
+    <div class="meta"><div class="t" title="${esc(name)}">${esc(name)}<small>${esc(small)}</small></div><button type="button" class="vbtn" data-act="vtv-play" data-kind="${kind}" data-name="${esc(it.name)}" title="Play it on the Virtual TV now">▶ TV</button>${pendingView ? '' : it.mature ? '<span class="rtag" title="R-rated: plays here on your PC, never on the kitchen TV">R</span>' : switchHtml(it.key, it.on)}</div>
     ${pendingView ? `<div class="acts"><button type="button" data-act="ok" data-key="${esc(it.key)}">Put it on</button><button type="button" class="warn" data-act="nope" data-key="${esc(it.key)}">Keep off</button></div>` : ''}
   </div>`;
 }
@@ -90,6 +90,7 @@ document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
   document.querySelectorAll('#lib .tab').forEach((t) => { t.hidden = t.id !== 'tab-' + tab; });
   renderFilter();
   if (tab === 'lab') loadLab();
+  if (tab === 'director') dirStart();
 }; });
 document.querySelectorAll('#filter [data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; renderFilter(); if (st) renderGrid(tab); }; });
 
@@ -185,7 +186,7 @@ let sbx = null, slideId = null;
 // picture; every line its own voice, delivery, pause, speed and stressed word. Timing: public/studio-timing.js.
 const blankLine = (speaker = 'Narrator') => ({ speaker, text: '', delivery: '', style: 'natural', pause: 0, speed: 1, stress: '', voice: '' });
 const blankScene = () => ({ prompt: '', motion: '', camera: 'in', video: false, hold: 0.8, photo: '', lines: [blankLine()] });
-const blankScript = () => ({ id: null, title: '', format: 'commercial', voice: '', mood: 'jingle', punch: '', photos: [], scenes: [blankScene()] });
+const blankScript = () => ({ id: null, title: '', format: 'commercial', rating: 'family', voice: '', mood: 'jingle', punch: '', photos: [], scenes: [blankScene()] });
 let script = blankScript();
 const msg = (id, text, err) => { $(id).textContent = text; $(id).classList.toggle('err', !!err); };
 
@@ -230,7 +231,7 @@ $('sSave').onclick = async () => {
 
 // Script maker
 function renderScriptForm() {
-  $('cTitle').value = script.title; $('cFormat').value = script.format; $('cPunch').value = script.punch;
+  $('cTitle').value = script.title; $('cFormat').value = script.format; $('cPunch').value = script.punch; $('cRating').value = script.rating || 'family';
   if (script.voice) $('cVoice').value = script.voice;
   $('cMood').value = script.mood;
   $('cPhotos').innerHTML = (sbx ? sbx.photos : []).map((p) => `<button type="button" class="chip" data-photo="${esc(p)}" aria-pressed="${script.photos.includes(p) ? 'true' : 'false'}"><img src="${esc(fileUrl('photo', p))}" alt="" loading="lazy">${esc(p)}</button>`).join('') || '<span class="dim">No TV photos yet.</span>';
@@ -274,6 +275,7 @@ function renderBoard() {
 $('cTitle').addEventListener('input', (e) => { script.title = e.target.value; renderBoard(); });
 $('cPunch').addEventListener('input', (e) => { script.punch = e.target.value; renderBoard(); });
 $('cFormat').addEventListener('input', (e) => { script.format = e.target.value; });
+$('cRating').addEventListener('input', (e) => { script.rating = e.target.value; });
 $('cVoice').addEventListener('input', (e) => { script.voice = e.target.value; });
 $('cMood').addEventListener('input', (e) => { script.mood = e.target.value; });
 $('cPhotos').addEventListener('click', (e) => {
@@ -294,17 +296,17 @@ $('scenes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-sx]'); if (!b) return;
   const i = +b.closest('[data-s]').dataset.s, sc = script.scenes[i];
   if (b.dataset.sx === 'hear') { hearLine(sc.lines[+b.closest('[data-l]').dataset.l], b); return; }
-  if (b.dataset.sx === 'add-line') { if (sc.lines.length < 6) sc.lines.push(blankLine(sc.lines[sc.lines.length - 1]?.speaker || 'Narrator')); }
+  if (b.dataset.sx === 'add-line') { if (sc.lines.length < LIMITS.lines) sc.lines.push(blankLine(sc.lines[sc.lines.length - 1]?.speaker || 'Narrator')); }
   else if (b.dataset.sx === 'del-line') sc.lines.splice(+b.closest('[data-l]').dataset.l, 1);
   else if (b.dataset.sx === 'del-scene') script.scenes.splice(i, 1);
   renderScriptForm();
 });
-$('addScene').onclick = () => { if (script.scenes.length >= 8) { msg('cMsg', 'Eight scenes at most (about 40 seconds).', true); return; } script.scenes.push(blankScene()); renderScriptForm(); };
+$('addScene').onclick = () => { if (script.scenes.length >= LIMITS.scenes) { msg('cMsg', `${LIMITS.scenes} shots at most.`, true); return; } script.scenes.push(blankScene()); renderScriptForm(); };
 $('cNew').onclick = () => { stopCut(); script = blankScript(); if (sbx && sbx.voices[0]) script.voice = sbx.voices[0].id; renderScriptForm(); msg('cMsg', ''); };
 $('cSave').onclick = async () => {
   msg('cMsg', 'saving…');
   try {
-    const r = await api('tvroom/sandbox/save', { type: 'script', id: script.id || undefined, title: script.title, format: script.format, voice: script.voice, mood: script.mood, punch: script.punch, photos: script.photos, scenes: script.scenes });
+    const r = await api('tvroom/sandbox/save', { type: 'script', id: script.id || undefined, title: script.title, format: script.format, rating: script.rating, voice: script.voice, mood: script.mood, punch: script.punch, photos: script.photos, scenes: script.scenes });
     script.id = r.draft.draft.id;
     msg('cMsg', r.warnings.length ? r.warnings.join(' ') : `Saved as a draft (${time(r.draft.draft.updated)}).`, r.warnings.length > 0);
     loadSandbox();
@@ -332,7 +334,7 @@ $('drafts').addEventListener('click', async (e) => {
       slideId = d.draft.id; $('sTpl').value = d.template; $('sTitle').value = d.title; $('sLine').value = d.line || ''; $('sPhoto').value = d.photo || '';
       renderSlidePreview(); msg('sMsg', 'Editing a saved draft.'); $('sTitle').focus();
     } else {
-      script = { id: d.draft.id, title: d.title, format: d.format || 'commercial', voice: d.voice, mood: d.mood || 'jingle', punch: d.punch || '',
+      script = { id: d.draft.id, title: d.title, format: d.format || 'commercial', rating: d.rating || 'family', voice: d.voice, mood: d.mood || 'jingle', punch: d.punch || '',
         photos: (d.photos || []).map((p) => p.split('/').pop().replace(/\.jpg$/, '')),
         scenes: d.scenes.map((sc, i) => ({ ...blankScene(), prompt: sc.prompt, motion: sc.motion || '', camera: sc.camera || 'in', video: !!sc.video, hold: sc.hold ?? 0.8, photo: sc.photo || '',
           lines: d.lines.filter((l) => l.scene === i + 1).map((l) => ({ ...blankLine(l.speaker || 'Narrator'), text: l.text, delivery: l.delivery || '', style: l.style || 'natural',
@@ -517,6 +519,65 @@ $('labStudio').onclick = async () => {
     msg('cMsg', `Opened from the Lab as a new draft${r.warnings.length ? ': ' + r.warnings.join(' ') : ''}. Shots open as stills with a camera move; tick "Key shot" where real video earns its keep.`, r.warnings.length > 0);
     $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) { if (e.message !== 'auth') msg('labMsg', e.message, true); }
+};
+
+// ── The Director tab (12/4, his 1A 2A 3A 4A): the Merovingian's page in a frame, his newest storyboard beside it
+// (refreshed every few seconds while the tab is open), and his self with an undo on every change. ──
+let dirTimer = 0, dirSeen = '', dirSelfAt = '';
+function dirStart() {
+  if (!token) return;
+  if ($('dirFrame').getAttribute('src') === 'about:blank') $('dirFrame').src = 'merovingian.html';
+  dirPoll(); clearInterval(dirTimer);
+  dirTimer = setInterval(() => { if (tab === 'director' && !document.hidden) dirPoll(); }, 4000);
+}
+async function dirPoll() {
+  try {
+    sbx = await api('tvroom/sandbox');
+    const his = sbx.drafts.filter((d) => d.draft.type === 'script' && d.draft.by === 'merovingian');
+    const keep = $('dirPick').value;
+    const stamp = his.map((d) => d.draft.id + d.draft.updated).join('|');
+    if (stamp !== dirSeen) {
+      // A new draft of his jumps to the front; otherwise stay on the one Horace picked.
+      const newest = his[0] && !dirSeen.includes(his[0].draft.id) ? his[0].draft.id : keep;
+      dirSeen = stamp;
+      $('dirPick').innerHTML = his.length ? his.map((d) => `<option value="${esc(d.draft.id)}">${esc(d.title)} · ${d.rating === 'mature' ? 'R' : 'family'} · ${esc(String(d.seconds || '?'))} s</option>`).join('') : '<option value="">No storyboards from him yet</option>';
+      if (his.some((d) => d.draft.id === newest)) $('dirPick').value = newest;
+      dirRender();
+    }
+    const self = await api('tvroom/director/self');
+    const sAt = JSON.stringify(self.log.length ? self.log[self.log.length - 1] : null) + self.persona;
+    if (sAt !== dirSelfAt) { dirSelfAt = sAt; dirSelfRender(self); }
+  } catch (e) { if (e.message !== 'auth') msg('dirMsg', "couldn't refresh: " + e.message, true); }
+}
+function dirRender() {
+  const d = sbx && sbx.drafts.find((x) => x.draft.id === $('dirPick').value);
+  if (!d) { $('dirBoard').innerHTML = '<p class="note">Nothing yet. Tell him what you want to make.</p>'; return; }
+  const n = d.scenes.length;
+  $('dirBoard').innerHTML = `<p class="dim">${d.rating === 'mature' ? '<span class="rtag">R</span> your PC only · ' : ''}${esc(d.format || 'commercial')} · ${esc(String(d.seconds || '?'))} s · ${n} shot${n === 1 ? '' : 's'} · voice ${esc(d.voice)} · saved ${esc(time(d.draft.updated))}</p>` + d.scenes.map((sc, i) => `<div class="sb">
+    ${i === 0 && d.title ? `<div class="cap">${esc(d.title)}</div>` : ''}
+    <div class="pic">🎞 ${esc(sc.prompt)}${sc.motion ? `<br><i>↻ ${esc(sc.motion)}</i>` : ''}<br><i>${esc((CAMERAS.find((c) => c.id === sc.camera) || CAMERAS[0]).name)}${sc.video ? ' · KEY SHOT, real video' : ''} · ${esc(String(sc.seconds || '?'))} s</i></div>
+    ${d.lines.filter((l) => l.scene === i + 1).map((l) => { const st = STYLES.find((x) => x.id === l.style); const how = [st && st.id !== 'natural' ? st.name.toLowerCase() : '', Number(l.pause) ? `pause ${l.pause} s` : '', l.stress ? `stress “${l.stress}”` : '', l.delivery].filter(Boolean).join(', ');
+      return `<p><b>${esc(l.speaker || 'Narrator')}</b>${how ? ` <i>(${esc(how)})</i>` : ''}: ${esc(l.text)}</p>`; }).join('')}
+    ${i === n - 1 && d.punch ? `<div class="cap">${esc(d.punch)}</div>` : ''}</div>`).join('');
+}
+function dirSelfRender(self) {
+  const log = self.log.map((e, i) => ({ e, i })).reverse().slice(0, 30);
+  $('dirSelf').innerHTML = `<p><b>How he is these days:</b> ${esc(self.persona)}</p>
+    ${self.taste.length ? `<p><b>What he's learned of your taste:</b></p><ul>${self.taste.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="dim">He hasn\'t learned your taste yet.</p>'}
+    ${log.length ? `<p><b>Changes</b></p>${log.map(({ e, i }) => `<div class="lab-card"><span class="grow"><b>${esc(dayTime(e.at))}</b> · ${esc(e.field === 'persona' ? 'how he is' : 'your taste')}${e.by === 'horace' ? ' · your undo' : ''}<br><i>${esc(e.why)}</i></span>${e.undone || e.by === 'horace' ? `<span class="st">${e.undone ? 'undone' : ''}</span>` : `<button type="button" class="warn" data-undo="${i}">Undo</button>`}</div>`).join('')}` : ''}`;
+}
+$('dirPick').onchange = dirRender;
+$('dirSelf').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-undo]'); if (!b) return;
+  if (!confirm('Undo this change to the Merovingian? He won\'t put it back.')) return;
+  try { dirSelfRender(await api('tvroom/director/undo', { i: +b.dataset.undo })); dirSelfAt = ''; } catch (er) { if (er.message !== 'auth') msg('dirMsg', er.message, true); }
+});
+$('dirOpen').onclick = async () => {
+  const id = $('dirPick').value; if (!id) return;
+  await loadSandbox();
+  document.querySelector('[data-tab="sandbox"]').click();
+  const ed = document.querySelector(`[data-dx="edit"][data-id="${id}"]`); if (ed) ed.click();
+  $('cTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
 // ── Virtual TV (12/4, Horace's 1D): tv.html?preview=1 in a frame, driven by messages. It plays the same deck as the

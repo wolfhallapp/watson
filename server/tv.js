@@ -237,6 +237,14 @@ export function commercials(dir = COMMERCIALS_DIR) {
       .filter((d) => fs.existsSync(path.join(dir, d.name, `${d.name}.mp4`))).map((d) => d.name);
   } catch { return []; }
 }
+/** An R-rated cut from the Studio's Director (12/4, Horace's 2A): its spec says "rating": "mature". Those play on his
+ * PC only, never on the kitchen TV (Kai lives here and the girls visit), whatever the switches say. */
+export function isMatureCommercial(name, dir = COMMERCIALS_DIR) {
+  for (const f of [`${name}.json`, `${String(name).replace(/^ad-/, '')}.json`]) {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, 'specs', f), 'utf8'))?.rating === 'mature'; } catch { /* next */ }
+  }
+  return false;
+}
 /** The mp4 for /tv/media/<name>.mp4, or null. Only names from commercials() are served. */
 export function commercialFile(name, dir = COMMERCIALS_DIR) {
   return commercials(dir).includes(name) ? path.join(dir, name, `${name}.mp4`) : null;
@@ -340,7 +348,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     space: space || null,
     packing: tripTodo(away),
     shipped: (() => { try { return shippedFrom(progress()); } catch { return null; } })(),
-    commercials: slidesNow(allowed('commercial', commercials(commercialsDir)), now, 3, 10), // three a pass, so all 30 take turns
+    commercials: slidesNow(allowed('commercial', commercials(commercialsDir).filter((n) => !isMatureCommercial(n, commercialsDir || COMMERCIALS_DIR))), now, 3, 10), // three a pass, so all 30 take turns
     // 12/1 (Horace: "thousands of slides"): 60 slides every 30 minutes (the page takes the next ones each pass) and four photos.
     slides: slidesNow(allowed('slide', approvedSlides(slidesDir, slidesList)), now, 60, 30),
     photos: slidesNow(allowed('photo', tvPhotos(photosDir)), now, 4, 10),

@@ -18,7 +18,7 @@ export const STYLES = [
   { id: 'hushed', name: 'Hushed', ex: 0.3, cfg: 0.4 },
   { id: 'sad', name: 'Sad and slow', ex: 0.35, cfg: 0.3 },
 ];
-export const LIMITS = { pause: [0, 3], hold: [0, 4], speed: [0.8, 1.25], total: 60, minScene: 2, gap: 0.15, lead: 0.4 }; // lead: a breath before the very first line
+export const LIMITS = { pause: [0, 3], hold: [0, 4], speed: [0.8, 1.25], total: 180, scenes: 24, lines: 8, minScene: 2, gap: 0.15, lead: 0.4 }; // 12/4: deeper skits, up to 3 minutes // lead: a breath before the very first line
 
 const clamp = (v, [lo, hi], d) => { const n = v === null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const r1 = (n) => Math.round(n * 10) / 10;

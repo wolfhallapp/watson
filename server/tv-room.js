@@ -10,12 +10,13 @@
 // the Authorization header: a token riding a URL (?t=, as the TV's pictures and videos do) never changes anything.
 import fs from 'node:fs';
 import path from 'node:path';
-import { tvState, COMMERCIALS_DIR, SLIDES_DIR, PHOTOS_DIR } from './tv.js';
+import { tvState, COMMERCIALS_DIR, SLIDES_DIR, PHOTOS_DIR, isMatureCommercial } from './tv.js';
 import { CONTROL_FILE, inventory, syncControl, controlsFor, isOn, isPending, setSwitch, setOrder, airableNow, MEDIA_KINDS } from './tv-control.js';
 import { buildDeck, INFO_CARDS, infoLabel, cardOrder } from '../public/tv-deck.js';
 import * as sandbox from './tv-sandbox.js';
 import { studioSay, studioMusic } from './tv-studio.js';
 import { createLab } from './tv-lab.js';
+import { readSelf, undoChange, SELF_FILE } from './merovingian-self.js';
 
 const strip = (html) => String(html || '').replace(/<h2>[\s\S]*?<\/h2>/, ' ').replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&rsquo;/g, '’').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
@@ -56,7 +57,7 @@ export function upNext(s, { position = null, n = 20, now = new Date(), labelOf =
 }
 
 export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandbox.DRAFTS_DIR, live = () => null, tvStateImpl = tvState,
-  handoff, now = () => new Date(), photos, say = studioSay, labDir } = {}) {
+  handoff, now = () => new Date(), photos, say = studioSay, labDir, selfFile = SELF_FILE } = {}) {
   let position = null;
   const inv = () => inventory(dirs);
   const photoList = () => (photos ? photos() : inv().photo);
@@ -90,7 +91,7 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
     const media = (kind) => i[kind].map((name) => {
       const key = `${kind}:${name}`;
       return { key, name, on: sync.mode === 'fallback' ? true : isOn(d, key), pending: sync.mode === 'fallback' ? false : isPending(d, key), seenAt: d.seenAt[key] || null,
-        ...(kind === 'commercial' ? titles[name] : { title: human(name) }) };
+        ...(kind === 'commercial' ? { ...titles[name], ...(mature(key) ? { mature: true, on: false, pending: false } : {}) } : { title: human(name) }) };
     });
     const library = {
       info: cardOrder(d.cardOrder).map((k) => ({ key: `info:${k}`, id: k, label: infoLabel(k), on: !d.off[`info:${k}`], sample: sample[k] || '', showing: !!sample[k] })),
@@ -106,7 +107,8 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
   }
 
   /** May the TV be sent /tv/<kind>/<name>? */
-  const airable = (key) => airableNow(key, file);
+  const mature = (key) => String(key).startsWith('commercial:') && isMatureCommercial(String(key).slice(11), dirs.commercialsDir || COMMERCIALS_DIR);
+  const airable = (key) => !mature(key) && airableNow(key, file); // R-rated cuts never reach the TV
 
   function serveFile(req, res, f, type, headers) {
     const size = fs.statSync(f).size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -159,9 +161,15 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       return;
     }
     if (req.method === 'GET' && p === '/tvroom/lab') { json(res, 200, lab.state()); return; }
+    if (req.method === 'GET' && p === '/tvroom/director/self') { json(res, 200, readSelf(selfFile)); return; }
     if (req.method !== 'POST') { json(res, 404, { error: 'not found' }); return; }
     const b = await readJson(req, 100000);
-    if (p === '/tvroom/switch') { setSwitch({ file, keys: b.keys ?? b.key, on: !!b.on, inv: inv(), now: now() }); json(res, 200, await roomState()); return; }
+    if (p === '/tvroom/switch') {
+      // R-rated cuts play on his PC only: never switched on for the kitchen TV ("OK all" just skips them).
+      let keys = b.keys ?? b.key;
+      if (b.on) { const all = (Array.isArray(keys) ? keys : [keys]).map(String); keys = all.filter((k) => !mature(k)); if (!keys.length && all.length) { json(res, 400, { error: 'R-rated cuts play on your PC only, never on the kitchen TV' }); return; } }
+      setSwitch({ file, keys, on: !!b.on, inv: inv(), now: now() }); json(res, 200, await roomState()); return;
+    }
     if (p === '/tvroom/order') { setOrder({ file, order: b.order, inv: inv(), now: now() }); json(res, 200, await roomState()); return; }
     if (p === '/tvroom/sandbox/save') { json(res, 200, { ok: true, ...sandbox.saveDraft(b, { dir: draftsDir, now: now(), photos: photoList() }) }); return; }
     if (p === '/tvroom/sandbox/delete') { json(res, 200, sandbox.deleteDraft(b.id, { dir: draftsDir })); return; }
@@ -173,6 +181,7 @@ export function createTvRoom({ file = CONTROL_FILE, dirs = {}, draftsDir = sandb
       return;
     }
     if (p === '/tvroom/studio/music') { res.writeHead(200, { ...headers, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(studioMusic(b.seconds)); return; }
+    if (p === '/tvroom/director/undo') { json(res, 200, undoChange(b.i, { file: selfFile, now: now() })); return; }
     if (p === '/tvroom/lab/score') { json(res, 200, { ok: true, card: lab.score(b), ...lab.state() }); return; }
     if (p === '/tvroom/lab/remake') { json(res, 200, { ok: true, ...(await lab.remake(b)) }); return; }
     if (p === '/tvroom/lab/studio') { json(res, 200, { ok: true, ...lab.toStudio(b) }); return; }

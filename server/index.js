@@ -22,6 +22,7 @@ import { TRINITY } from './trinity.js';
 import { MORPHEUS, startPhotoWatcher } from './morpheus.js';
 import * as journalPrompt from './journal-prompt.js';
 import { KEYMASTER } from './keymaster.js';
+import { MEROVINGIAN } from './merovingian.js';
 import { PERSEPHONE, PERSEPHONE_ROUTINE, startPersephoneBooks, screenAction as casinoAction, screenState as casinoState, noteScreenEdit as noteCasinoEdit } from './persephone.js';
 import { hubState, logMessage, tickerExtras, funMoneyOver } from './hub.js';
 import * as sandbox from './sandbox.js';
@@ -296,8 +297,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(404, SECURITY_HEADERS).end('Not found');
     return;
   }
-  // The Control Room's Virtual TV frames tv.html (12/4), so that one page may be framed by our own pages; nothing else.
-  const headers = rel === '/tv.html' ? TV_FRAMEABLE_HEADERS : SECURITY_HEADERS;
+  // The Control Room's Virtual TV frames tv.html and its Director tab frames merovingian.html (12/4), so those two pages
+  // may be framed by our own pages; nothing else.
+  const headers = rel === '/tv.html' || rel === '/merovingian.html' ? TV_FRAMEABLE_HEADERS : SECURITY_HEADERS; // the Director tab frames his page
   res.writeHead(200, { ...headers, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   fs.createReadStream(file).pipe(res);
 });
@@ -310,6 +312,7 @@ const channels = {
   morpheus: { key: 'morpheus', clients: new Set(), screens: [] },
   keymaster: { key: 'keymaster', clients: new Set(), screens: [] },
   persephone: { key: 'persephone', clients: new Set(), screens: screens.load('persephone') },
+  merovingian: { key: 'merovingian', clients: new Set(), screens: [] },
 };
 function broadcastTo(ch, event) {
   // Her desk (12/3): she clears her own item (desk_handled tool), or Horace marks one handled on the page.
@@ -418,6 +421,9 @@ channels.keymaster.agent = keymaster;
 // Persephone (2026-11-06): keeper of the casino; her own page (a 3D chateau), no peer banners.
 const persephone = new WatsonAgent((event) => { if (event.type === 'usage') return noteUsage(event.info); broadcastTo(channels.persephone, event); }, PERSEPHONE);
 channels.persephone.agent = persephone;
+// The Merovingian (12/4): the Studio's Director; his own page, shown in the Control Room's Director tab. No peer banners.
+const merovingian = new WatsonAgent((event) => { if (event.type === 'usage') return noteUsage(event.info); broadcastTo(channels.merovingian, event); }, MEROVINGIAN);
+channels.merovingian.agent = merovingian;
 channels.oracle.agent = agent;
 channels.architect.agent = architect;
 // Approvals are shared: whichever screen is open can answer them.
@@ -568,7 +574,7 @@ wss.on('connection', (ws, req) => {
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
         ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),
-        ...(['trinity', 'morpheus', 'keymaster', 'persephone'].includes(ch.key) ? {} : { peer: { from: otherOf(ch.key), busy: channels[otherOf(ch.key)].agent.busy, last: lastSayOf(otherOf(ch.key)) } }),
+        ...(['trinity', 'morpheus', 'keymaster', 'persephone', 'merovingian'].includes(ch.key) ? {} : { peer: { from: otherOf(ch.key), busy: channels[otherOf(ch.key)].agent.busy, last: lastSayOf(otherOf(ch.key)) } }),
       }));
       return;
     }

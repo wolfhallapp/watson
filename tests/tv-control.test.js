@@ -15,6 +15,10 @@ import { saveDraft, sendToSati, listDrafts, readDraft, deleteDraft, voices } fro
 import { studioSay, studioMusic } from '../server/tv-studio.js';
 import { timeline, stressed } from '../public/studio-timing.js';
 import { createLab } from '../server/tv-lab.js';
+import { kidsIn } from '../server/tv-sandbox.js';
+import { isMatureCommercial } from '../server/tv.js';
+import { blockTool as merovingianBlock } from '../server/merovingian.js';
+import { readSelf, evolve, undoChange, START_PERSONA } from '../server/merovingian-self.js';
 import { setCrewDir, getCrewDir } from '../server/crew.js';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -475,7 +479,8 @@ test('studio: a draft keeps every shot\'s and line\'s direction, drops what isn\
   assert.deepEqual([b.style, b.stress, b.voice, b.dur], ['natural', undefined, undefined, undefined]);
   assert.equal(draft.seconds, draft.scenes[0].seconds + draft.scenes[1].seconds);
   const long = { prompt: 'x', hold: 4, lines: [{ text: 'a', pause: 3, dur: 20 }] };
-  assert.throws(() => saveDraft({ ...SCRIPT, scenes: [long, long, long] }, { dir, photos: [] }), /under 60/);
+  saveDraft({ ...SCRIPT, scenes: [long, long, long] }, { dir, photos: [] }); // 81 s: fine since 12/4 (deeper skits)
+  assert.throws(() => saveDraft({ ...SCRIPT, scenes: Array(7).fill(long) }, { dir, photos: [] }), /under 180/);
 });
 
 test('studio: a line is voiced with its direction once, then served from the cache; bad asks are refused', async () => {
@@ -532,4 +537,54 @@ test('lab: a scorecard keeps the scored cut, a re-render is a new cut, notes go 
   assert.deepEqual(draft.lines.map((l) => [l.scene, l.text]), [[1, 'Tired of soggy suppers?'], [2, "I'm Pappy Skillet."]]);
   assert.deepEqual(draft.scenes.map((x) => [x.camera, x.video]), [['in', false], ['in', false]]);
   assert.ok(fs.existsSync(path.join(drafts, draft.draft.id + '.json')));
+});
+
+// ── The Merovingian (12/4, his 1A 2A 3A 4A) ──
+test('R-rated drafts never have the kids in them, by name, nickname or photo; family drafts may', () => {
+  const dir = tmp('drafts-');
+  const R = { ...SCRIPT, rating: 'mature', title: 'Reservoir Hogs', scenes: [{ prompt: 'Taylor in a black suit at the smoker, slow motion', lines: [{ text: 'You shoot me in a dream, you better wake up and apologize.' }] }] };
+  assert.equal(saveDraft(R, { dir, photos: ['taylor-1'] }).draft.rating, 'mature');
+  assert.throws(() => saveDraft({ ...R, scenes: [{ prompt: 'Kai with a bazooka', lines: [{ text: 'Boom.' }] }] }, { dir, photos: [] }), /never has the kids in it \(Kai\)/);
+  assert.throws(() => saveDraft({ ...R, scenes: [{ prompt: 'a standoff', lines: [{ speaker: 'Tati', text: 'Hands up.' }] }] }, { dir, photos: [] }), /Tati/);
+  assert.throws(() => saveDraft({ ...R, scenes: [{ prompt: 'a standoff', photo: 'katana-3', lines: [{ text: 'Hands up.' }] }] }, { dir, photos: ['katana-3'] }), /katana-3/);
+  assert.throws(() => saveDraft({ ...R, photos: ['tati-2'] }, { dir, photos: ['tati-2'] }), /tati-2/);
+  assert.equal(saveDraft({ ...R, rating: 'family', scenes: [{ prompt: 'Kai the superhero', lines: [{ text: 'Kai saves the day.' }] }] }, { dir, photos: [] }).draft.rating, 'family');
+  assert.equal(saveDraft({ ...R, rating: 'nope' }, { dir, photos: [] }).draft.rating, 'family', 'anything else is family');
+  // "Kathy" and "Kaiser" are not the kids.
+  assert.equal(saveDraft({ ...R, scenes: [{ prompt: 'Kathy at the Kaiser roll stand', lines: [{ text: 'Hey.' }] }] }, { dir, photos: [] }).draft.rating, 'mature');
+  assert.equal(kidsIn({ title: 'x', scenes: [], lines: [] }).length, 0);
+});
+
+test('R-rated cuts never reach the kitchen TV, whatever the switches say', async () => {
+  const cdir = tmp('com-');
+  for (const n of ['ad-hogs', 'ad-pappy']) { fs.mkdirSync(path.join(cdir, n), { recursive: true }); fs.writeFileSync(path.join(cdir, n, `${n}.mp4`), 'x'); }
+  fs.mkdirSync(path.join(cdir, 'specs')); fs.writeFileSync(path.join(cdir, 'specs', 'hogs.json'), JSON.stringify({ title: 'RESERVOIR HOGS', rating: 'mature' }));
+  assert.equal(isMatureCommercial('ad-hogs', cdir), true); assert.equal(isMatureCommercial('ad-pappy', cdir), false);
+  const s = await tvState({ commercialsDir: cdir, slidesDir: tmp('sl-'), photosDir: tmp('ph-'), get: async () => ({ status: 500 }), weather: async () => null, progress: () => '' });
+  assert.ok(!JSON.stringify(s.commercials).includes('ad-hogs')); assert.ok(JSON.stringify(s.commercials).includes('ad-pappy'));
+  const room = createTvRoom({ file: path.join(tmp('ctl-'), 'c.json'), dirs: { commercialsDir: cdir, slidesDir: tmp('sl-'), photosDir: tmp('ph-') }, draftsDir: tmp('dr-') });
+  assert.equal(room.airable('commercial:ad-hogs'), false); assert.equal(room.airable('commercial:ad-pappy'), true);
+  const st = await room.roomState();
+  const hogs = st.library.commercial.find((x) => x.name === 'ad-hogs');
+  assert.deepEqual([hogs.mature, hogs.on, hogs.pending], [true, false, false]);
+});
+
+test('the Merovingian only reads and writes drafts; his self grows, is logged, and Horace can undo it', () => {
+  for (const t of ['Bash', 'Write', 'Edit', 'mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__trash_thread', 'mcp__watson__wolf_hall', 'mcp__claude_ai_Notion__notion-update-page'])
+    assert.ok(merovingianBlock(t), `${t} is refused`);
+  for (const t of ['mcp__merovingian__write_draft', 'Read', 'Grep', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Drive__read_file_content'])
+    assert.equal(merovingianBlock(t), null, `${t} is allowed`);
+  const file = path.join(tmp('mero-'), 'self.json');
+  assert.equal(readSelf(file).persona, START_PERSONA);
+  assert.throws(() => evolve({ persona: 'x' }, { file }), /why/);
+  evolve({ addTaste: ['Loves a slow deadpan stare before the punchline', 'Hates fart jokes'], why: 'he laughed at the stare' }, { file, now: NOW });
+  evolve({ persona: 'Warmer with Neo now; still vicious with a punchline.', why: 'three good sessions' }, { file, now: NOW });
+  assert.equal(evolve({ addTaste: ['hates FART jokes'], why: 'again' }, { file }).changed, false, 'no duplicates');
+  let s = readSelf(file);
+  assert.equal(s.taste.length, 2); assert.equal(s.log.length, 2); assert.match(s.persona, /Warmer/);
+  s = undoChange(1, { file, now: NOW });
+  assert.equal(s.persona, START_PERSONA); assert.equal(s.log[1].undone, true); assert.equal(s.log[2].by, 'horace');
+  assert.throws(() => undoChange(1, { file }), /no such change/);
+  s = undoChange(0, { file, now: NOW });
+  assert.deepEqual(s.taste, []);
 });
