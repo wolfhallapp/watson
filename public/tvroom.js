@@ -15,7 +15,7 @@ async function api(p, body) {
   if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
   return d;
 }
-$('lf').onsubmit = (e) => { e.preventDefault(); token = $('tok').value.trim(); localStorage.setItem('watson.token', JSON.stringify(token)); $('login').hidden = true; load(); loadSandbox(); };
+$('lf').onsubmit = (e) => { e.preventDefault(); token = $('tok').value.trim(); localStorage.setItem('watson.token', JSON.stringify(token)); $('login').hidden = true; load(); loadSandbox(); vtvStart(); };
 const sync = (text, err) => { $('sync').textContent = text; $('sync').classList.toggle('err', !!err); };
 const fileUrl = (kind, name) => `tvroom/file/${kind}/${encodeURIComponent(name)}.${{ slide: 'png', photo: 'jpg', commercial: 'mp4' }[kind]}?t=${encodeURIComponent(token)}`;
 
@@ -34,6 +34,7 @@ function apply(s) {
   b.hidden = s.mode !== 'fallback';
   b.textContent = s.mode === 'fallback' ? 'The TV\'s control file couldn\'t be read, so the TV is airing everything the way it did before the control room. Your next switch writes a fresh file (the old one is kept aside).' : '';
   renderUpNext(); renderPending(); renderInfo(); renderGrid('slide'); renderGrid('photo'); renderGrid('commercial'); renderFilter();
+  vtvSend({ cmd: 'status' }); // the Virtual TV's line names things from the library, now that it's here
 }
 $('refresh').onclick = () => { load(); loadSandbox(); };
 
@@ -59,7 +60,7 @@ function tile(kind, it, pendingView) {
   const name = kind === 'commercial' ? it.title : it.name, small = kind === 'commercial' ? `${it.format} · ${it.name} · ${sub}` : sub;
   return `<div class="tile ${it.pending ? 'pending' : it.on ? '' : 'off'}">
     <button type="button" class="th" data-act="view" data-kind="${kind}" data-name="${esc(it.name)}" data-label="${esc(name)}" aria-label="Preview ${esc(name)}">${thumb(kind, it.name)}${kind === 'commercial' ? '<span class="play">▶ play</span>' : ''}</button>
-    <div class="meta"><div class="t" title="${esc(name)}">${esc(name)}<small>${esc(small)}</small></div>${pendingView ? '' : switchHtml(it.key, it.on)}</div>
+    <div class="meta"><div class="t" title="${esc(name)}">${esc(name)}<small>${esc(small)}</small></div><button type="button" class="vbtn" data-act="vtv-play" data-kind="${kind}" data-name="${esc(it.name)}" title="Play it on the Virtual TV now">▶ TV</button>${pendingView ? '' : switchHtml(it.key, it.on)}</div>
     ${pendingView ? `<div class="acts"><button type="button" data-act="ok" data-key="${esc(it.key)}">Put it on</button><button type="button" class="warn" data-act="nope" data-key="${esc(it.key)}">Keep off</button></div>` : ''}
   </div>`;
 }
@@ -173,6 +174,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'nope') setSwitch([b.dataset.key], false);
   else if (act === 'up' || act === 'down') move(b.closest('li').dataset.id, act === 'up' ? -1 : 1);
   else if (act === 'view') view(b.dataset.kind, b.dataset.name, b.dataset.label);
+  else if (act.startsWith('vtv-')) vtvAct(act, b);
 });
 
 // ── Sandbox ──
@@ -327,3 +329,52 @@ $('drafts').addEventListener('click', async (e) => {
 
 if (token) { load(); loadSandbox(); } else $('login').hidden = false;
 setInterval(() => { if (!document.hidden && token && !busy && !drag && $('viewer').hidden) load(); }, 60000);
+
+// ── Virtual TV (12/4, Horace's 1D): tv.html?preview=1 in a frame, driven by messages. It plays the same deck as the
+// kitchen TV but never reports a position, never speaks and keeps its sound on this PC, so nothing here changes the
+// real TV. "▶ TV" on any slide, photo or commercial plays it now, even if it's off or waiting for his OK. ──
+let vtv = { held: false, muted: false };
+const vtvFrame = $('vtv');
+function vtvSend(m) { try { vtvFrame.contentWindow.postMessage(m, location.origin); } catch { /* not loaded yet */ } }
+function vtvFit() { const w = vtvFrame.parentElement.clientWidth; vtvFrame.style.transform = `scale(${w / 1920})`; }
+new ResizeObserver(vtvFit).observe(vtvFrame.parentElement); vtvFit();
+function vtvStart() { if (token && vtvFrame.getAttribute('src') === 'about:blank') vtvFrame.src = 'tv.html?preview=1'; }
+function vtvLabel(m) {
+  if (!m.key) return '';
+  const lib = st?.library || {};
+  if (m.kind === 'info') return (lib.info || []).find((c) => c.key === m.key || c.key === 'info:' + m.key)?.label || m.key;
+  if (m.kind === 'commercial') return (lib.commercial || []).find((c) => c.name === m.name)?.title || m.name;
+  if (m.kind === 'live') return m.name + ' (plays live on the kitchen TV only)';
+  return m.name;
+}
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== vtvFrame.contentWindow || e.data?.type !== 'vtv') return;
+  const m = e.data; vtv = m;
+  const at = new Date(m.at);
+  $('vtvStatus').innerHTML = m.n ? `<b>${esc(KIND_NAME[m.kind] || m.kind || '…')}</b> · ${esc(vtvLabel(m))}${m.oneoff ? ' <span class="dim">(played from the library)</span>' : ''}<br>`
+    + `${m.oneoff ? 'one-off' : `${m.idx + 1} of ${m.n}`} · pass ${m.pass + 1} · ${esc(at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${m.held ? ' · <b>held</b>' : ''}${m.muted ? ' · muted' : ''}` : 'nothing to show yet';
+  const h = $('vtvHold'); h.textContent = m.held ? '▶ Go' : '⏸ Hold'; h.classList.toggle('on', !!m.held);
+});
+function vtvAct(act, b) {
+  if (act === 'vtv-prev') vtvSend({ cmd: 'prev' });
+  else if (act === 'vtv-next') vtvSend({ cmd: 'next' });
+  else if (act === 'vtv-hold') vtvSend({ cmd: 'hold', on: !vtv.held });
+  else if (act === 'vtv-skip') vtvSend({ cmd: 'skip', passes: 1 });
+  else if (act === 'vtv-sync') {
+    const p = st?.position;
+    if (p) vtvSend({ cmd: 'sync', idx: p.idx, pass: p.pass });
+    else $('vtvStatus').textContent = "The kitchen TV hasn't checked in lately, so there's nothing to match. Is it on?";
+  } else if (act === 'vtv-play') {
+    vtvSend({ cmd: 'play', kind: b.dataset.kind, name: b.dataset.name });
+    $('vtvPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+$('vtvTime').onchange = () => {
+  const h = $('vtvTime').value;
+  if (!h) { vtvSend({ cmd: 'time', at: null }); return; }
+  const d = new Date(); d.setHours(Number(h), 0, 0, 0);
+  vtvSend({ cmd: 'time', at: d.toISOString() });
+};
+$('vtvMute').onchange = () => vtvSend({ cmd: 'mute', on: $('vtvMute').checked });
+vtvFrame.addEventListener('load', () => { if ($('vtvMute').checked) vtvSend({ cmd: 'mute', on: true }); if ($('vtvTime').value) $('vtvTime').onchange(); });
+vtvStart();

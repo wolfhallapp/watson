@@ -415,6 +415,26 @@ test('the control room page: no inline script or style, tags balanced, linked fr
   const oracle = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(oracle, /<nav class="door-menu-list"[\s\S]*?<a href="tvroom\.html"[^>]*>TV<\/a>[\s\S]*?<\/nav>/);
   const app = fs.readFileSync(new URL('../public/tv-app.js', import.meta.url), 'utf8');
-  assert.match(app, /import \{ buildDeck, mixIn, esc \} from '\.\/tv-deck\.js'/);
-  assert.match(app, /buildDeck\(s, \{ token, pass \}\)/);
+  assert.match(app, /import \{ buildDeck, mixIn, esc(, withBackdrop)? \} from '\.\/tv-deck\.js'/);
+  assert.match(app, /buildDeck\(s, \{ token, pass(, now: simNow\(\))? \}\)/);
+});
+
+test('the Virtual TV (Horace\'s 1D): a preview that can never change the real TV', () => {
+  const app = fs.readFileSync(new URL('../public/tv-app.js', import.meta.url), 'utf8');
+  // It never reports a position (so "Coming up next" follows the real TV), never routes sound to the kitchen TV,
+  // never speaks, never reloads, never wakes the camera, and only takes orders from its own parent page.
+  assert.match(app, /fetch\(preview \? 'tv\/state' : 'tv\/state\?pos='/);
+  assert.match(app, /if \(!preview\) \{ findSink\(\);/);
+  assert.match(app, /if \(!soundOn \|\| night \|\| preview\) return talking;/);
+  assert.match(app, /if \(!preview\) setTimeout\(\(\) => location\.reload\(\)/);
+  assert.match(app, /function startLive\(el, v\) \{\s*\/\/[^\n]*\n\s*if \(preview\) \{/);
+  assert.match(app, /e\.origin !== location\.origin \|\| e\.source !== parent/);
+  assert.match(app, /'tvroom\/file\/' \+ kind/);
+  const room = fs.readFileSync(new URL('../public/tvroom.js', import.meta.url), 'utf8');
+  assert.match(room, /vtvFrame\.src = 'tv\.html\?preview=1'/);
+  assert.match(room, /e\.origin !== location\.origin \|\| e\.source !== vtvFrame\.contentWindow/);
+  assert.match(room, /postMessage\(m, location\.origin\)/);
+  const html = fs.readFileSync(new URL('../public/tvroom.html', import.meta.url), 'utf8');
+  for (const act of ['vtv-prev', 'vtv-hold', 'vtv-next', 'vtv-skip', 'vtv-sync']) assert.match(html, new RegExp(`data-act="${act}"`));
+  assert.match(html, /<iframe id="vtv"[^>]*src="about:blank"/);
 });

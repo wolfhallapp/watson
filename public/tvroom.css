@@ -100,3 +100,15 @@ button,nav a{min-height:40px;font-size:13px;padding:6px 14px}
 .tvp.tpl-banner h2{font-size:4.4cqw;color:#fff;letter-spacing:.12em;margin-bottom:1cqw}.tvp.tpl-banner .ln{font-size:3cqw;color:#8cffaa}
 .tvp .empty{color:#4d8f63}
 @media (max-width:560px){.form{grid-template-columns:1fr}.grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+
+/* Virtual TV (12/4, Horace's 1D) */
+.vtv{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.vtv-screen{flex:3 1 560px;aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:2px solid #0b6b39;background:#000;box-shadow:0 0 24px rgba(51,255,136,.12)}
+.vtv-screen iframe{width:1920px;height:1080px;border:0;transform-origin:0 0;display:block}
+.vtv-ctl{flex:1 1 240px;display:flex;flex-direction:column;gap:10px}
+.vtv-ctl .row{display:flex;gap:8px;flex-wrap:wrap}.vtv-ctl .row button{flex:1;white-space:nowrap}
+.vtv-ctl label{display:flex;flex-direction:column;gap:4px}.vtv-ctl label.chk{flex-direction:row;align-items:center;gap:8px}
+.vtv-ctl button.on{background:#33ff88;color:#002210}
+.vtv-status{font-family:"Share Tech Mono",monospace;font-size:14px;line-height:1.5;padding:8px 10px;border:1px solid var(--line);border-radius:8px;min-height:3.2em}
+.small{font-size:12px}
+.tile .vbtn{padding:4px 8px;font-size:12px;white-space:nowrap}

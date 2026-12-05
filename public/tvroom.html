@@ -21,6 +21,21 @@
 
   <div id="banner" class="banner" role="status" hidden></div>
 
+  <section class="panel" id="vtvPanel">
+    <h2><span>VIRTUAL TV</span><span id="vtvNote" class="dim">the kitchen TV, live, on your screen. Nothing you do here changes the real TV.</span></h2>
+    <div class="vtv">
+      <div class="vtv-screen"><iframe id="vtv" title="Virtual TV: what the kitchen TV plays" src="about:blank" allow="autoplay; fullscreen"></iframe></div>
+      <div class="vtv-ctl">
+        <div class="row"><button type="button" data-act="vtv-prev" title="Back one">⏮ Back</button><button type="button" id="vtvHold" data-act="vtv-hold" title="Hold this one on screen">⏸ Hold</button><button type="button" data-act="vtv-next" title="Next one">Next ⏭</button></div>
+        <div class="row"><button type="button" data-act="vtv-skip" title="Jump to the next pass through the deck (new slides, photos and commercials take their turn)">⏩ Skip ahead a pass</button><button type="button" data-act="vtv-sync" title="Jump to where the kitchen TV is right now">↺ Match the real TV</button></div>
+        <label>Pretend it's <select id="vtvTime"><option value="">now</option><option value="7">7 AM (morning)</option><option value="12">noon</option><option value="17">5 PM (traffic time)</option><option value="19">7 PM (dinner)</option><option value="23">11 PM (quiet hours)</option></select></label>
+        <label class="chk"><input type="checkbox" id="vtvMute"> Mute the Virtual TV</label>
+        <div id="vtvStatus" class="vtv-status" aria-live="polite">starting…</div>
+        <div class="dim small">Tip: every slide, photo and commercial below has <b>▶ TV</b> to play it here now, even if it's off or new.</div>
+      </div>
+    </div>
+  </section>
+
   <section class="panel">
     <h2><span>COMING UP NEXT</span><span id="posnote" class="dim"></span></h2>
     <div id="upnext" class="strip" aria-label="Coming up next, in the order the TV plays it"></div>
