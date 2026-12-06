@@ -1,0 +1,32 @@
+/* The Voice Booth (12/6/2026). Built on budget.css; only what's new lives here. */
+.booth{display:grid;grid-template-columns:260px 1fr;gap:12px;align-items:start}
+@media (max-width:760px){.booth{grid-template-columns:1fr}}
+.mic{font-size:12px;color:var(--mut);margin-right:6px}.mic select{max-width:180px}
+.cast .ch{margin-bottom:8px}
+.cast .cn{font-size:12px;color:var(--g);letter-spacing:1px;margin:6px 0 3px;display:flex;justify-content:space-between}
+.cast .ln{display:flex;gap:6px;align-items:center;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;color:var(--fg,#cfe);padding:3px 6px;font-size:12px;cursor:pointer}
+.cast .ln:hover{border-color:var(--line)}.cast .ln.on{border-color:var(--g);background:rgba(0,255,65,.08)}
+.cast .ln .d{width:9px;height:9px;border-radius:50%;border:1px solid var(--mut);flex:none}
+.cast .ln.has .d{background:var(--amber);border-color:var(--amber)}.cast .ln.kept .d{background:var(--g);border-color:var(--g)}
+.cast .ln .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage .who{font-size:18px;letter-spacing:2px;color:var(--g)}.stage .who .dim{font-size:13px;letter-spacing:0}
+.cnotes{font-size:12px;color:var(--amber);margin-top:4px}
+.lineno{margin-top:14px;font-size:12px;letter-spacing:2px;color:var(--mut)}
+.dir{margin-top:8px;font-size:17px;color:var(--amber);font-style:italic}
+.say{margin-top:6px;font-size:30px;line-height:1.3;color:#eafff0;text-shadow:0 0 12px rgba(0,255,65,.35);min-height:2.6em}
+.rec{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:18px}
+.rec button{font-size:20px;padding:8px 16px}
+.recbtn{display:flex;align-items:center;gap:10px;font-size:18px!important;padding:14px 28px!important;border-radius:40px;border:2px solid #ff3b3b;background:#1a0505;color:#ffb3b3;letter-spacing:3px;cursor:pointer}
+.recbtn i{width:18px;height:18px;border-radius:50%;background:#ff3b3b;display:inline-block}
+.recbtn.on{background:#ff3b3b;color:#000}.recbtn.on i{background:#000;border-radius:3px;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+.meter{height:8px;background:#031a0a;border-radius:4px;margin:12px auto 0;max-width:420px;overflow:hidden}
+.meter div{height:100%;width:0;background:linear-gradient(90deg,var(--g) 70%,var(--amber) 88%,var(--red) 100%);transition:width .05s}
+.status{text-align:center;font-size:12px;color:var(--mut);margin-top:6px}
+.takes .tk{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}
+.takes .tk.bad{opacity:.45}.takes .tk.keep b{color:var(--g)}
+.takes .tk audio{height:30px;flex:1;min-width:160px}
+.takes .tk button{font-size:12px;padding:3px 8px}.takes .tk button.on{border-color:var(--g);color:var(--g)}
+textarea#note{width:100%;box-sizing:border-box;background:#020d06;color:#cfe;border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit;font-size:13px}
+.choices{margin-top:12px;font-size:12px;color:var(--mut)}.choices summary{cursor:pointer;color:var(--g2)}
+.foot{font-size:11px;margin-top:8px}

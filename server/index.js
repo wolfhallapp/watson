@@ -45,6 +45,7 @@ import { createFaceLink } from './face-link.js';
 import { wallState } from './wall.js';
 import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
+import { handleBooth } from './voice-booth.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
 // folder git doesn't ignore, stops the Oracle here, before anything starts.
@@ -174,6 +175,15 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/sandbox/')) { handleSandbox(req, res, url).catch((e) => json(res, e.status || 500, { error: e.message })); return; }
   if (url.pathname === '/usage/report') { handleUsage(req, res, url); return; }
+  // The Voice Booth (12/6): record a voice script line by line (server/voice-booth.js). His token only.
+  if (url.pathname.startsWith('/booth/')) {
+    const ip = clientIp(req);
+    const authOk = (r) => { const ok = !lockedOut(ip) && tokenOk(String(r.headers.authorization || '').replace(/^Bearer\s+/i, '')); if (!ok) noteFailure(ip, 'voice booth request with a bad token'); return ok; };
+    const urlTokenOk = (t) => { const ok = !lockedOut(ip) && tokenOk(t); if (!ok) noteFailure(ip, 'voice booth audio with a bad token'); return ok; };
+    handleBooth(req, res, url, { authOk, tokenOk: urlTokenOk, json, readJson, headers: SECURITY_HEADERS })
+      .catch((e) => { if (!res.headersSent) json(res, e.status || 500, { error: e.message }); else res.destroy(); });
+    return;
+  }
   if (url.pathname.startsWith('/self/')) {
     const ip = clientIp(req);
     const authOk = (r) => { const ok = !lockedOut(ip) && tokenOk(String(r.headers.authorization || '').replace(/^Bearer\s+/i, '')); if (!ok) noteFailure(ip, 'her-self request with a bad token'); return ok; };
