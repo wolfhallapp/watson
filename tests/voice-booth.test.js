@@ -48,7 +48,7 @@ test('parses characters, lines, extras, notes and sounds', () => {
 test('copies the Desktop script in, saves numbered takes, one keeper per line, notes', () => {
   fs.writeFileSync(path.join(process.env.BOOTH_DESKTOP, 'test-voice-scripts.md'), MD);
   const st = B.scriptState();
-  assert.equal(st.script.file, 'test-voice-scripts.md');
+  assert.deepEqual(st.script.files, ['test-voice-scripts.md']);
   assert.ok(fs.existsSync(path.join(process.env.BOOTH_DIR, 'test-voice-scripts.md')));
   assert.equal(B.saveTake('varro-01', wav()), 'lh-varro-01-t1.wav');
   assert.equal(B.saveTake('varro-01', wav(2)), 'lh-varro-01-t2.wav');

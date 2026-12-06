@@ -1,7 +1,7 @@
 // The Voice Booth (12/6/2026, Horace: "set it all up here where I could hit record and record the line I want, and see
 // some voice notes for each thing as I go along"). A recording page for a voice script (first one: LIBERTY HELL ep 1).
-//   Script:  ~/.oracle-private/voices/lh/<name>-voice-scripts.md, refreshed from his Desktop when the Desktop copy is newer
-//            (Cowork writes it there). The scripts are R-rated and private: they never go in this public repo.
+//   Scripts: every ~/.oracle-private/voices/lh/*-voice-scripts.md (sorted by name, merged), each refreshed from a newer
+//            Desktop copy of the same name (Cowork writes them there). The scripts are R-rated and private: they never go in this public repo.
 //   Takes:   ~/.oracle-private/voices/lh/lh-<character>-<line>-t<N>.wav, 16-bit mono WAV made in the browser.
 //   Notes:   ~/.oracle-private/voices/lh/booth.json  {takes: {file: {keep, bad}}, notes: {lineId: text}}
 // Routes (his token only): GET /booth/script, POST /booth/take?id=, GET /booth/audio/<file>.wav?t=, POST /booth/mark,
@@ -74,24 +74,23 @@ export function parseScript(md) {
   return out;
 }
 
-function newest(dir) {
-  try {
-    return fs.readdirSync(dir).filter((n) => SCRIPT_RE.test(n)).map((n) => ({ n, f: path.join(dir, n), t: fs.statSync(path.join(dir, n)).mtimeMs }))
-      .sort((a, b) => b.t - a.t)[0] || null;
-  } catch { return null; }
+function scripts(dir) {
+  try { return fs.readdirSync(dir).filter((n) => SCRIPT_RE.test(n)).map((n) => ({ n, f: path.join(dir, n), t: fs.statSync(path.join(dir, n)).mtimeMs })); }
+  catch { return []; }
 }
 
-/** Brings in a newer Desktop copy, then returns the newest private script file. */
-function scriptFile() {
+/** Brings in any newer Desktop copies, then returns every private script file (by name; each adds its own characters). */
+function scriptFiles() {
   fs.mkdirSync(BOOTH_DIR, { recursive: true });
-  const d = newest(DESKTOP), p = newest(BOOTH_DIR);
-  if (d && (!p || d.t > p.t || (d.n !== p.n && d.t >= p.t))) {
+  const mine = new Map(scripts(BOOTH_DIR).map((x) => [x.n, x]));
+  for (const d of scripts(DESKTOP)) {
+    const p = mine.get(d.n);
+    if (p && p.t >= d.t) continue;
     const to = path.join(BOOTH_DIR, d.n);
     fs.copyFileSync(d.f, to);
     fs.utimesSync(to, new Date(), new Date(d.t));
-    return to;
   }
-  return p && p.f;
+  return scripts(BOOTH_DIR).sort((a, b) => a.n.localeCompare(b.n));
 }
 
 const metaFile = () => path.join(BOOTH_DIR, 'booth.json');
@@ -121,9 +120,14 @@ function wavSeconds(f) {
 }
 
 export function scriptState() {
-  const f = scriptFile();
-  if (!f) return { script: null, takes: {}, notes: {}, folder: BOOTH_DIR };
-  return { script: { file: path.basename(f), updated: fs.statSync(f).mtime.toISOString(), ...parseScript(fs.readFileSync(f, 'utf8')) }, takes: listTakes(), notes: readMeta().notes, folder: BOOTH_DIR };
+  const files = scriptFiles();
+  if (!files.length) return { script: null, takes: {}, notes: {}, folder: BOOTH_DIR };
+  const parts = files.map((x) => parseScript(fs.readFileSync(x.f, 'utf8')));
+  const seen = new Set(), characters = [];
+  for (const c of parts.flatMap((p) => p.characters)) { if (seen.has(c.slug)) continue; seen.add(c.slug); characters.push(c); }
+  const script = { files: files.map((x) => x.n), updated: new Date(Math.max(...files.map((x) => x.t))).toISOString(),
+    title: parts.map((p) => p.title).filter(Boolean)[0] || 'Voice script', intro: parts.flatMap((p) => p.intro), characters, general: parts.flatMap((p) => p.general) };
+  return { script, takes: listTakes(), notes: readMeta().notes, folder: BOOTH_DIR };
 }
 
 /** Saves one take for a line id; returns its file name. */

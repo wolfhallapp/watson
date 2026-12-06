@@ -24,7 +24,7 @@ async function load() {
   try {
     S = await api('/booth/script');
     if (!S.script) { $('title').textContent = 'No voice script yet. Save a "...-voice-scripts.md" file to the Desktop and press Refresh.'; sync(''); return; }
-    $('title').textContent = S.script.title;
+    $('title').textContent = S.script.title + (S.script.files.length > 1 ? ` (+${S.script.files.length - 1} more)` : '');
     $('folder').textContent = `Takes are saved privately in ${S.folder} (never in git).`;
     lines = [];
     for (const c of S.script.characters) for (const l of c.lines) lines.push({ ...l, c });
