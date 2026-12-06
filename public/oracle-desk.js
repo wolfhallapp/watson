@@ -103,13 +103,14 @@ function addItem(item, { fresh = true } = {}) {
   const el = document.createElement('article');
   el.className = 'desk-item' + (fresh ? ' fresh' : '');
   el.dataset.id = item.id;
-  el.draggable = true;
+  // 12/6 (Horace): only the grip drags, so the text can be selected with the mouse and copied.
   el.innerHTML = `
     <header class="di-head">
-      <span class="di-grip" title="Drag onto a task lane to make it a task" aria-hidden="true">⋮⋮</span>
+      <span class="di-grip" draggable="true" title="Drag onto a task lane to make it a task" aria-hidden="true">⋮⋮</span>
       <h3>${r.esc(item.title || 'From her')}</h3>
       <time>${r.time(item.at)}</time>
       <div class="di-actions">
+        <button type="button" class="ghost small-btn" data-act="copy" title="Copy the whole item to the clipboard">Copy</button>
         <button type="button" class="ghost small-btn" data-act="reply">Reply</button>
         <button type="button" class="ghost small-btn" data-act="task" title="Put this on your task list">To my tasks</button>
         <button type="button" class="primary small-btn" data-act="done" title="Handled: off the desk, into the log">Handled ✓</button>
@@ -160,7 +161,8 @@ function addItem(item, { fresh = true } = {}) {
   el.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act) return;
-    if (act === 'done') { el.classList.add('leaving'); send({ type: 'desk_done', id: item.id, how: 'handled' }); }
+    if (act === 'copy') copyText(item.content || '', e.target.closest('[data-act]'));
+    else if (act === 'done') { el.classList.add('leaving'); send({ type: 'desk_done', id: item.id, how: 'handled' }); }
     else if (act === 'reply') { const f = el.querySelector('.di-reply'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('input').focus(); }
     else if (act === 'task') send({ type: 'task_add', text: item.title || 'From her desk', owner: 'horace' });
     else if (act === 'send-picks') {
@@ -174,17 +176,30 @@ function addItem(item, { fresh = true } = {}) {
     const t = i.value.trim();
     if (t && app().ask(`Re "${item.title}": ${t}`)) { i.value = ''; e.target.hidden = true; }
   });
-  el.addEventListener('dragstart', (e) => {
-    if (e.target !== el) return;
+  const grip = el.querySelector('.di-grip');
+  grip.addEventListener('dragstart', (e) => {
     e.dataTransfer.setData('text/x-desk', JSON.stringify({ id: item.id, title: item.title }));
     e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setDragImage(el, 16, 16);
     el.classList.add('dragging');
   });
-  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+  grip.addEventListener('dragend', () => el.classList.remove('dragging'));
   items.set(item.id, rec);
   deskBox.prepend(el);
   renderCount();
   if (fresh) setTimeout(() => el.classList.remove('fresh'), 2400);
+}
+// Copy button: the item's own text, with a fallback where the clipboard API isn't allowed (not localhost/https).
+async function copyText(text, btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.append(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+  }
+  if (btn) { btn.textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { btn.textContent = 'Copy'; }, 1800); }
 }
 function pickText(rec) {
   return [...rec.picks.entries()].sort((a, b) => Number(a[0]) - Number(b[0])).map(([q, l]) => (q === '0' ? l : `${q}${l}`)).join(' ');
