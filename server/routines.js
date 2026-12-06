@@ -10,6 +10,7 @@ import { prepareWeeklyTrends, TRENDS_DIR } from './trends.js';
 import { prepareBriefingExtras, extrasPrompt, signOffPrompt, centralDay } from './briefing-extras.js';
 import { refreshSystemState, savedSystemState, systemLine } from './system-state.js';
 import { checkSignins } from './signin-watch.js';
+import { tidyNightWorktrees } from './night-tidy.js';
 import { uploadChurchFeed } from './church-feed.js';
 import { eveningNote } from './evening-note.js';
 import { schoolDayToday, schoolPrompt } from './school-watch.js';
@@ -257,6 +258,13 @@ export const ROUTINES = [
     hour: 6, minute: 0, untilHour: 11,
     tuesday: { hour: 2, minute: 45 }, // before the 3:15 Tuesday briefing
     run: () => { refreshSystemState().then((r) => console.log('  ' + r.line)).catch((e) => console.log(`  System state failed: ${e.message}`)); },
+  },
+  {
+    // Night tidy (Horace's spring cleaning 5A, 12/6): code only, 7:15 AM after the shift. Removes Night Shift worktree
+    // copies under ~/night once merged or 14+ days old; branches and any worktree with its own changes stay.
+    key: 'nightTidy',
+    hour: 7, minute: 15, untilHour: 11,
+    run: () => { try { console.log('  ' + tidyNightWorktrees().line); } catch (e) { console.log(`  Night tidy failed: ${e.message}`); } },
   },
   {
     // Sign-in watch for deploys (night shift 11/23): 6 PM daily, code only. If wrangler or Netlify says it is
