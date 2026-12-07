@@ -91,6 +91,10 @@ export function lint(fields) {
 const one = (s, n) => String(s ?? '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** Checks the rulebook's handoff fields. Returns a list of problems (empty when it's fine). */
+// Horace 12/7/2026 ("he's your employee"): one money job from the Oracle may hold several writes (a bill paid, a few
+// bucket entries), each listed in her ask and each still behind his tap on the PC. The cap keeps a run from wandering.
+export const MAX_MONEY_WRITES = 10;
+
 export function validateHandoff(h) {
   const errs = [];
   const to = String(h.to || '').toLowerCase();
@@ -101,6 +105,7 @@ export function validateHandoff(h) {
   if (!Array.isArray(h.sources) || !h.sources.length) errs.push('sources: at least one link or path (a Notion row, commit, file or session)');
   else for (const s of h.sources) if (!s || one(s.label, 200).length < 2 || one(s.url, 600).length < 2) errs.push('sources: each needs a label and a url or path');
   if (typeof h.needsHorace !== 'boolean') errs.push('needsHorace: true or false');
+  if (h.writes != null && !(Number.isInteger(h.writes) && h.writes >= 1 && h.writes <= MAX_MONEY_WRITES)) errs.push(`writes: a whole number from 1 to ${MAX_MONEY_WRITES}`);
   return errs;
 }
 
@@ -185,7 +190,7 @@ export async function crewHandoff(h, deps = {}) {
   if (willRun) {
     const runner = deps.runner || runSpecialist;
     try {
-      result = one(await runner({ to, name: toName, id, ...fields, approval }), 4000) || '(no answer)';
+      result = one(await runner({ to, name: toName, id, ...fields, approval, writes: h.writes || 1 }), 4000) || '(no answer)';
       ran = true;
     } catch (e) { result = `The sub-run didn't finish: ${one(e.message, 300)}`; }
     const done = new Date(deps.now ? deps.now().getTime() : Date.now());
@@ -236,7 +241,7 @@ function keyProblem(toolName, input, s) {
 
 /** A Keymaster write with Horace's copied words: one plain curl POST/PUT/PATCH to the worker, nothing else. */
 function moneyWriteProblem(cmd, writeUsed) {
-  if (writeUsed) return 'His words covered one action, and this run already made its write';
+  if (writeUsed) return 'This run already made every write the Oracle listed for it';
   if (/[;&|\n`]/.test(cmd)) return 'Send the money write as one plain curl command, with nothing chained or piped';
   if (/\bDELETE\b/i.test(cmd)) return 'A money write from a sub-run never deletes';
   if (!/^\s*curl\s/.test(cmd)) return 'Send the money write with curl';
@@ -282,17 +287,17 @@ export function subRunBlock(to, toolName, input = {}, dir = crewDir, { approved 
 
 // A Keymaster sub-run whose handoff carries Horace's copied words (Horace 12/4/2026, "1C 2A"): one money write.
 const KEY_CURL = `-H "X-Worker-Key: $(cat ~/projects/wolf-hall-app/.worker-key)" -H "Content-Type: application/json"`;
-const KEYMASTER_MONEY_WRITE = [
-  "Money write: Horace's words above, copied by code, authorize exactly the one action this ask names, nothing more. If his words don't clearly cover this exact action and amount, don't write: say so and stop.",
+const keymasterMoneyWrite = (writes = 1) => [
+  `Money write: Horace said yes to the Oracle, and his words above are copied by code from that conversation. The Oracle is his front door: she turned his yes into the exact list in this ask, so his words cover the writes the ask lists (${writes} of them), with the amounts and buckets the ask gives. He talks naturally and won't repeat amounts to you; don't stop because his words are short or don't name every number. Stop only if his words clearly say something different from the ask, if "built on" changed, or if the numbers don't match the sources.`,
   `Make it through the Wolf Hall app's own route, as ONE plain curl (nothing chained or piped), sending the key straight from its file and never printing it: curl -s -X POST https://${WORKER_HOST}/pool ${KEY_CURL} -d '{"amount":<the amount from his words>,"updatedBy":"Horace"}'`,
   'Routes: set the Pool POST /pool {amount, updatedBy:"Horace"}; add a deposit POST /pool/add {amount, note, addedBy:"Horace"}; mark a bill paid (the Pay button, it lowers the Pool) PATCH /bills2/pay with the bill exactly as GET /bills2 shows it {type, id or name, due, amount, person}, using the real amount paid; a spending or budget entry POST /expense {amount, category, merchant, dateISO, deductPool} (deductPool:false when the Pool already includes it).',
   "Read the record first with a GET (same key header) and check it with a GET afterward. Never load /forecast or this week's /week-budget (both write to Notion), never DELETE, never pay through a bank, card or store: the bank stays read-only.",
-  "Horace taps yes on the PC for the write itself. The run allows one write; after it, further writes are refused. In your answer, paste what you sent and what the GET afterward shows.",
+  `Horace taps yes on the PC for each write. The run allows ${writes} write${writes === 1 ? '' : 's'}, one curl each, in the order the ask lists them; after that, further writes are refused. If one fails, stop and say which ones landed. In your answer, list what you sent and what the GET afterward shows.`,
   "Otherwise work only on your own records, and only what this ask needs. You can't deploy or push here, and you can't write files outside your own crew folder.",
 ];
 
 /** The text a sub-run starts with. */
-export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval }) {
+export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval, writes = 1 }) {
   return [
     `The Oracle hands you this (card ${id}). You are ${name}, running as a short sub-run started by the Oracle on Horace's PC.`,
     `Ask: ${ask}`,
@@ -303,7 +308,7 @@ export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approva
     '',
     'Rules for this run: re-read the sources yourself and check "built on" first; if it changed, say so and stop.',
     name === 'Mifune' ? 'For the Storehouse use your storehouse tools (list, then one update_counts call for every change; Horace taps once on the PC). Don\'t curl Wolf Hall for it.' : null,
-    ...(name === 'Keymaster' && approval ? KEYMASTER_MONEY_WRITE : ['Work only on your own records, and only what this ask needs. You can\'t deploy, push, pay, or change the Pool, bills or budget here, and you can\'t write outside your own crew folder.']),
+    ...(name === 'Keymaster' && approval ? keymasterMoneyWrite(writes) : ['Work only on your own records, and only what this ask needs. You can\'t deploy, push, pay, or change the Pool, bills or budget here, and you can\'t write outside your own crew folder.']),
     'Your answer goes back to the Oracle, who tells Horace. End with a plain answer of at most 150 words: what you found or did, the numbers pasted from their source, and anything left for Horace.',
   ].filter((x) => x != null).join('\n');
 }
@@ -314,35 +319,36 @@ export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approva
  * request (counted only once he taps yes; the same tool call asked twice, by the hook and canUseTool, counts once).
  * deps.classifyImpl / deps.requestApprovalImpl are for tests.
  */
-export function subRunGate({ to, name, approval }, { dir, classifyImpl = classify, requestApprovalImpl = requestApproval } = {}) {
+export function subRunGate({ to, name, approval, writes = 1 }, { dir, classifyImpl = classify, requestApprovalImpl = requestApproval } = {}) {
   const approved = !!approval;
-  let writeId = null; // the tool call that used his words
+  const limit = Math.max(1, Math.min(MAX_MONEY_WRITES, Number(writes) || 1));
+  const used = new Set(); // the tool calls that used his words
   return async (toolName, toolInput, sig, toolUseId = null) => {
     const isWrite = toolName === 'Bash' && WRITE_REQUEST.test(String(toolInput?.command || ''));
-    const writeUsed = writeId != null && (toolUseId == null || toolUseId !== writeId);
+    const writeUsed = used.size >= limit && (toolUseId == null || !used.has(toolUseId));
     const why = subRunBlock(to, toolName, toolInput, dir ?? crewDir, { approved, writeUsed });
     if (why) return { allow: false, why };
     const risk = classifyImpl(toolName, toolInput, { trust: false }); // trust mode is always off in a sub-run
     if (!risk) return { allow: true };
     const d = await requestApprovalImpl({ toolName, input: toolInput, ...risk, canAlways: false, signal: sig, who: name });
     if (!d.approved) return { allow: false, why: d.timedOut ? 'Horace did not answer in time' : 'Horace said no' };
-    if (isWrite && approved && to === 'keymaster' && !MAY_WRITE_APP.has(to)) writeId = toolUseId ?? 'used';
+    if (isWrite && approved && to === 'keymaster' && !MAY_WRITE_APP.has(to)) used.add(toolUseId ?? `call-${used.size}`);
     return { allow: true };
   };
 }
 
 /** Runs one specialist in its crew folder (its CLAUDE.md and the rulebook load from there) and returns its answer. */
-export async function runSpecialist({ to, name, id, ask, builtOn, numbers, sources, approval }, { queryImpl, signal } = {}) {
+export async function runSpecialist({ to, name, id, ask, builtOn, numbers, sources, approval, writes = 1 }, { queryImpl, signal } = {}) {
   const query = queryImpl || (await import('@anthropic-ai/claude-agent-sdk')).query;
   const cwd = path.posix.join(crewDir.replace(/\\/g, '/'), to);
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 8 * 60 * 1000);
   signal?.addEventListener('abort', () => ac.abort(), { once: true });
-  const gateCall = subRunGate({ to, name, approval });
+  const gateCall = subRunGate({ to, name, approval, writes });
   const env = { ...process.env, CLAUDE_CODE_MAX_RETRIES: config.claudeMaxRetries, API_TIMEOUT_MS: config.apiTimeoutMs };
   for (const k of Object.keys(env)) if (/WATSON_TOKEN|WORKER_KEY|HELPER_KEY|NOTION|SECRET|PASSWORD|ELEVEN|FMP|GMAIL|TOMTOM|BLINK/i.test(k) && !/^ANTHROPIC|^CLAUDE/.test(k)) delete env[k];
   const q = query({
-    prompt: subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval }),
+    prompt: subRunPrompt({ name, id, ask, builtOn, numbers, sources, approval, writes }),
     options: {
       cwd,
       model: SUBRUN_MODEL,

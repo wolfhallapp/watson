@@ -515,7 +515,7 @@ export function createWatsonTools(send, currentSessionId = () => null) {
       ),
       tool(
         'crew_handoff',
-        `Hand a piece of work, a question or a change request to one of the crew specialists (${Object.values(CREW).filter((c) => c.name !== 'Oracle').map((c) => c.name).join(', ')}). In one call, code writes the specialist's inbox file, the add-only line in crew\\handoffs.md, the Crew Board card (via crew\\board-outbox.jsonl, which Ghost copies) and the Crew Ledger entry (via crew\\ledger-outbox.jsonl). Set run true to have the specialist do it now as a short sub-run and answer you here: allowed for ${[...SUBRUN_OK].map((k) => CREW[k].name).join(', ')} on read or own-record jobs. Deploys and pushes are always a waiting card for his own session and never run. Money (Pool, bills, budget, payments): with approvalRef, hand it to Keymaster with run true and he makes that one write (Horace still taps yes on the PC); without it, a money move is a waiting card. Put numbers in exactly as the source shows them.`,
+        `Hand a piece of work, a question or a change request to one of the crew specialists (${Object.values(CREW).filter((c) => c.name !== 'Oracle').map((c) => c.name).join(', ')}). In one call, code writes the specialist's inbox file, the add-only line in crew\\handoffs.md, the Crew Board card (via crew\\board-outbox.jsonl, which Ghost copies) and the Crew Ledger entry (via crew\\ledger-outbox.jsonl). Set run true to have the specialist do it now as a short sub-run and answer you here: allowed for ${[...SUBRUN_OK].map((k) => CREW[k].name).join(', ')} on read or own-record jobs. Deploys and pushes are always a waiting card for his own session and never run. Money (Pool, bills, budget, payments): with approvalRef, hand it to Keymaster with run true, list every write in the ask (amounts, bills, buckets) and set writes to how many; he makes them (Horace taps yes on the PC for each); without it, a money move is a waiting card. Put numbers in exactly as the source shows them.`,
         {
           to: z.string().describe('The specialist, e.g. "Keymaster" or "Mifune"'),
           title: z.string().max(90).optional().describe('Short card title'),
@@ -526,6 +526,7 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           needsHorace: z.boolean().describe('True when Horace must decide; the card then tells him which session to open'),
           approvalRef: z.string().optional().describe("Only when he OK'd exactly this: the id of his words from his_words. Code copies the quote; never type it yourself. Never for deploys or pushes; money approvals go only to Keymaster."),
           run: z.boolean().optional().describe('Run the specialist now as a sub-run and get its answer back'),
+          writes: z.number().int().min(1).max(10).optional().describe('Money jobs to Keymaster with approvalRef: how many writes the ask lists (default 1)'),
         },
         async (args) => {
           const r = await crewHandoff(args, { weekPct: () => weekPctFromState(state.get().usage) });

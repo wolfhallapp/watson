@@ -246,7 +246,7 @@ test('Keymaster may send a money write only when his run carries an approval; ev
   assert.equal(b('keymaster', `curl -s -X PATCH ${WH}/bills2/pay ${KEY} -d '{"type":"recurring","name":"Verizon","due":"2026-12-15","amount":347}'`, yes), null);
   assert.equal(b('keymaster', `curl -s -X POST ${WH}/expense ${KEY} -d '{"amount":20,"category":"Groceries","deductPool":false}'`, yes), null);
   // Still bounded with an approval.
-  assert.match(b('keymaster', setPool, { approved: true, writeUsed: true }), /one action/);
+  assert.match(b('keymaster', setPool, { approved: true, writeUsed: true }), /every write the Oracle listed/);
   assert.ok(b('keymaster', `curl -s -X DELETE ${WH}/pool ${KEY}`, yes));
   assert.ok(b('keymaster', `curl -s -X POST https://example.com/pool -d '{"amount":1}'`, yes), 'only the Wolf Hall worker');
   assert.ok(b('keymaster', `${setPool} && ${setPool}`, yes), 'one plain command');
@@ -302,9 +302,15 @@ test('the sub-run gate: his tap still decides the write, it counts once, and a s
   assert.deepEqual(await gate('Bash', { command: setPool }, null, 't2'), { allow: true }, 'the same call asked again (hook, then canUseTool) is the same write');
   const second = await gate('Bash', { command: setPool }, null, 't3');
   assert.equal(second.allow, false);
-  assert.match(second.why, /one action/);
+  assert.match(second.why, /every write the Oracle listed/);
   // Reads still fine after.
   assert.equal((await gate('Bash', { command: `curl -s ${WH}/pool ${KEY}` }, null, 't4')).allow, true);
+  // A job the Oracle listed as 3 writes (Horace 12/7): three taps, three writes, then the fourth is refused.
+  const multi = subRunGate({ to: 'keymaster', name: 'Keymaster', approval, writes: 3 }, deps);
+  for (const t of ['m1', 'm2', 'm3']) assert.deepEqual(await multi('Bash', { command: setPool }, null, t), { allow: true }, t);
+  assert.deepEqual(await multi('Bash', { command: setPool }, null, 'm3'), { allow: true }, 'the same call asked twice counts once');
+  assert.equal((await multi('Bash', { command: setPool }, null, 'm4')).allow, false);
+  assert.match(subRunPrompt({ name: 'Keymaster', id: 'o-1', ask: 'Pay Starlink', builtOn: 'Pool 1', sources: [{ label: 'a', url: 'b' }], approval, writes: 3 }), /allows 3 writes/);
   // The same gate for a run without his words: read-only, and no tap is even asked.
   const before = asked.length;
   const plain = subRunGate({ to: 'keymaster', name: 'Keymaster', approval: null }, deps);
@@ -316,10 +322,11 @@ test('the sub-run gate: his tap still decides the write, it counts once, and a s
   assert.equal(asked.length, before);
 });
 
-test('a Keymaster run with his words gets the one-write rules; without them, the read-only line', () => {
+test('a Keymaster run with his words gets the listed-writes rules; without them, the read-only line', () => {
   const approval = { id: 'u-1', at: '2026-12-04T06:40:00Z', text: 'yes set the Pool to 490.13' };
   const p = subRunPrompt({ name: 'Keymaster', id: 'o-1', ask: 'Set the Pool to 490.13', builtOn: 'Pool 510.68 at 12:20 AM', sources: SRC, approval });
-  assert.match(p, /authorize exactly the one action this ask names, nothing more/);
+  assert.match(p, /his words cover the writes the ask lists \(1 of them\)/);
+  assert.match(p, /allows 1 write,/);
   assert.match(p, /POST \/pool/);
   assert.match(p, /PATCH \/bills2\/pay/);
   assert.match(p, /\$\(cat ~\/projects\/wolf-hall-app\/\.worker-key\)/);
