@@ -202,6 +202,9 @@ export const ORACLE = {
   sessionKey: 'sessionId',
   knowledgeNotes: true,
   pendingNote: takeSandboxNote, // what Horace changed on the Budget Construct page since her last turn
+  // Horace 12/7: "you can open up a browser... you're going to take over from there" (his LinkedIn). Claude in
+  // Chrome in her own conversation only; the Night Shift and routines turn it back off below.
+  chrome: true,
 };
 
 /**
@@ -241,10 +244,10 @@ export function unattendedBlock(toolName, input = {}) {
 }
 
 // The Night Shift (2026-10-28): the Oracle's rules and tools in a separate session that starts fresh each night.
-export const NIGHT = { ...ORACLE, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl'), knowledgeNotes: false, pendingNote: null };
+export const NIGHT = { ...ORACLE, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };
 // Daytime routines (morning briefing, casino emails): the Oracle's rules and tools, in a session that starts
 // fresh each run, so their Gmail reading never piles up in the Oracle's own conversation (2026-10-30).
-export const ROUTINE = { ...ORACLE, key: 'routine', label: 'The Oracle (routine)', sessionKey: 'routineSessionId', history: makeHistory('routine-history.jsonl'), knowledgeNotes: false, pendingNote: null };
+export const ROUTINE = { ...ORACLE, key: 'routine', label: 'The Oracle (routine)', sessionKey: 'routineSessionId', history: makeHistory('routine-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };
 
 // The weekly app walk (11/24): the routine session plus Claude in Chrome, held to appWalkBlock's allowlist
 // (look, scroll and tap on the Wolf Hall site only; writes only its own notes) in every path, hook and permission.
@@ -352,7 +355,7 @@ export class WatsonAgent {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: this.p.prompt() },
       mcpServers: { [this.p.mcpName]: this.tools },
       disallowedTools: ['AskUserQuestion'],
-      ...(this.p.chrome ? { extraArgs: { chrome: null } } : {}), // Claude in Chrome (the app walk only)
+      ...(this.p.chrome ? { extraArgs: { chrome: null } } : {}), // Claude in Chrome (her own conversation and the app walk)
       hooks: { PreToolUse: [{ hooks: [gate], timeout: Math.ceil(config.approvalTimeoutMs / 1000) + 60 }] },
       canUseTool: async (toolName, input, { signal, suggestions }) => {
         // The Oracle's own tools are safe to run; the PreToolUse hook above still gates wolf_hall's writing paths.
