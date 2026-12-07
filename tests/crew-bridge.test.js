@@ -351,7 +351,7 @@ test('his words travel by id, copied by code, once, into the card and an Approva
   assert.match(again.message, /already/);
 });
 
-test('sub-runs: only the 3A specialists, never past 80% of the week, and the answer closes the card', async () => {
+test('sub-runs: only the 3A specialists, at any point in the week, and the answer closes the card', async () => {
   const { crew } = fresh();
   assert.deepEqual([...SUBRUN_OK].sort(), ['dozer', 'ghost', 'keymaster', 'kid', 'mifune', 'morpheus', 'persephone', 'trinity']);
   let calls = 0;
@@ -363,9 +363,8 @@ test('sub-runs: only the 3A specialists, never past 80% of the week, and the ans
   assert.equal(board[0].value.status, 'running');
   assert.deepEqual([board[1].op, board[1].value.status], ['update', 'done']);
   assert.equal(lines(path.join(crew, 'handoffs.md')).length, 2);
-  const late = await crewHandoff(base({ run: true }), { runner, weekPct: () => 81 });
-  assert.equal(late.ran, false);
-  assert.match(late.message, /81% used/);
+  const late = await crewHandoff(base({ run: true }), { runner, weekPct: () => 95 });
+  assert.equal(late.ran, true, 'no weekly stop since 12/7');
   for (const to of ['Neo', 'Niobe', 'Sati', 'Architect', 'Tank']) {
     const x = await crewHandoff(base({ to, ask: 'Look at the kitchen TV slides', run: true }), { runner, weekPct: () => 10 });
     assert.equal(x.ran, false, to);
@@ -373,7 +372,7 @@ test('sub-runs: only the 3A specialists, never past 80% of the week, and the ans
   }
   const needs = await crewHandoff(base({ needsHorace: true, run: true }), { runner, weekPct: () => 10 });
   assert.equal(needs.ran, false);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   const broken = await crewHandoff(base({ run: true }), { runner: async () => { throw new Error('boom'); }, weekPct: () => 10 });
   assert.equal(broken.ok, true);
   assert.equal(broken.ran, false);

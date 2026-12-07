@@ -1,6 +1,6 @@
 // The crew bridge (front-door step 3, 12/3/2026): the Oracle is Horace's only door, and she hands work to the 14 crew
-// specialists through this code, not through chat. Horace's answers 12/3: 2A sub-runs as needed (Sonnet, capped,
-// none past 80% of the week), 3A only read-or-own-record specialists run as sub-runs, 4A Ghost copies the outboxes
+// specialists through this code, not through chat. Horace's answers 12/3: 2A sub-runs as needed (Sonnet, capped;
+// the 80%-of-the-week stop was removed 12/7), 3A only read-or-own-record specialists run as sub-runs, 4A Ghost copies the outboxes
 // when his session is opened, 5A his exact words travel by id, 1C approvals only from the PC.
 // Money relay (Horace 12/4/2026, "1C 2A"): his copied words may back money asks too (setting the Pool, marking bills
 // paid, budget entries, payments), handed to Keymaster only; a Keymaster sub-run carrying them may make that one write
@@ -43,7 +43,6 @@ export const CREW = {
 export const SUBRUN_OK = new Set(['keymaster', 'mifune', 'trinity', 'persephone', 'kid', 'morpheus', 'dozer', 'ghost']);
 // Only Mifune's list adds may send a write request to Wolf Hall, and only after Horace's tap on the PC.
 const MAY_WRITE_APP = new Set(['mifune']);
-export const WEEK_STOP_PCT = 80; // 2A: no sub-runs once the week passes 80%
 export const SUBRUN_MODEL = 'claude-sonnet-5-5';
 
 let crewDir = process.env.WATSON_CREW_DIR || '/mnt/c/Users/Owner/Documents/crew';
@@ -163,10 +162,7 @@ export async function crewHandoff(h, deps = {}) {
     if (!SUBRUN_OK.has(to)) runNote = `${toName} doesn't run as a sub-run (builds, releases, GPU jobs and the Construct stay in desktop sessions), so this is a card only`;
     else if (gated) runNote = `this is ${gated}, which never runs as a sub-run, so this is a card only`;
     else if (needsHorace) runNote = 'it needs Horace first, so this is a card only';
-    else {
-      const wk = deps.weekPct ? deps.weekPct() : null;
-      if (wk != null && wk >= WEEK_STOP_PCT) runNote = `the week is ${Math.round(wk)}% used (sub-runs stop at ${WEEK_STOP_PCT}%), so this is a card only`;
-    }
+    // No weekly-usage stop any more (Horace 12/7/2026: "remove it completely"); sub-runs go at any point in the week.
   }
   const willRun = wantsRun && !runNote;
   const card = {
