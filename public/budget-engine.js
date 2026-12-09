@@ -72,6 +72,20 @@ export function horacePayday(iso) {
 
 /** Last real date the live data covers (bills run ~4 months out; income only to the live horizon). */
 export const dataEnd = (live) => (live.events || []).reduce((m, e) => (e.date > m ? e.date : m), live.horizon || live.today);
+/** The next date with this month-day ('02-15') after today, so a dated quick idea never lands in the past. */
+export const nextMonthDay = (today, md) => { const y = +today.slice(0, 4), iso = `${y}-${md}`; return iso > today ? iso : `${y + 1}-${md}`; };
+/** Month-ends after the live horizon that the data still covers, up to max (the "Plan runs to" choices). Built from
+ *  the dates so they keep coming after the year turns: until the 12/09 night shift the list was fixed at Dec 2026-Mar 2027. */
+export function horizonMonthEnds(live, max = 4) {
+  const from = live.horizon || live.today, end = dataEnd(live), out = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) return out;
+  for (let y = +from.slice(0, 4), m = +from.slice(5, 7); out.length < max; m++) {
+    const iso = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); // day 0 of month m+1 = the last day of month m
+    if (iso > end) break;
+    if (iso > from) out.push(iso);
+  }
+  return out;
+}
 
 /** The scenario's events through `end`: live events with tweaks applied, estimated income past the live horizon, and extras. */
 export function buildEvents(live, tw, end) {

@@ -1,6 +1,6 @@
 // The Budget Construct page (2026-11-05): live what-if charts over the Wolf Hall plan. All math is in
 // budget-engine.js; this file draws it and saves Horace's tweaks so the Oracle can see them.
-import { simulate, insights, solve, LOCKED, LABELS, addDays, dataEnd } from './budget-engine.js';
+import { simulate, insights, solve, LOCKED, LABELS, addDays, dataEnd, horizonMonthEnds, nextMonthDay } from './budget-engine.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -192,7 +192,7 @@ function renderTicker() {
 // ── Horizon ──
 function buildHorizon() {
   const endData = dataEnd(live), opts = [[live.horizon, `${day(live.horizon, { month: 'short', day: 'numeric' })} (live plan)`]];
-  for (const iso of ['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31']) if (iso > live.horizon && iso <= endData) opts.push([iso, day(iso, { month: 'short', day: 'numeric', year: 'numeric' })]);
+  for (const iso of horizonMonthEnds(live)) opts.push([iso, day(iso, { month: 'short', day: 'numeric', year: 'numeric' })]);
   if (!opts.some(([v]) => v === endData) && endData > live.horizon) opts.push([endData, day(endData, { month: 'short', day: 'numeric', year: 'numeric' }) + ' (data ends)']);
   $('horizon').innerHTML = opts.map(([v, t]) => `<option value="${v}" ${(tw.horizon || live.horizon) === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
 }
@@ -297,7 +297,7 @@ const PRESETS = [
   { label: 'Fast Food', amount: -25, repeat: 'weekly', note: 'the plan from 11/4' },
   { label: "Taylor's raise", amount: 100, repeat: 'weekly' },
   { label: 'Truck payment', amount: -350, repeat: 'monthly' },
-  { label: 'Tax refund', amount: 1500, repeat: 'once', date: '2027-02-15' },
+  { label: 'Tax refund', amount: 1500, repeat: 'once', md: '02-15' }, // the next Feb 15 (was fixed at 2027-02-15)
   { label: 'Tooth repair', amount: -800, repeat: 'once' },
 ];
 function buildExtras() {
@@ -312,7 +312,7 @@ function buildExtras() {
 const newId = () => Math.random().toString(36).slice(2, 8);
 $('tab-extras').addEventListener('click', (e) => {
   if (e.target.id === 'xadd') { (tw.extras ??= []).push({ id: newId(), label: 'New what-if', amount: -50, date: addDays(live.today, 1), repeat: 'once' }); buildExtras(); recompute(); return; }
-  const p = PRESETS[e.target.dataset.preset]; if (p) { (tw.extras ??= []).push({ id: newId(), label: p.label, amount: p.amount, date: p.date || addDays(live.today, 1), repeat: p.repeat }); buildExtras(); recompute(); return; }
+  const p = PRESETS[e.target.dataset.preset]; if (p) { (tw.extras ??= []).push({ id: newId(), label: p.label, amount: p.amount, date: p.md ? nextMonthDay(live.today, p.md) : addDays(live.today, 1), repeat: p.repeat }); buildExtras(); recompute(); return; }
   const d = e.target.dataset.xdel; if (d) { tw.extras = tw.extras.filter((x) => x.id !== d); if (!tw.extras.length) delete tw.extras; buildExtras(); recompute(); }
 });
 $('tab-extras').addEventListener('input', (e) => {
