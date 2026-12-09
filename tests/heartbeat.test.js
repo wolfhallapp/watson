@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sendBeat, beatLogLine, startHeartbeat, EVERY_MS } from '../server/heartbeat.js';
+import { sendBeat, beatLogLine, startHeartbeat, EVERY_MS, RETRY_MS } from '../server/heartbeat.js';
 import { WORKER_URL } from '../server/knowledge.js';
 
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -52,7 +52,7 @@ test('startHeartbeat: beats on its timer, logs changes, and stop() sends one sto
   const sent = [], lines = [];
   let n = 0;
   const send = async (o = {}) => { sent.push(o.stopping ? 'stop' : 'beat'); n++; return n === 2 ? { ok: false, status: 0, error: 'offline' } : { ok: true }; };
-  const hb = startHeartbeat({ every: 20, firstAfter: 1, send, log: (l) => lines.push(l) });
+  const hb = startHeartbeat({ every: 20, firstAfter: 1, retryAfter: 0, send, log: (l) => lines.push(l) });
   await new Promise((r) => setTimeout(r, 70));
   await hb.stop();
   const count = sent.length;
@@ -72,4 +72,68 @@ test('every 5 minutes, and index.js starts it and stops it cleanly on shutdown',
   assert.match(src, /import \{ startHeartbeat \} from '\.\/heartbeat\.js';/);
   assert.match(src, /const heartbeat = startHeartbeat\(\);/);
   assert.match(src, /heartbeat\.stop\(\)\.finally\(\(\) => setTimeout\(\(\) => process\.exit\(0\), 500\)\.unref\(\)\)/);
+});
+
+// 12/09 (Night Shift): a failed beat gets one quick retry, so single misses can't add up to a false "went quiet".
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a failed beat is sent again after the retry wait, and a covered miss logs nothing', async () => {
+  const sent = [], lines = [];
+  const replies = [{ ok: false, status: 500, error: 'Notion API error: 429 rate_limited' }, { ok: true }];
+  const send = async (o = {}) => { sent.push(o.stopping ? 'stop' : 'beat'); return replies.shift() || { ok: true }; };
+  const hb = startHeartbeat({ every: 100000, firstAfter: 1, retryAfter: 30, send, log: (l) => lines.push(l) });
+  await sleep(10);
+  assert.deepEqual(sent, ['beat'], 'no retry before the wait');
+  await sleep(60);
+  assert.deepEqual(sent, ['beat', 'beat'], 'one retry after the wait');
+  assert.deepEqual(lines, [], 'the retry landed, so nothing to log');
+  await hb.stop();
+});
+
+test('a retry that fails too is logged once, and only one retry per tick', async () => {
+  const sent = [], lines = [];
+  const send = async (o = {}) => { sent.push(o.stopping ? 'stop' : 'beat'); return o.stopping ? { ok: true } : { ok: false, status: 0, error: 'fetch failed' }; };
+  const hb = startHeartbeat({ every: 100000, firstAfter: 1, retryAfter: 20, send, log: (l) => lines.push(l) });
+  await sleep(80);
+  assert.deepEqual(sent, ['beat', 'beat'], 'first try + one retry, no more');
+  assert.deepEqual(lines, ['  Heartbeat failed: fetch failed']);
+  await hb.stop();
+});
+
+test('a 404 (no route yet) is not retried', async () => {
+  const sent = [], lines = [];
+  const send = async (o = {}) => { sent.push(o.stopping ? 'stop' : 'beat'); return o.stopping ? { ok: true } : { ok: false, status: 404, error: 'not found' }; };
+  const hb = startHeartbeat({ every: 100000, firstAfter: 1, retryAfter: 20, send, log: (l) => lines.push(l) });
+  await sleep(60);
+  assert.deepEqual(sent, ['beat']);
+  assert.match(lines[0], /v362 not deployed/);
+  await hb.stop();
+});
+
+test('stop() during the retry wait cancels the retry: one stopping beat, nothing after', async () => {
+  const sent = [], lines = [];
+  const send = async (o = {}) => { sent.push(o.stopping ? 'stop' : 'beat'); return o.stopping ? { ok: true } : { ok: false, status: 0, error: 'fetch failed' }; };
+  const hb = startHeartbeat({ every: 100000, firstAfter: 1, retryAfter: 40, send, log: (l) => lines.push(l) });
+  await sleep(15);
+  const t0 = Date.now();
+  await hb.stop();
+  assert.ok(Date.now() - t0 < 30, 'stop does not wait for the retry');
+  await sleep(60);
+  assert.deepEqual(sent, ['beat', 'stop']);
+  assert.deepEqual(lines, [], 'a stop mid-retry logs nothing');
+});
+
+test('a tick still waiting on its retry makes the next tick skip (no overlapping beats)', async () => {
+  const sent = [];
+  let n = 0;
+  const send = async () => { sent.push(Date.now()); n++; return n === 1 ? { ok: false, status: 0, error: 'fetch failed' } : { ok: true }; };
+  const hb = startHeartbeat({ every: 15, firstAfter: 1, retryAfter: 50, send, log: () => {} });
+  await sleep(40);
+  assert.equal(sent.length, 1, 'ticks during the retry wait were skipped');
+  await hb.stop();
+});
+
+test('the real retry wait is 90 s: well inside the 5-minute pace and the worker\'s 20 quiet minutes', () => {
+  assert.equal(RETRY_MS, 90 * 1000);
+  assert.ok(RETRY_MS + 2 * 15000 < EVERY_MS);
 });

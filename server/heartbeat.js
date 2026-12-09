@@ -9,6 +9,10 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 export const EVERY_MS = 5 * 60 * 1000;
 export const TIMEOUT_MS = 15000;
 export const STOP_TIMEOUT_MS = 3000;
+// 12/09 (Night Shift): a failed beat (a Notion 429, a Starlink "fetch failed", a Notion timeout) is sent once more
+// 90 s later instead of waiting 5 minutes. The worker alerts after 20 quiet minutes, so three single misses in a row
+// were enough for a false "went quiet" push.
+export const RETRY_MS = 90 * 1000;
 
 /** One beat. Resolves {ok, status, at?, error?}; never throws. */
 export async function sendBeat({ stopping = false, fetchImpl = fetch, key = workerKey, timeoutMs = TIMEOUT_MS } = {}) {
@@ -34,22 +38,36 @@ export function beatLogLine(prev, res) {
   return { kind, line: `  Heartbeat failed: ${res.error}` };
 }
 
-export function startHeartbeat({ every = EVERY_MS, firstAfter = 10000, send = sendBeat, log = console.log } = {}) {
-  let last = null, stopped = false;
+// 12/09 (Night Shift, ported 12/16): a failed beat gets one retry after retryAfter ms (0 = none); a 404 (no route
+// yet) doesn't. The log speaks only on the outcome after the retry, so a miss the retry covers stays quiet. A tick
+// still running skips the next one.
+export function startHeartbeat({ every = EVERY_MS, firstAfter = 10000, retryAfter = RETRY_MS, send = sendBeat, log = console.log } = {}) {
+  let last = null, stopped = false, busy = false, wait = null;
+  const pause = (ms) => new Promise((resolve) => { wait = { resolve, t: setTimeout(() => { wait = null; resolve(); }, ms) }; });
   const tick = async () => {
-    if (stopped) return;
-    const res = await send();
-    const { kind, line } = beatLogLine(last, res);
-    last = kind;
-    if (line) log(line);
+    if (stopped || busy) return;
+    busy = true;
+    try {
+      let res = await send();
+      if (!res.ok && res.status !== 404 && retryAfter > 0 && !stopped) {
+        await pause(retryAfter);
+        if (stopped) return;
+        res = await send();
+      }
+      if (stopped) return;
+      const { kind, line } = beatLogLine(last, res);
+      last = kind;
+      if (line) log(line);
+    } finally { busy = false; }
   };
   const first = setTimeout(tick, firstAfter);
   const timer = setInterval(tick, every);
   return {
-    /** Stop beating and tell the worker it's a clean stop (at most STOP_TIMEOUT_MS). Never rejects. */
+    /** Stop beating (and any waiting retry) and tell the worker it's a clean stop (at most STOP_TIMEOUT_MS). Never rejects. */
     async stop() {
       if (stopped) return;
       stopped = true; clearTimeout(first); clearInterval(timer);
+      if (wait) { clearTimeout(wait.t); wait.resolve(); wait = null; }
       await send({ stopping: true, timeoutMs: STOP_TIMEOUT_MS }).catch(() => {});
     },
   };
