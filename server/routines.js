@@ -537,6 +537,26 @@ export async function guardVerdict(r, day, prev, log = console) {
   return 'run';
 }
 
+// 12/09 (Night Shift): a prepare() that failed on a blip (12/08 8 PM: yt-dlp's "Temporary failure in name resolution"
+// skipped Trinity's sermon notes for the day; the Ledger and reading plan take the same path) is tried again like a
+// failed run. Real errors (the Ledger's week check, a bad file) still skip the day, as before.
+const PREP_BLIP = /fetch failed|timed? ?out|aborted|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|socket hang up|name resolution|Unable to download|rate.?limit|\bHTTP (429|5\d\d)\b|\b(429|50[234])\b/i;
+export function prepareBlip(e) {
+  return !!(e && (PREP_BLIP.test(e.message || '') || e.name === 'TimeoutError' || (e.killed && e.signal)));
+}
+/** One short reason, not a tool's whole output: yt-dlp's last ERROR line, else the first line (at most 200 chars). */
+export function shortWhy(msg) {
+  const lines = String(msg || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const err = [...lines].reverse().find((s) => /^ERROR:/.test(s));
+  return (err || lines[0] || 'unknown error').slice(0, 200);
+}
+/** Called when a routine's prepare() threw. Returns the log line; a blip un-marks the slot for a retry. */
+export function notePrepareFailure(key, slot, prev, e, now = Date.now()) {
+  const why = shortWhy(e?.message);
+  if (!prepareBlip(e)) return `could not prepare: ${why}`;
+  return `could not prepare (${noteRoutineFailure(key, slot, prev, why, now)})`;
+}
+
 /**
  * `agents.main` is the Oracle. `agents.night` (optional) is a separate session for routines marked
  * `agent: 'night'`; it starts fresh each run so the Night Shift doesn't grow the Oracle's conversation.
@@ -561,15 +581,15 @@ export function startRoutines(agents, { every = 60000 } = {}) {
       if (!day) continue;
       if (routineBlocked(r, agents)) continue; // 12/12: the briefing and casino check skip past a Night Shift run
       if (r.repeat && r.guard && !r.guard()) continue; // overnight: just wait for the meter or new tasks
-      if (r.retryOnFail && retryWaiting(r.key, day)) continue; // failed earlier in this slot: wait a bit
+      if ((r.retryOnFail || r.prepare) && retryWaiting(r.key, day)) continue; // failed earlier in this slot: wait a bit
       const prev = done[r.key];
       state.set({ routinesDone: { ...(state.get().routinesDone || {}), [r.key]: day } }); // fresh: an earlier one may have been marked this tick
       if (r.guard && (await guardVerdict(r, day, prev)) !== 'run') continue; // a guard may be async (the school-day check)
       console.log(`  Routine ${r.key} for ${day}`);
       let prompt = r.prompt;
       if (r.prepare) {
-        // Gathers facts in code first (the Ledger). A failure is logged and saved for the briefing; no retry today.
-        try { prompt = r.prompt(await r.prepare(day)); } catch (e) { console.log(`  Routine ${r.key} could not prepare: ${e.message}`); return; }
+        // Gathers facts in code first (the Ledger). A failure is logged and saved for the briefing; a blip retries (12/09).
+        try { prompt = r.prompt(await r.prepare(day)); } catch (e) { console.log(`  Routine ${r.key} ${notePrepareFailure(r.key, day, prev, e)}`); return; }
         if (!prompt) { console.log(`  Routine ${r.key}: nothing new for ${day}`); continue; } // e.g. no new sermon tonight
       }
       if (r.extra) {
