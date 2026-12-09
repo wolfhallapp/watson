@@ -113,6 +113,7 @@ if (settings.endPause === 1.8) { settings.endPause = 3; saveSettings(); }
 // Kokoro defaults (2026-10-28): Trinity gets the warm Heart voice, the Architect a deep British man; the Oracle keeps hers.
 // Horace (10/28) picked 'Nicole, older and deeper' for the Oracle: an older, warm, wise woman.
 if (AGENT === 'oracle' && settings.oracleKk !== 3) { settings.voice = 'kk:af_sarah~0.86'; settings.oracleKk = 3; saveSettings(); } // 10/28 final: Sarah, older and deeper (Nicole was too sultry) // 10/28: then 'a little more gravelly'
+if (AGENT === 'oracle' && settings.oracleRate !== 1) { settings.rate = Math.max(settings.rate, 1.25); settings.oracleRate = 1; saveSettings(); } // 12/9 Horace: "speed up the speed of which you talk"
 // 11/23: Horace picked her designed voice ("B2 is perfect"): deep, smoky, mysterious. Falls back to Sarah if the PC voice is off.
 if (AGENT === 'oracle' && settings.oracleDv !== 1) { settings.voice = 'dv:oracle'; settings.oracleDv = 1; saveSettings(); }
 // 11/23: Trinity's designed voice (Horace picked 'B, soft and low'). Falls back to Kokoro if the PC voice is off.
