@@ -18,14 +18,20 @@ const centralDay = (now) => now.toLocaleDateString('en-CA', { timeZone: 'America
  * (the app unreachable, or v359 not live yet) is false too, with a log line: the push goes through the app anyway.
  */
 export async function schoolDayToday({ fetchFn = fetch, key = workerKey, now = new Date(), log = console } = {}) {
+  // true = a school day, false = no school (or the app refused), null = couldn't tell right now (12/09: one Starlink
+  // blip at 4:10 PM skipped the whole day's check; null lets the routine try again in 15 min instead).
   const day = centralDay(now);
   try {
     const r = await fetchFn(`${WORKER_URL}/school?day=${day}`, { headers: { 'X-Worker-Key': key() }, signal: AbortSignal.timeout(20000) });
     let j = null; try { j = await r.json(); } catch { /* not JSON */ }
-    if (!r.ok || !j?.ok || !j.day) { log.log(`  School check: couldn't read the school calendar (${j?.error || 'HTTP ' + r.status}); skipped`); return false; }
+    if (!r.ok || !j?.ok || !j.day) {
+      const later = r.status === 429 || r.status >= 500 || (r.ok && !j); // rate-limited, the app or Notion down, a cut-off answer
+      log.log(`  School check: couldn't read the school calendar (${j?.error || 'HTTP ' + r.status}); ${later ? 'will try again' : 'skipped'}`);
+      return later ? null : false;
+    }
     if (!j.day.school) log.log(`  School check: no school ${day} (${j.day.why}); skipped`);
     return j.day.school === true;
-  } catch (e) { log.log(`  School check: couldn't reach the app (${e.message}); skipped`); return false; }
+  } catch (e) { log.log(`  School check: couldn't reach the app (${e.message}); will try again`); return null; }
 }
 
 /** One email as the app wants it: ids, sender, subject, a trimmed plain-text body, the ISO date and his own Gmail link. */

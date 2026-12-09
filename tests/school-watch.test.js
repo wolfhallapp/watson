@@ -27,10 +27,42 @@ test('school day: asks the app for today in Central time with the key', async ()
   assert.match(seen.url, /day=2026-12-01$/);
 });
 
-test('school day: a holiday, the app down, or v359 not live yet all mean skip', async () => {
+test('school day: a holiday or a refusal mean skip; offline, a 429 or a 500 mean try again (null)', async () => {
   assert.equal(await schoolDayToday({ fetchFn: reply(200, { ok: true, day: { school: false, why: 'Thanksgiving Break' } }), key, log: quiet }), false);
   assert.equal(await schoolDayToday({ fetchFn: reply(404, { error: 'not found' }), key, log: quiet }), false);
-  assert.equal(await schoolDayToday({ fetchFn: async () => { throw new Error('offline'); }, key, log: quiet }), false);
+  assert.equal(await schoolDayToday({ fetchFn: reply(401, { error: 'bad key' }), key, log: quiet }), false);
+  // 12/09: the Starlink blip that skipped a whole day's check
+  const said = [];
+  assert.equal(await schoolDayToday({ fetchFn: async () => { throw new Error('fetch failed'); }, key, log: { log: (m) => said.push(m) } }), null);
+  assert.match(said[0], /couldn't reach the app \(fetch failed\); will try again/);
+  assert.equal(await schoolDayToday({ fetchFn: reply(429, { error: 'rate_limited' }), key, log: quiet }), null);
+  assert.equal(await schoolDayToday({ fetchFn: reply(500, { error: 'Notion API error: 502' }), key, log: quiet }), null);
+  const cutOff = async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } });
+  assert.equal(await schoolDayToday({ fetchFn: cutOff, key, log: quiet }), null);
+});
+
+test('the scheduler: a guard that could not tell retries a retryOnFail routine in 15 min, within the slot', async () => {
+  const { guardVerdict, retryWaiting, clearRetries, RETRY_MS, RETRY_MAX } = await import('../server/routines.js');
+  clearRetries();
+  const said = [], log = { log: (m) => said.push(m) };
+  const slot = '2026-12-08@16:10'; // a key never in routinesDone, so no state write
+  const r = { key: '__school_retry_test__', retryOnFail: true, guard: async () => null };
+  const t0 = Date.now();
+  assert.equal(await guardVerdict(r, slot, null, log), 'retry');
+  assert.match(said[0], /will retry 2026-12-08@16:10 in 15 min \(try 1 of 8\): its check couldn't tell/);
+  assert.ok(retryWaiting(r.key, slot, t0 + 1000));
+  assert.ok(!retryWaiting(r.key, slot, t0 + RETRY_MS + 5000));
+  for (let i = 2; i <= RETRY_MAX; i++) assert.equal(await guardVerdict(r, slot, null, log), 'retry');
+  assert.equal(await guardVerdict(r, slot, null, log), 'skip'); // gave up: done for the slot
+  assert.match(said.at(-1), /gave up on 2026-12-08@16:10 after 8 retries/);
+  clearRetries();
+  // no school, a school day, and a routine without retryOnFail (null still skips, as before)
+  assert.equal(await guardVerdict({ ...r, guard: async () => false }, slot, null, log), 'skip');
+  assert.match(said.at(-1), /skipped for 2026-12-08@16:10 \(guard\)/);
+  assert.equal(await guardVerdict({ ...r, guard: async () => true }, slot, null, log), 'run');
+  assert.equal(await guardVerdict({ key: '__x__', guard: () => null }, slot, null, log), 'skip');
+  assert.ok(!retryWaiting('__x__', slot));
+  clearRetries();
 });
 
 test('cleanNotice trims and keeps only his own Gmail link', () => {
@@ -76,7 +108,8 @@ test('it runs before the Night Shift in the list (pace mode keeps the night sess
 
 test('the scheduler waits for an async guard', () => {
   const src = fs.readFileSync(new URL('../server/routines.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(r\.guard && !\(await r\.guard\(\)\)\)/);
+  assert.match(src, /if \(r\.guard && \(await guardVerdict\(r, day, prev\)\) !== 'run'\) continue;/);
+  assert.match(src, /const ok = await r\.guard\(\);/);
 });
 
 test('an unattended routine may use the school tool and read Gmail, but not change email', () => {

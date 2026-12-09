@@ -521,6 +521,23 @@ export function routineBlocked(r, agents) {
 export const routineOrder = (list = ROUTINES) => [...list.filter((r) => r.priority), ...list.filter((r) => !r.priority)];
 
 /**
+ * Asks a routine's guard whether to run this slot: 'run', 'skip' (the guard said no: done for the slot) or 'retry'.
+ * A guard that answers null couldn't tell (12/09: the school-day check couldn't reach the app in a Starlink blip and
+ * the girls' attendance check was skipped for the whole day). A `retryOnFail` routine then tries again like a
+ * failed run (every 15 min, up to RETRY_MAX, never past the slot); any other routine skips as before.
+ */
+export async function guardVerdict(r, day, prev, log = console) {
+  const ok = await r.guard();
+  if (ok === null && r.retryOnFail) {
+    const said = noteRoutineFailure(r.key, day, prev, "its check couldn't tell (the app or the internet)");
+    log.log(`  Routine ${r.key}: ${said}`);
+    return /^gave up/.test(said) ? 'skip' : 'retry';
+  }
+  if (!ok) { log.log(`  Routine ${r.key} skipped for ${day} (guard)`); return 'skip'; }
+  return 'run';
+}
+
+/**
  * `agents.main` is the Oracle. `agents.night` (optional) is a separate session for routines marked
  * `agent: 'night'`; it starts fresh each run so the Night Shift doesn't grow the Oracle's conversation.
  */
@@ -547,7 +564,7 @@ export function startRoutines(agents, { every = 60000 } = {}) {
       if (r.retryOnFail && retryWaiting(r.key, day)) continue; // failed earlier in this slot: wait a bit
       const prev = done[r.key];
       state.set({ routinesDone: { ...(state.get().routinesDone || {}), [r.key]: day } }); // fresh: an earlier one may have been marked this tick
-      if (r.guard && !(await r.guard())) { console.log(`  Routine ${r.key} skipped for ${day} (guard)`); continue; } // a guard may be async (the school-day check)
+      if (r.guard && (await guardVerdict(r, day, prev)) !== 'run') continue; // a guard may be async (the school-day check)
       console.log(`  Routine ${r.key} for ${day}`);
       let prompt = r.prompt;
       if (r.prepare) {
