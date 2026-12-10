@@ -95,9 +95,16 @@ const CUT_OFF = [
   /\bI(?:'|’)?ll\b[^.;]{0,80}\bwhen (?:they|it|each|all|both|the \w+) (?:report|reports|finish|finishes|complete|completes|come back|comes back|return|returns|report back|is done|are done)\b/i,
   /\b(?:still|now) (?:running|working) in the background\b/i,
 ];
+// 12/10: a run that skips because a LIBERTY HELL render "is still going" names someone else's render, not its own
+// helper; 13 skips on 12/09-12/10 were logged as cut-offs. A run that skipped and changed nothing lost no work.
+const SKIPPED = [
+  /\bskip(?:ped|ping)? (?:this|the|tonight(?:'|’)s) (?:night shift )?run\b/i,
+  /\b(?:changed nothing|nothing was changed|picked no task)\b/i,
+];
 /** True when a run's last words say it ended while helpers were still working (their work is then lost). */
 export function endedWaitingOnHelpers(text) {
   const t = String(text || '');
+  if (SKIPPED.some((re) => re.test(t))) return false;
   return CUT_OFF.some((re) => re.test(t));
 }
 /** The date of the morning Horace wakes up for this run (the prompt's NIGHT=$(date -d "+7 hours" +%F)). */

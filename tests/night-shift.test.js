@@ -77,6 +77,25 @@ test('night shift prompt: helpers run in the foreground or are waited for (11/23
   assert.equal(night.checkHelpers, true);
 });
 
+test('a run that skipped for a LIBERTY HELL render is not a cut-off (12/10)', async () => {
+  const { endedWaitingOnHelpers } = await import('../server/routines.js');
+  for (const t of [
+    // real last words of skipped runs on 12/09-12/10, each logged as "ended with helpers still working"
+    "I skipped this run and changed nothing, because a LIBERTY HELL render is still going (ComfyUI is using about 15.6 GB and the graphics card is at 98%), and I logged the skip in today's report.",
+    'I skipped this run and changed nothing: a LIBERTY HELL render (fight shot an_S1_4109n) is still running, and nothing else runs in WSL beside a render, so I only added a skip note to today\'s report.',
+    "Skipped this run because a LIBERTY HELL fight render (an_X4_4103) is still going and nothing else runs in WSL during one; I added a note to tonight's report and changed nothing else.",
+    'I skipped this run because two LIBERTY HELL fight renders are still going, and nothing else runs alongside a render; I noted it in tonight\'s report and changed nothing else.',
+    "Night Shift skipped this run: a LIBERTY HELL fight render is still going on the graphics card, so nothing else can run beside it. Nothing was changed except a note in tonight's report.",
+    'Skipped this Night Shift run and changed nothing because the LIBERTY HELL 144 fps render is still running and holding about 17 GB of memory; I added a skip note to tonight\'s report.',
+  ]) assert.equal(endedWaitingOnHelpers(t), false, t);
+  // the real cut-offs from the same nights are still caught
+  for (const t of [
+    "Waiting on Agent Smith's re-check.",
+    "Still waiting on Agent Smith's re-check; I'll write the report once his verdict comes in.",
+    'The render is still running in the background.',
+  ]) assert.ok(endedWaitingOnHelpers(t), t);
+});
+
 test('a run that ends waiting on helpers is spotted; finished runs are not (11/23)', async () => {
   const { endedWaitingOnHelpers } = await import('../server/routines.js');
   for (const t of [
