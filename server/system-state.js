@@ -14,6 +14,7 @@ import { workerGet } from './knowledge.js';
 import { waitingBranches, centralDay } from './briefing-extras.js';
 import { checkTvWake } from './tv-wake.js';
 import { checkPushHealth } from './push-health.js';
+import { checkRoom, roomAttention } from './wsl-room.js';
 
 const run = promisify(execFile);
 export const STATE_JSON = path.join(DATA_DIR, 'system-state.json');
@@ -113,7 +114,7 @@ export async function wolfHallTests(dir = config.projectDir, { perTest = 90000 }
 }
 
 /** Everything, gathered. A source that fails is noted, never fatal. `tests` false skips the slow test run. */
-export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR, memoryDirs = MEMORY_DIRS } = {}) {
+export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR, memoryDirs = MEMORY_DIRS, room = checkRoom } = {}) {
   const out = { at: now.toISOString(), day: centralDay(now), agents: [], problems: [] };
   for (const [file, name] of AGENTS) {
     const p = path.join(dataDir, file);
@@ -145,6 +146,8 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   // The morning TV wake-up (12/11: cut off silently almost every morning since 11/06)
   out.tvWake = checkTvWake(path.join(dataDir, 'roku-wake.log'), now);
   out.phonePush = checkPushHealth(path.join(dataDir, 'push-horace.jsonl'));
+  // WSL's memory (12/10 freeze): free memory and the model servers holding it
+  try { const r = await room(); out.wslMemory = { availMB: r.availMB, totalMB: r.totalMB, holders: r.holders.slice(0, 6) }; } catch (e) { out.problems.push(`WSL memory: ${e.message}`); }
   return out;
 }
 
@@ -175,6 +178,8 @@ export function attention(s) {
   }
   if (s.tvWake?.words) out.push(s.tvWake.words);
   if (s.phonePush?.status === 'nophone' && s.phonePush.words) out.push(s.phonePush.words);
+  const mem = roomAttention(s.wslMemory);
+  if (mem) out.push(mem);
   for (const p of s.problems || []) out.push(`Couldn't check: ${p}.`);
   return out;
 }
@@ -210,6 +215,8 @@ export function renderSystemState(s) {
   const pp = s.phonePush;
   if (pp && pp.status !== 'none') L.push(`- Your phone's notifications: ${pp.status === 'ok' ? `working (last taken ${String(pp.lastOkAt).slice(0, 10)})` : `no working phone since ${String(pp.lastOkAt || pp.since).slice(0, 10)}`}`);
   if (tv && tv.status !== 'none') L.push(`- TV wake-up: ${tv.status === 'ok' ? `worked ${tv.day}` : tv.status === 'running' ? 'running now' : tv.words}`);
+  const wm = s.wslMemory;
+  if (wm?.availMB != null) L.push(`- WSL memory: ${(wm.availMB / 1024).toFixed(1)} GB free of ${(wm.totalMB / 1024).toFixed(1)} GB${wm.holders?.length ? '; biggest: ' + wm.holders.slice(0, 3).map((h) => `${h.name} ${(h.mb / 1024).toFixed(1)} GB`).join(', ') : ''}`);
   return L.join('\n');
 }
 
