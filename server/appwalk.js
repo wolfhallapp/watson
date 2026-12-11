@@ -74,7 +74,8 @@ export function walkPrompt(day) {
     '[Oracle routine: the weekly app walk. Not from Horace; he is asleep. Work quietly: no show_on_screen; final reply one line.]',
     `Walk the Wolf Hall app in Horace's own Chrome (Claude in Chrome) the way he uses it, to learn how it really works and what to improve. Site: ${SITE_URL}`,
     'First load the Chrome tools (ToolSearch "claude-in-chrome"), get the tab context and open a NEW tab; never touch his other tabs.',
-    'If the Chrome tools are missing, the extension is not connected, or the app shows its sign-in screen, do not try to sign in: write the notes file saying so and stop.',
+    'If the Chrome tools are missing, the extension is not connected, or the app shows its sign-in screen, do not try to sign in: write the notes file saying so,',
+    `write ${json} with "screens": 0 and "stoppedAt": "signin" (the sign-in screen) or "chrome" (no Chrome tools or extension), and stop.`,
     'READ ONLY. Never tap anything that saves, pays, logs, sends, deletes, submits, claims, marks done, collects, approves, orders or signs out',
     '(Pay, Save, Confirm, Log, Add, Delete, Remove, Submit, Send, Collected, Got It, Mark, Done, Approve, Order, Scan, Sign out, Reset, toggles and checkboxes).',
     'Tap only menu items, tabs, screen links, Back and Close. If a tap opens a form, look and close it with Escape or Close. Typing is blocked anyway.',
@@ -85,7 +86,7 @@ export function walkPrompt(day) {
     'Facts only: describe what you saw; never guess a cause you did not see. Money numbers are just compared on screen, never changed.',
     `Write ${notes}: its FIRST line starts "🚶 App walk:" with the screens walked, the slowest one and its time, and the count of problems, in one plain sentence;`,
     'then a short markdown section per screen (load time, console errors, what you noticed).',
-    `Then write ${json} as {"screens": <number walked>, "writesSeen": <number of write requests seen>, "findings": [{"screen", "kind" (broken|slow|confusing|stale|missing), "what" (one sentence of what you saw), "task" (a Night Shift task, written clearly enough to do alone, one or two sentences), "worth" (1-5)}]}.`,
+    `Then write ${json} as {"screens": <number walked>, "stoppedAt": null, "writesSeen": <number of write requests seen>, "findings": [{"screen", "kind" (broken|slow|confusing|stale|missing), "what" (one sentence of what you saw), "task" (a Night Shift task, written clearly enough to do alone, one or two sentences), "worth" (1-5)}]}.`,
     'Put the most useful findings first. Skip anything that needs a money decision or an answer only Horace has. Code queues the best few as Night Shift tasks; do not edit the queue yourself.',
     `Then reply with one line: screens walked and findings found for ${day}.`,
   ].join(' ');
@@ -120,4 +121,73 @@ export function queueWalkFindings(day, { dir = APP_WALK_DIR, queue, max = MAX_TA
   else { if (rows.length && rows[rows.length - 1] === '') rows.pop(); rows.push(...lines, ''); }
   fs.writeFileSync(queue, rows.join('\n'));
   return lines;
+}
+
+// Did the walk actually walk? (Night Shift 12/11, self-chosen.) It began 11/29 and has walked 0 screens since: that
+// night Chrome was signed out of Wolf Hall (a sign-in lasts 12 hours, so at 1 AM Sunday it usually is) and on 12/06
+// it didn't run at all, and nothing told Horace. The daily system check reads the walks' own files and says so.
+const CT = 'America/Chicago';
+function ctParts(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: CT, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, wd: p.weekday, hour: Number(p.hour) };
+}
+/** The newest Sunday (Central) whose walk window (1-5 AM) is over. */
+export function lastWalkSunday(now = new Date()) {
+  for (let i = 0; i < 8; i++) {
+    const p = ctParts(new Date(now.getTime() - i * 86400000));
+    if (p.wd === 'Sun' && (i > 0 || p.hour >= 5)) return p.day;
+  }
+  return null;
+}
+const minusDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+const walkDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
+/** Every walk on file, oldest first: { day, screens, stoppedAt ('signin' | 'chrome' | null), line }. */
+export function readWalks(dir = APP_WALK_DIR) {
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.(json|md)$/.test(f)); } catch { return []; }
+  const days = [...new Set(files.map((f) => f.slice(0, 10)))].sort();
+  return days.map((day) => {
+    let j = null, line = '';
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, `${day}.json`), 'utf8')); } catch {}
+    try { line = fs.readFileSync(path.join(dir, `${day}.md`), 'utf8').split('\n')[0].trim(); } catch {}
+    const screens = Number(j?.screens) || 0;
+    // Walks before 12/11 didn't write stoppedAt; their notes' first line says why.
+    let stoppedAt = ['signin', 'chrome'].includes(j?.stoppedAt) ? j.stoppedAt : null;
+    if (!stoppedAt && !screens) stoppedAt = /sign.?in|logging in/i.test(line) ? 'signin' : /chrome|extension/i.test(line) ? 'chrome' : null;
+    return { day, screens, stoppedAt, line: line.slice(0, 200) };
+  });
+}
+
+const SIGNIN_FIX = 'A Wolf Hall sign-in lasts 12 hours, so on Saturday evening open Wolf Hall in Chrome on the PC and sign in; the walk runs Sunday at 1 AM.';
+const CHROME_FIX = 'Leave Chrome open on the PC on Saturday night with the Claude in Chrome extension on; the walk runs Sunday at 1 AM.';
+function why(w) {
+  if (w.stoppedAt === 'signin') return `on ${walkDay(w.day)} it stopped at the Wolf Hall sign-in in Chrome`;
+  if (w.stoppedAt === 'chrome') return `on ${walkDay(w.day)} it couldn't reach Chrome (the Claude in Chrome extension wasn't connected)`;
+  return `on ${walkDay(w.day)} it walked no screens${w.line ? ` (its notes: "${w.line.replace(/^🚶 App walk:\s*/, '')}")` : ''}`;
+}
+
+/**
+ * { status: 'none' | 'ok' | 'stopped' | 'missed', expected, lastGood, words }. 'stopped': last Sunday's walk walked
+ * nothing. 'missed': last Sunday has no walk and none has walked in two weeks (one missed week alone isn't flagged).
+ * words (only for those two) is one plain sentence for the "Needs you" list, with the fix when there is one.
+ */
+export function checkAppWalk({ dir = APP_WALK_DIR, now = new Date() } = {}) {
+  const walks = readWalks(dir);
+  if (!walks.length) return { status: 'none' };
+  const expected = lastWalkSunday(now);
+  const good = walks.filter((w) => w.screens > 0), lastGood = good.length ? good[good.length - 1].day : null;
+  const newest = walks[walks.length - 1];
+  const since = lastGood ? `since ${walkDay(lastGood)}` : 'yet';
+  const fix = (w) => (w?.stoppedAt === 'signin' ? ' ' + SIGNIN_FIX : w?.stoppedAt === 'chrome' ? ' ' + CHROME_FIX : '');
+  if (!expected || newest.day >= expected) { // last Sunday's walk (or a newer hand-run one)
+    if (newest.screens > 0) return { status: 'ok', expected, lastGood };
+    return { status: 'stopped', expected, lastGood, stoppedAt: newest.stoppedAt,
+      words: `The weekly app walk hasn't walked the app ${since}: ${why(newest)}, so it walked no screens.${fix(newest)}` };
+  }
+  if (lastGood && lastGood >= minusDays(expected, 7)) return { status: 'ok', expected, lastGood };
+  const lastBad = [...walks].reverse().find((w) => !w.screens);
+  return { status: 'missed', expected, lastGood,
+    words: `The weekly app walk hasn't walked the app ${since}: it didn't run on ${walkDay(expected)} (the usage limit or the PC being off keeps it from starting)${lastBad && (!lastGood || lastBad.day > lastGood) ? `, and ${why(lastBad)}` : ''}.${fix(lastBad && (!lastGood || lastBad.day > lastGood) ? lastBad : null)}` };
 }
