@@ -32,23 +32,47 @@ export async function ttsFetch(method, p, body, { fetchImpl = fetch, key = helpe
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
 }
 
+// 12/11 (Night Shift): a graphics-card crash inside the reader ("CUDA error: an illegal memory access was encountered",
+// "CUDA error: unknown error", seen 12/4) leaves the Python process alive but broken: it answers every later line with
+// the same error until the Oracle restarts. Such an answer stops the reader, so the next line loads a fresh one (~30 s).
+// Running out of graphics memory is left a normal one-line failure (the next line may fit).
+export function cudaFatal(error) {
+  const e = String(error || '');
+  return /CUDA error|CUBLAS_STATUS_|CUDNN_STATUS_|device-side assert/i.test(e) && !/out of memory/i.test(e);
+}
+
 /** The one long-lived Chatterbox process (the model loads once, ~30 s). */
-export function startReader({ spawnImpl = spawn, python = PYTHON, script = SERVE, onExit = () => { reader = null; } } = {}) {
+export function startReader({ spawnImpl = spawn, python = PYTHON, script = SERVE, onExit = () => { reader = null; }, log = console } = {}) {
   const child = spawnImpl(python, [script], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = [];
-  let ready, readyFail;
+  let ready, readyFail, dead = false;
   const readyP = new Promise((res, rej) => { ready = res; readyFail = rej; });
+  readyP.catch(() => {}); // a reader nobody waited on yet can still exit
+  // Once, whichever comes first (a fatal answer or the exit): the shared slot is cleared only for this reader, so a
+  // late exit never clears the fresh one that replaced it.
+  const gone = () => { if (!dead) { dead = true; onExit(); } };
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     let m; try { m = JSON.parse(line); } catch { return; }
     if (m.ready) { ready(m); return; }
     if (typeof m.ok !== 'boolean') return; // only our answers
     const w = waiting.shift(); if (w) w(m);
+    if (!m.ok && !dead && cudaFatal(m.error)) {
+      log.log('  Voice reader: the graphics card crashed inside it; it reloads on the next line');
+      gone();
+      try { child.kill(); } catch { /* */ }
+    }
   });
   child.stderr.on('data', () => {}); // model download progress etc.
-  child.on('exit', (code) => { readyFail(new Error('reader exited ' + code)); while (waiting.length) waiting.shift()({ ok: false, error: 'reader stopped' }); onExit(); });
+  child.stdin.on('error', () => {}); // writing to a reader that just died must not take the Oracle down
+  child.on('exit', (code) => { readyFail(new Error('reader exited ' + code)); while (waiting.length) waiting.shift()({ ok: false, error: 'reader stopped' }); gone(); });
   return {
     ready: readyP,
-    say(text, voice, out, opts = {}) { return new Promise((res) => { waiting.push(res); child.stdin.write(JSON.stringify({ ...opts, text, voice, out }) + '\n'); }); },
+    say(text, voice, out, opts = {}) {
+      return new Promise((res) => {
+        if (dead) { res({ ok: false, error: 'reader stopped' }); return; }
+        waiting.push(res); child.stdin.write(JSON.stringify({ ...opts, text, voice, out }) + '\n');
+      });
+    },
     stop() { try { child.kill(); } catch { /* */ } },
   };
 }
