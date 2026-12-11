@@ -13,6 +13,7 @@ import { DATA_DIR, ROOT, config } from './config.js';
 import { workerGet } from './knowledge.js';
 import { waitingBranches, centralDay } from './briefing-extras.js';
 import { checkTvWake } from './tv-wake.js';
+import { checkPushHealth } from './push-health.js';
 
 const run = promisify(execFile);
 export const STATE_JSON = path.join(DATA_DIR, 'system-state.json');
@@ -143,6 +144,7 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   try { out.memory = memoryDrift(memoryDirs); } catch (e) { out.problems.push(`memory folders: ${e.message}`); }
   // The morning TV wake-up (12/11: cut off silently almost every morning since 11/06)
   out.tvWake = checkTvWake(path.join(dataDir, 'roku-wake.log'), now);
+  out.phonePush = checkPushHealth(path.join(dataDir, 'push-horace.jsonl'));
   return out;
 }
 
@@ -172,6 +174,7 @@ export function attention(s) {
     if (n) out.push(`The two Claude memory folders have drifted (${n} file${n === 1 ? '' : 's'}: ${[...m.differ, ...m.onlyA, ...m.onlyB].slice(0, 5).join(', ')}${n > 5 ? ' …' : ''}); every session should see the same notes.`);
   }
   if (s.tvWake?.words) out.push(s.tvWake.words);
+  if (s.phonePush?.status === 'nophone' && s.phonePush.words) out.push(s.phonePush.words);
   for (const p of s.problems || []) out.push(`Couldn't check: ${p}.`);
   return out;
 }
@@ -204,6 +207,8 @@ export function renderSystemState(s) {
   const m = s.memory;
   if (m) L.push(`- Memory folders: ${m.onlyA.length + m.onlyB.length + m.differ.length ? `drifted (differ: ${m.differ.join(', ') || 'none'}; only Wolf Hall side: ${m.onlyA.join(', ') || 'none'}; only Windows side: ${m.onlyB.join(', ') || 'none'})` : `in sync (${m.files} files)`}`);
   const tv = s.tvWake;
+  const pp = s.phonePush;
+  if (pp && pp.status !== 'none') L.push(`- Your phone's notifications: ${pp.status === 'ok' ? `working (last taken ${String(pp.lastOkAt).slice(0, 10)})` : `no working phone since ${String(pp.lastOkAt || pp.since).slice(0, 10)}`}`);
   if (tv && tv.status !== 'none') L.push(`- TV wake-up: ${tv.status === 'ok' ? `worked ${tv.day}` : tv.status === 'running' ? 'running now' : tv.words}`);
   return L.join('\n');
 }

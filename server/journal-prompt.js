@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MDIR, journalEntries } from './morpheus.js';
 import { WORKER_URL, workerKey, workerGet } from './knowledge.js';
+import { pushOutcome, recorderFor } from './push-health.js';
 
 const TZ = 'America/Chicago';
 export const STATE = () => path.join(MDIR, 'evening-prompt.json');
@@ -122,12 +123,13 @@ export async function eveningJournalPrompt({ now = new Date(), morning, push, to
 }
 
 /** Push to Horace's phones as "Morpheus" (POST /push/send with the master key, like the sign-in watch). */
-export async function pushMorpheus(body, { fetchImpl = fetch, key = workerKey } = {}) {
+export async function pushMorpheus(body, { fetchImpl = fetch, key = workerKey, record = recorderFor(fetchImpl) } = {}) {
   const r = await fetchImpl(WORKER_URL + '/push/send', {
     method: 'POST', headers: { 'X-Worker-Key': key(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ person: 'Horace', title: 'Morpheus', body }), signal: AbortSignal.timeout(30000),
   });
   let j = null; try { j = await r.json(); } catch { /* not JSON */ }
+  record({ from: 'Morpheus', outcome: pushOutcome(r.ok, j), sent: j?.sent || 0 });
   return { ok: r.ok && !!j?.ok, sent: j?.sent || 0, error: j?.error || (r.ok ? null : `HTTP ${r.status}`) };
 }
 

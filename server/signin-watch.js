@@ -8,6 +8,7 @@ import { state } from './store.js';
 import { config } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { windowsNotify } from './notify.js';
+import { pushOutcome, recorderFor } from './push-health.js';
 
 export const SIGNIN_CHECKS = [
   { name: 'Cloudflare', cmd: 'npx wrangler whoami' },
@@ -38,12 +39,13 @@ export function signinMessage(out) {
 }
 
 /** POST /push/send to Horace's phones (the master key, the same route as scripts/notify-update.sh). */
-export async function pushHorace(body, { fetchImpl = fetch, key = workerKey, title = 'Deploy sign-in' } = {}) {
+export async function pushHorace(body, { fetchImpl = fetch, key = workerKey, title = 'Deploy sign-in', record = recorderFor(fetchImpl) } = {}) {
   const r = await fetchImpl(WORKER_URL + '/push/send', {
     method: 'POST', headers: { 'X-Worker-Key': key(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ person: 'Horace', title, body }), signal: AbortSignal.timeout(30000),
   });
   let j = null; try { j = await r.json(); } catch { /* not JSON */ }
+  record({ from: title, outcome: pushOutcome(r.ok, j), sent: j?.sent || 0 }); // 12/11: does his phone still take them?
   return { ok: r.ok && !!j?.ok, sent: j?.sent || 0, error: j?.error || (r.ok ? null : `HTTP ${r.status}`) };
 }
 

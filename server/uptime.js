@@ -15,6 +15,7 @@ import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { windowsNotify } from './notify.js';
+import { pushOutcome, recorderFor } from './push-health.js';
 
 export const SITE_URL = 'https://thriving-brigadeiros-fe0954.netlify.app/';
 // A tiny always-up page (HTTP 204) that tells "Wolf Hall is down" apart from "the house internet is down".
@@ -155,12 +156,13 @@ export function noticeText(n, now = new Date()) {
 }
 
 /** Push to Horace's phones only, through the worker. Resolves true when at least one phone took it. */
-export async function pushHorace(text, { fetchImpl = fetch, key = workerKey } = {}) {
+export async function pushHorace(text, { fetchImpl = fetch, key = workerKey, record = recorderFor(fetchImpl) } = {}) {
   const r = await fetchImpl(WORKER_URL + '/push/send', {
     method: 'POST', headers: { 'X-Worker-Key': typeof key === 'function' ? key() : key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ person: 'Horace', title: 'Wolf Hall uptime', body: text.slice(0, 300) }), signal: AbortSignal.timeout(30000),
   });
   const j = await r.json().catch(() => ({}));
+  record({ from: 'Wolf Hall uptime', outcome: pushOutcome(r.ok, j), sent: j?.sent || 0 });
   if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return (j.sent || 0) > 0;
 }
