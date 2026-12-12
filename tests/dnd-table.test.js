@@ -276,3 +276,13 @@ test('the key is read from the first key file that has one', () => {
     assert.throws(() => readKey([path.join(dir, 'none')]), /no Wolf Hall worker key/);
   } finally { if (saved !== undefined) process.env.WOLF_HALL_WORKER_KEY = saved; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('only a real dnd-act run wakes the narrator, not a grep or read that names it (12/12 Cloudflare alert)', async () => {
+  const { isDndRelay } = await import('../server/dnd-table.js');
+  assert.equal(isDndRelay('Run: bash scripts/dnd-act.sh "I swing" --who Rumble'), true);
+  assert.equal(isDndRelay('Run: cd ~/wt/wh-dnd && bash scripts/dnd-act.sh --state'), true);
+  assert.equal(isDndRelay('Run: grep -rn "dnd-act" tests/*.js'), false);
+  assert.equal(isDndRelay('Read /home/x/wt/wh-dnd/scripts/dnd-act.sh'), false);
+  assert.equal(isDndRelay('Run: git status  # ?? scripts/dnd-act.sh'), false);
+  assert.equal(isDndRelay(undefined), false);
+});

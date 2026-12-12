@@ -38,6 +38,12 @@ export function readKey(files = keyFiles()) {
   throw new Error('no Wolf Hall worker key (.worker-key)');
 }
 
+/** True only when she actually runs a move ("Run: bash scripts/dnd-act.sh ..."). A grep or read that merely names the
+ *  script must not wake the narrator: on 12/12 that kept it polling GET /dnd/state all morning (Cloudflare 75% alert). */
+export function isDndRelay(text) {
+  return /^Run: (?:cd \S+ (?:&&|;) )?bash \S*dnd-act\.sh\b/.test(String(text || ''));
+}
+
 /** "Serena rolls 16." A natural 20 or 1 is called out. */
 export function rollSpeech(e) {
   const who = String(e.who || '').trim() || 'Someone';

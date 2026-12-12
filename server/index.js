@@ -48,7 +48,7 @@ import { handleCrewBoard } from './crew-board.js';
 import { handleBooth } from './voice-booth.js';
 import { notepad } from './notepad.js';
 import { ideas } from './ideas.js';
-import { dndTable } from './dnd-table.js';
+import { dndTable, isDndRelay } from './dnd-table.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
 // folder git doesn't ignore, stops the Oracle here, before anything starts.
@@ -417,7 +417,7 @@ const pcClients = new Set(); // clientIds of Oracle pages on Horace's PC (her fa
 const face = process.env.ORACLE_FACE === '0' ? null : createFaceLink({ onEvent: (e) => broadcastTo(channels.oracle, e) });
 const broadcast = (event) => {
   // D&D (12/12): when she relays a move herself, the narrator watches the game so the DM's answer is spoken in his voice.
-  if (event.type === 'activity' && /dnd-act\.sh/.test(String(event.text || ''))) dndTable.nudge();
+  if (event.type === 'activity' && isDndRelay(event.text)) dndTable.nudge();
   if (face && event.type === 'busy' && pcClients.size) { if (event.busy) face.state('thinking'); else face.settle(); }
   if (face && event.type === 'say_part' && event.origin && pcClients.has(event.origin) && face.ready()) return; // her face voices the whole reply
   if (face && event.type === 'say' && event.origin && pcClients.has(event.origin) && face.say(event.text)) event = { ...event, face: true };

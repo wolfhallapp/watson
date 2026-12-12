@@ -125,7 +125,7 @@ export async function processTts({ fetcher = ttsFetch, getReader = sharedReader,
 }
 
 let started = false;
-export function startCookVoice({ every = 3000 } = {}) {
+export function startCookVoice({ every = 10000 } = {}) { // 10 s (was 3 s): ~8.6k worker calls a day instead of ~29k (Cloudflare 75% alert, 12/12)
   if (started || process.env.WATSON_COOKVOICE === 'off') return false;
   if (!helperKey()) return false;
   if (!fs.existsSync(PYTHON)) { console.log('  Cook voice: off (no Chatterbox environment at ~/tts/.venv yet).'); return false; }
@@ -137,6 +137,6 @@ export function startCookVoice({ every = 3000 } = {}) {
     catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[cookvoice]', e.message); }
     finally { busy = false; }
   }, every);
-  console.log('  Cook voice: on (Chatterbox on the GPU, checks every 3s).');
+  console.log('  Cook voice: on (Chatterbox on the GPU, checks every 10s).');
   return true;
 }
