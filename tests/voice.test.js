@@ -36,7 +36,7 @@ test('speakable text drops code, links and markdown', () => {
   assert.ok(!said.includes('**'));
   assert.ok(!said.includes('https://'));
   assert.ok(said.includes('code is on screen'));
-  assert.ok(toSpeakable('word '.repeat(400)).join(' ').endsWith('The rest is on screen.'));
+  assert.ok(toSpeakable('word '.repeat(600)).join(' ').endsWith('The rest is on screen.'));
 });
 
 test('the Architect page wakes on "Architect", not "Oracle"', () => {

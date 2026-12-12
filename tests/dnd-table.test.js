@@ -147,17 +147,17 @@ function floatWav(samples, rate = 20640) {
   return b;
 }
 
-test('the DM voice: a cavern tail is added, the WAV stays valid, nothing clips', () => {
+test('the DM voice: a short tail is added (no echo since 12/12), the WAV stays valid, nothing clips', () => {
   const rate = 20640, n = rate; // one second of a 150 Hz tone
   const wav = floatWav(Array.from({ length: n }, (_, i) => 0.3 * Math.sin(2 * Math.PI * 150 * i / rate)), rate);
   const out = dungeon(wav);
   const frames = (out.length - 44) / 4;
-  assert.equal(frames, n + Math.round(1.3 * rate));
+  assert.equal(frames, n + Math.round(0.25 * rate));
   assert.equal(out.readUInt32LE(40), frames * 4);
   assert.equal(out.readUInt32LE(4), 36 + frames * 4);
-  let tail = 0, peak = 0;
-  for (let i = 0; i < frames; i++) { const v = out.readFloatLE(44 + i * 4); peak = Math.max(peak, Math.abs(v)); if (i > n + rate * 0.1 && i < n + rate * 0.5) tail += v * v; }
-  assert.ok(tail > 0.01, 'the echo rings on after the words stop');
+  let tail = 0, body = 0, peak = 0;
+  for (let i = 0; i < frames; i++) { const v = out.readFloatLE(44 + i * 4); peak = Math.max(peak, Math.abs(v)); if (i > n + rate * 0.05 && i < n + rate * 0.2) tail += v * v; else if (i > rate * 0.2 && i < rate * 0.8) body += v * v; }
+  assert.ok(tail / (0.15 * rate) < 0.05 * body / (0.6 * rate), 'only the faint drone is left after the words stop: no echo (Horace 12/12)');
   assert.ok(peak < 1);
   assert.deepEqual(dungeon(Buffer.from('not a wav')), Buffer.from('not a wav'));
   assert.ok(KOKORO_VOICES.some((v) => 'kk:' + v.id === DM_VOICE), 'the DM voice is a known Kokoro voice spec');
