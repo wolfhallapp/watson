@@ -20,6 +20,8 @@ test('crew cards: newest first, each with its latest status', () => {
   ].join('\n') + '\n');
   assert.deepEqual(crewCards(f).map((c) => [c.id, c.owner, c.status]), [['b', 'Ghost', 'open'], ['a', 'Mifune', 'done']]);
   assert.deepEqual(crewCards(path.join(dir, 'missing.jsonl')), []);
+  fs.appendFileSync(f, w('5', 'write', 'c', { title: 'Third', owner: 'Keymaster', status: 'running' }) + '\n');
+  assert.deepEqual(crewCards(f, 4, 256 * 1024, { active: true }).map((c) => c.id), ['c']);
 });
 
 test('next reminders: only future ones, soonest first, at most three', () => {

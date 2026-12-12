@@ -464,8 +464,8 @@ async function wallLoad() {
     skyIcon(w.weather?.ok ? w.weather.text : '');
     $('wall-she').innerHTML = `<span class="wall-dot ${esc(w.she?.kind)}"></span><span>${esc(w.she?.text || '')}</span>`;
     $('wall-crew').innerHTML = (w.crew || []).length
-      ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.status)}, ${esc(c.title)}</span></li>`).join('')
-      : '<li class="wall-sub">None yet</li>';
+      ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.title)}</span></li>`).join('')
+      : '<li class="wall-sub">Nobody\'s on a job right now</li>';
     $('wall-next').innerHTML = (w.next || []).length
       ? w.next.map((n) => `<li title="${esc(n.text)}"><span>${esc(whenText(n.due))}: ${esc(n.text)}</span></li>`).join('')
       : '<li class="wall-sub">No reminders</li>';

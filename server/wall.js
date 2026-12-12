@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { houseWeather } from './weather.js';
 
-/** The newest crew cards from crew\board-outbox.jsonl, each with its latest status. */
-export function crewCards(file, n = 4, bytes = 256 * 1024) {
+/** The newest crew cards from crew\board-outbox.jsonl, each with its latest status. active: only jobs still running. */
+export function crewCards(file, n = 4, bytes = 256 * 1024, { active = false } = {}) {
   let text = '';
   try {
     const size = fs.statSync(file).size, start = Math.max(0, size - bytes);
@@ -22,7 +22,8 @@ export function crewCards(file, n = 4, bytes = 256 * 1024) {
     if (e.op === 'write') { cards.delete(id); cards.set(id, { id, title: e.value.title || id, owner: e.value.owner || '', status: e.value.status || 'open', at: e.at }); }
     else if (was) Object.assign(was, { status: e.value.status || was.status, at: e.at });
   }
-  return [...cards.values()].slice(-n).reverse();
+  const list = [...cards.values()];
+  return (active ? list.filter((c) => c.status === 'running') : list).slice(-n).reverse();
 }
 
 /** The next few reminders still to come. */
@@ -61,7 +62,8 @@ export async function wallState({ crewDir, reminders = [], busy = false, approva
     at: now.toISOString(),
     weather: await weatherNow(getWeather, now.getTime()),
     she: herState({ busy, approvals }),
-    crew: crewDir ? crewCards(path.join(crewDir, 'board-outbox.jsonl')) : [],
+    // Horace 12/12: the wall shows only what the crew is working on right now, not finished jobs
+    crew: crewDir ? crewCards(path.join(crewDir, 'board-outbox.jsonl'), 6, 256 * 1024, { active: true }) : [],
     next: nextReminders(reminders, now),
   };
 }
