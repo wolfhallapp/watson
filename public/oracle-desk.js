@@ -335,6 +335,72 @@ let qTimer = null;
 $('log-q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => loadLog(), 300); });
 $('log-form').addEventListener('submit', (e) => { e.preventDefault(); loadLog(); });
 
+// ── The Ideas board (12/12): her improvement ideas as cards. Drag to reorder (top = most wanted), drag onto the
+// notepad to adopt (the server adds it there and takes it off the board). Up/down/adopt buttons do the same without a mouse.
+const ideasBox = $('ideas');
+let ideaList = [];
+function renderIdeas(list) {
+  if (!ideasBox) return;
+  ideaList = list;
+  const r = R();
+  const n = $('ideas-count');
+  if (n) { n.textContent = list.length; n.hidden = !list.length; }
+  ideasBox.innerHTML = list.length ? list.map((x, i) => `
+    <li class="idea" draggable="true" data-id="${r.esc(x.id)}">
+      <div class="idea-main"><b>${r.esc(x.title)}</b>${x.note ? `<small>${r.esc(x.note)}</small>` : ''}</div>
+      <span class="idea-tag" data-tag="${r.esc(String(x.tag || '').toLowerCase())}">${r.esc(x.tag || '')}</span>
+      <span class="idea-btns">
+        <button type="button" class="link" data-idea="up" title="Higher" aria-label="Move up"${i === 0 ? ' disabled' : ''}>▲</button>
+        <button type="button" class="link" data-idea="down" title="Lower" aria-label="Move down"${i === list.length - 1 ? ' disabled' : ''}>▼</button>
+        <button type="button" class="link" data-idea="adopt" title="Put it on the notepad" aria-label="Adopt onto the notepad">✎</button>
+      </span>
+    </li>`).join('') : '<li class="empty">No ideas yet</li>';
+}
+if (ideasBox) {
+  let dragId = null;
+  const clearMarks = () => ideasBox.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  ideasBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-idea]');
+    const id = b?.closest('.idea')?.dataset.id;
+    if (!id) return;
+    if (b.dataset.idea === 'adopt') send({ type: 'ideas_adopt', id });
+    else send({ type: 'ideas_move', id, to: b.dataset.idea });
+  });
+  ideasBox.addEventListener('dragstart', (e) => {
+    const li = e.target.closest?.('.idea');
+    if (!li) return;
+    dragId = li.dataset.id;
+    e.dataTransfer.setData('text/x-idea', dragId);
+    e.dataTransfer.effectAllowed = 'move';
+    li.classList.add('dragging');
+  });
+  ideasBox.addEventListener('dragend', () => { ideasBox.querySelector('.dragging')?.classList.remove('dragging'); clearMarks(); $('notepad')?.classList.remove('drop-ok'); dragId = null; });
+  ideasBox.addEventListener('dragover', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const li = e.target.closest('.idea');
+    clearMarks();
+    if (li && li.dataset.id !== dragId) { const box = li.getBoundingClientRect(); li.classList.add(e.clientY < box.top + box.height / 2 ? 'drop-before' : 'drop-after'); }
+  });
+  ideasBox.addEventListener('drop', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const li = ideasBox.querySelector('.drop-before, .drop-after');
+    if (!li) return clearMarks();
+    const order = ideaList.map((x) => x.id).filter((x) => x !== dragId);
+    const at = order.indexOf(li.dataset.id) + (li.classList.contains('drop-after') ? 1 : 0);
+    clearMarks();
+    send({ type: 'ideas_move', id: dragId, to: at + 1 });
+  });
+  // The notepad takes an idea dropped on it.
+  const pad = $('notepad');
+  if (pad) {
+    pad.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; pad.classList.add('drop-ok'); });
+    pad.addEventListener('dragleave', (e) => { if (!pad.contains(e.relatedTarget)) pad.classList.remove('drop-ok'); });
+    pad.addEventListener('drop', (e) => { if (!dragId) return; e.preventDefault(); pad.classList.remove('drop-ok'); send({ type: 'ideas_adopt', id: dragId }); });
+  }
+}
+
 // ── Events from her (via app.js) ──
 window.addEventListener('agent:event', (e) => {
   const ev = e.detail;
@@ -345,10 +411,12 @@ window.addEventListener('agent:event', (e) => {
       for (const s of ev.screens || []) addItem(s, { fresh: false });
       tasks = ev.tasks || []; renderTasks();
       applyLook(ev.look || null);
+      renderIdeas(ev.ideas || []);
       break;
     case 'screen': addItem(ev); if (!matchMedia('(min-width: 1100px)').matches && document.body.dataset.view === 'chat') $('desk-count-m').classList.add('ping'); break;
     case 'desk_done': removeItem(ev.id); break;
     case 'tasks': tasks = ev.tasks || []; renderTasks(); break;
+    case 'ideas': renderIdeas(ev.items || []); break;
     case 'look': applyLook(ev.look || null); break;
     case 'say': case 'heard': if ($('tab-log').classList.contains('active')) refreshLogSoon(); break;
   }

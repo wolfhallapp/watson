@@ -47,6 +47,7 @@ import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
 import { handleBooth } from './voice-booth.js';
 import { notepad } from './notepad.js';
+import { ideas } from './ideas.js';
 import { dndTable } from './dnd-table.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
@@ -587,7 +588,7 @@ wss.on('connection', (ws, req) => {
         canApprove: fromPc,
         screens: ch.screens.map((s) => ({ ...s, id: screenId(s) })),
         reminders: reminders.all().filter((r) => !r.fired),
-        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get(), dnd: dndTable.status(), notepad: notepad.items() } : {}),
+        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get(), dnd: dndTable.status(), notepad: notepad.items(), ideas: ideas.items() } : {}),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
         ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),
@@ -697,6 +698,23 @@ wss.on('connection', (ws, req) => {
         break;
       }
       case 'dnd_table': if (ch.key === 'oracle') dndTable.setTable(!!msg.on, msg.on ? 'Taking you to the table.' : 'Leaving the table. I\'m back with you, Neo.'); break;
+      // The Ideas board (12/12): he drags a card to set its priority, or onto the notepad to adopt it.
+      case 'ideas_move': case 'ideas_adopt': {
+        if (ch.key !== 'oracle') break;
+        try {
+          const id = String(msg.id || '');
+          if (msg.type === 'ideas_move') ideas.apply({ action: 'move', id, to: msg.to });
+          else {
+            const card = ideas.items().find((x) => x.id === id);
+            if (!card) throw new Error('That idea is not on the board any more.');
+            const np = notepad.apply({ action: 'add', text: card.note ? `${card.title}: ${card.note}` : card.title });
+            ideas.apply({ action: 'remove', id });
+            broadcastTo(ch, { type: 'notepad', items: np.items });
+          }
+          broadcastTo(ch, { type: 'ideas', items: ideas.items() });
+        } catch (e) { ws.send(JSON.stringify({ type: 'notice', text: `Ideas: ${e.message}` })); broadcastTo(ch, { type: 'ideas', items: ideas.items() }); }
+        break;
+      }
       case 'look_reset': if (ch.key === 'oracle') { desk.look.reset('horace'); broadcastTo(ch, { type: 'look', look: null }); } break;
       case 'ping': ws.send('{"type":"pong"}'); break;
       case 'voicelog': saveVoiceLog(ws.clientId, req.headers['user-agent'], msg.events); break;

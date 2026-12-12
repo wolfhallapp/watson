@@ -16,6 +16,7 @@ import { recentUtterances } from './utterances.js';
 import { desk } from './desk.js';
 import { dndTable } from './dnd-table.js';
 import { notepad } from './notepad.js';
+import { ideas } from './ideas.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -62,6 +63,27 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           try {
             const r = notepad.apply(change);
             if (change.action !== 'view') send({ type: 'notepad', items: r.items });
+            return text(r.said);
+          } catch (e) { return text(e.message); }
+        },
+      ),
+      tool(
+        'ideas',
+        'The Ideas board, small cards under the notepad on his Oracle page (12/12). Add improvement ideas you have, about yourself or anything in his life and apps (Wolf Hall, the home, the kids, his work), without being asked, '
+          + 'when one comes to you; keep the title short (a few words), an optional one-line note, and a tag like "Oracle", "Wolf Hall" or "Home". '
+          + 'He reorders them on the page by dragging (top = most wanted) and drags one onto the notepad to adopt it. n is the card number (1 = top). view reads the board back. Max 40 cards.',
+        {
+          action: z.enum(['add', 'edit', 'remove', 'move', 'view']),
+          title: z.string().optional().describe('For add and edit: the idea, a few words'),
+          note: z.string().optional().describe('Optional one-line note'),
+          tag: z.string().optional().describe('Short tag, e.g. Oracle, Wolf Hall, Home'),
+          n: z.number().int().optional().describe('Card number (1 = top). On add: insert at this position'),
+          to: z.union([z.enum(['up', 'down', 'top', 'bottom']), z.number().int()]).optional().describe('For move'),
+        },
+        async (change) => {
+          try {
+            const r = ideas.apply(change);
+            if (change.action !== 'view') send({ type: 'ideas', items: r.items });
             return text(r.said);
           } catch (e) { return text(e.message); }
         },
