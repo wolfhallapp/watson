@@ -425,3 +425,11 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
 .dnd-say { color: #e8b9a8; font-size: 13px; flex: 1 1 220px; }
 @keyframes dnd-pulse { 50% { opacity: .35; } }
 .msg.dm { align-self: flex-start; background: rgba(60, 8, 12, .8); border: 1px solid rgba(176, 65, 62, .45); color: #ffe6d9; font-style: italic; white-space: pre-wrap; }
+
+/* The live notepad (12/12) */
+.notepad { margin: 8px 16px 4px; padding: 10px 12px; background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--line); border-radius: var(--radius); flex: none; max-height: 34vh; overflow: auto; }
+.notepad-list { margin: 2px 0 0; padding-left: 22px; display: grid; gap: 4px; color: var(--text); font-size: 14.5px; line-height: 1.35; }
+.notepad-list li::marker { color: var(--accent); font-weight: 600; }
+.notepad-list li.done { color: var(--muted); text-decoration: line-through; }
+.notepad-list li.fresh { animation: note-in 1.6s ease-out; }
+@keyframes note-in { from { background: rgba(231, 182, 100, .22); } to { background: transparent; } }

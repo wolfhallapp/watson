@@ -338,7 +338,7 @@ export class Voice {
     // Already talking (12/12): a sentence that streams in now gets its audio made while the current one plays, so there's
     // no gap between them ("that gap is a little too unnatural").
     const nx = this.queue[0], nvid = nx && this.#voiceFor(nx);
-    if (nx && nvid && !nx.audio) { nx.audio = this.#fetchAudio(nx.text, nvid, nx.rate); nx.audio.catch(() => {}); }
+    if (nx && nvid && !nx.audio && !this.external) { nx.audio = this.#fetchAudio(nx.text, nvid, nx.rate); nx.audio.catch(() => {}); }
   }
   #otherVoice(v) { return v && this.cloud && this.audio && !this.dmOff ? v : null; }
   /** The server voice for one queued item: its own (the DM's) when it has one, else hers. */

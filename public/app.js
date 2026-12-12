@@ -209,6 +209,23 @@ function beep(freq = 880, ms = 90, vol = 0.05) {
   } catch {}
 }
 
+// ── The live notepad (12/12): she jots what you two decide; it's numbered so he can say "scratch number 2" ──
+let notepadIds = new Set();
+function renderNotepad(items = [], live = false) {
+  const box = $('notepad'), list = $('notepad-list');
+  if (!box || !list) return;
+  box.hidden = !items.length;
+  list.innerHTML = '';
+  for (const it of items) {
+    const li = document.createElement('li');
+    li.textContent = it.text;
+    if (it.done) li.classList.add('done');
+    if (live && !notepadIds.has(it.id)) li.classList.add('fresh'); // a new note glows for a moment
+    list.append(li);
+  }
+  notepadIds = new Set(items.map((i) => i.id));
+}
+
 // ── Conversation UI ──
 function addMsg(role, text, at) {
   const li = document.createElement('li');
@@ -596,6 +613,7 @@ function onEvent(ev) {
       if ($('screen')) $('screen').innerHTML = ev.screens?.length ? '' : `<p class="empty">Diffs, code and lists ${P.name} shows you will appear here.</p>`;
       for (const s of ev.screens || []) addScreen(s, { quiet: true });
       canApprove = ev.canApprove !== false;
+      if (ev.notepad) renderNotepad(ev.notepad);
       if (ev.face) renderFace(ev.face);
       approvals = ev.approvals || [];
       showApproval();
@@ -631,6 +649,7 @@ function onEvent(ev) {
     case 'say_part': // a finished sentence of a reply still being written (12/12): speak it now; the 'say' brings the rest
       if (!ev.face && shouldSpeakFor(ev.origin)) voice.speak(ev.text);
       break;
+    case 'notepad': renderNotepad(ev.items, true); break;
     case 'face_status': renderFace(ev); break;
     case 'face_spoken': faceDone(); break;
     case 'face_fallback': // her face left mid-reply (Tank turn, a guard, lite): the page says the rest

@@ -46,6 +46,7 @@ import { wallState } from './wall.js';
 import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
 import { handleBooth } from './voice-booth.js';
+import { notepad } from './notepad.js';
 import { dndTable } from './dnd-table.js';
 
 // Her self (Oracle front door step 2): data/oracle-self, git-ignored. A core that changed without Horace's re-sign, or a
@@ -586,7 +587,7 @@ wss.on('connection', (ws, req) => {
         canApprove: fromPc,
         screens: ch.screens.map((s) => ({ ...s, id: screenId(s) })),
         reminders: reminders.all().filter((r) => !r.fired),
-        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get(), dnd: dndTable.status() } : {}),
+        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get(), dnd: dndTable.status(), notepad: notepad.items() } : {}),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
         ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),

@@ -15,6 +15,7 @@ import { CREW, SUBRUN_OK, crewHandoff, weekPctFromState } from './crew.js';
 import { recentUtterances } from './utterances.js';
 import { desk } from './desk.js';
 import { dndTable } from './dnd-table.js';
+import { notepad } from './notepad.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -44,6 +45,25 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           if (action !== 'status') dndTable.setTable(action === 'on', action === 'on' ? 'Taking you to the table.' : null);
           const st = dndTable.status();
           return text(`Table mode is ${st.on ? 'ON' : 'off'}.${st.heroes.length ? ` Heroes: ${st.heroes.join(', ')}.` : ''} Narrator ${st.watching ? 'watching the game' : 'idle'}.`);
+        },
+      ),
+      tool(
+        'notepad',
+        'The live notepad, a panel on his Oracle page that stays between conversations (12/12). While you two talk something through, jot each decision, to-do or idea as it comes up (short, a few words each), without being asked. '
+          + 'He edits it by voice: "scratch that" = remove with no n (the newest); "move that up" = move; "check that off" = done; "change number 2 to ..." = edit. n is the number shown on the panel (1 = top). '
+          + 'view reads it back. clear wipes it only when he asks; clear_done drops checked-off items.',
+        {
+          action: z.enum(['add', 'edit', 'remove', 'done', 'undone', 'move', 'clear_done', 'clear', 'view']),
+          text: z.string().optional().describe('For add and edit: the note, short'),
+          n: z.number().int().optional().describe('Item number (1 = top). Omit on remove/done for the newest. On add: insert at this position'),
+          to: z.union([z.enum(['up', 'down', 'top', 'bottom']), z.number().int()]).optional().describe('For move'),
+        },
+        async (change) => {
+          try {
+            const r = notepad.apply(change);
+            if (change.action !== 'view') send({ type: 'notepad', items: r.items });
+            return text(r.said);
+          } catch (e) { return text(e.message); }
         },
       ),
       tool(
