@@ -158,10 +158,11 @@ function deepen(wav, factor) {
   return b;
 }
 // The Dungeon Master's cavern (12/12): no ffmpeg or sox on this PC, so it's done here on the 32-bit float WAV.
-// A Freeverb-style reverb (8 damped combs + 4 allpasses) for the stone hall, two slow echoes off the far wall,
+// A Freeverb-style reverb (8 damped combs + 4 allpasses) for the stone hall, two slow echoes off the far wall
+// (kept light since 12/12: Horace wanted more bass and less echo), a bass boost,
 // and a faint low drone (A1 with its fifth and octave, breathing slowly) under the voice. A tail is added so the
 // echo dies away instead of being cut off. Deterministic: the same words always come out the same.
-export function dungeon(wav, { wet = 0.32, room = 0.86, damp = 0.35, echo = 0.2, drone = 0.035, tailSec = 1.3 } = {}) {
+export function dungeon(wav, { wet = 0.14, room = 0.8, damp = 0.45, echo = 0.07, drone = 0.035, bass = 0.9, tailSec = 0.8 } = {}) {
   const b = Buffer.from(wav);
   if (b.length < 48 || b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(20) !== 3 || b.readUInt16LE(34) !== 32 || b.readUInt16LE(22) !== 1) return b;
   const rate = b.readUInt32LE(24), start = 44, n = Math.floor((b.length - start) / 4);
@@ -173,8 +174,10 @@ export function dungeon(wav, { wet = 0.32, room = 0.86, damp = 0.35, echo = 0.2,
   const alls = [556, 441, 341, 225].map((d) => ({ buf: new Float32Array(Math.max(1, Math.round(d * scale))), i: 0 }));
   const taps = [[0.38, echo], [0.76, echo * 0.45]].map(([s, g]) => [Math.round(s * rate), g]);
   const out = new Float32Array(total);
-  let echoLp = 0;
+  let echoLp = 0, bassLp = 0;
+  const bassA = 1 - Math.exp(-2 * Math.PI * 170 / rate); // a low shelf under 170 Hz: more chest in his voice (Horace 12/12)
   for (let i = 0; i < total; i++) {
+    bassLp += (x[i] - bassLp) * bassA;
     const inp = (i >= pre ? x[i - pre] : 0) * 0.015;
     let r = 0;
     for (const c of combs) {
@@ -193,7 +196,7 @@ export function dungeon(wav, { wet = 0.32, room = 0.86, damp = 0.35, echo = 0.2,
     let e = 0;
     for (const [d, g] of taps) if (i >= d) e += x[i - d] * g;
     echoLp += (e - echoLp) * 0.25; // the far wall swallows the highs
-    out[i] = x[i] * 0.9 + r * wet * 3 + echoLp;
+    out[i] = x[i] * 0.85 + bassLp * bass + r * wet * 3 + echoLp;
   }
   // The drone: quiet, fades in, breathes on a slow swell, and fades out over the tail.
   const fadeIn = 0.4 * rate, fadeOut = tailSec * rate;
