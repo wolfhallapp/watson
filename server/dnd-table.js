@@ -132,6 +132,22 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
     timer = setTimer(() => { timer = null; poll().finally(() => schedule()); }, wait);
   }
 
+  /** Speak the new lines in a game state (from GET /dnd/state or a POST /dnd/act reply). Returns the speech items sent. */
+  function speakNew(state) {
+    const h = heroesOf(state);
+    if (h.length) heroes = h;
+    const r = takeNew(state?.log, mem, { since: watchFrom });
+    mem = r.mem;
+    if (r.fresh.length) { lastActivity = now(); fastUntil = Math.max(fastUntil, now() + FAST_FOR_MS); }
+    const items = toSpeech(r.fresh);
+    for (const it of items) {
+      broadcast(it.kind === 'dm' ? { type: 'dnd_say', kind: 'dm', id: it.id, text: it.text, voice: dmVoice(), speed: DM_SPEED } : { type: 'dnd_say', kind: 'roll', text: it.text });
+    }
+    if (r.fresh.length || !saved.mem) { save(); saved.mem = mem; }
+    if (on && now() - lastActivity > TABLE_IDLE_MS) setTable(false, 'Nobody has played for 45 minutes, so I left the table.');
+    return items;
+  }
+
   /** One look at the game: speak the new lines. Returns the speech items sent (for tests). */
   async function poll() {
     if (polling) return [];
@@ -139,18 +155,7 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
     try {
       const j = await worker('GET', '/dnd/state');
       failures = 0;
-      const h = heroesOf(j.state);
-      if (h.length) heroes = h;
-      const r = takeNew(j.state?.log, mem, { since: watchFrom });
-      mem = r.mem;
-      if (r.fresh.length) { lastActivity = now(); fastUntil = Math.max(fastUntil, now() + FAST_FOR_MS); }
-      const items = toSpeech(r.fresh);
-      for (const it of items) {
-        broadcast(it.kind === 'dm' ? { type: 'dnd_say', kind: 'dm', id: it.id, text: it.text, voice: dmVoice(), speed: DM_SPEED } : { type: 'dnd_say', kind: 'roll', text: it.text });
-      }
-      if (r.fresh.length || !saved.mem) { save(); saved.mem = mem; }
-      if (on && now() - lastActivity > TABLE_IDLE_MS) setTable(false, 'Nobody has played for 45 minutes, so I left the table.');
-      return items;
+      return speakNew(j.state);
     } catch (e) {
       failures++;
       if (failures === 5) log.warn?.('  D&D narrator: GET /dnd/state keeps failing:', e.message);
@@ -185,9 +190,13 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
       busy = true; tableEvent();
       fastUntil = now() + FAST_FOR_MS;
       schedule(FAST_MS);
+      let spoke = false;
       try {
         const body = r.kind ? { kind: r.kind, ...(r.text ? { text: r.text } : {}) } : { text: r.text, who: r.who };
-        await worker('POST', '/dnd/act', body);
+        const j = await worker('POST', '/dnd/act', body);
+        // Faster (12/12): the reply already carries the game state with his answer, so speak it straight from there
+        // instead of another GET /dnd/state over Starlink.
+        if (j.state?.log) { speakNew(j.state); spoke = true; }
         return true;
       } catch (e) {
         say(`The Dungeon Master didn't answer: ${e.message}.`);
@@ -195,7 +204,7 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
       } finally {
         pending--; busy = pending > 0; tableEvent();
         lastActivity = now(); fastUntil = now() + FAST_FOR_MS;
-        await poll(); // speak his answer now, not on the next tick
+        if (!spoke) await poll(); // speak his answer now, not on the next tick
         schedule();
       }
     };

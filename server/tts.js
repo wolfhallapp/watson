@@ -224,7 +224,9 @@ async function kokoroModel() {
   if (!kokoro) {
     kokoro = (async () => {
       const { KokoroTTS } = await import('kokoro-js');
-      return KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'q8', device: 'cpu' });
+      // fp32, not q8 (12/12): on this CPU the full model is ~3x faster (a 100-character sentence 1.4 s instead of 4 s)
+      // for ~240 MB more memory. KOKORO_DTYPE overrides it.
+      return KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: process.env.KOKORO_DTYPE || 'fp32', device: 'cpu' });
     })().catch((e) => { kokoro = null; throw e; });
   }
   return kokoro;

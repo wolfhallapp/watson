@@ -226,6 +226,29 @@ test('narrator: table mode on, a move goes straight to the DM as the named hero,
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('narrator: his answer is spoken straight from the POST /dnd/act reply, with no extra GET (12/12)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dnd-'));
+  const state = { ...STATE, log: [] };
+  const { fetchImpl: base, calls } = fakeWorker(state);
+  const fetchImpl = async (url, opts) => {
+    const r = await base(url, opts);
+    if (!url.endsWith('/dnd/act')) return r;
+    return { ok: true, status: 200, json: async () => ({ ok: true, narration: 'x', state: JSON.parse(JSON.stringify(state)) }) };
+  };
+  const sent = [];
+  const t = createDndTable({ fetchImpl, key: () => 'k', file: path.join(dir, 'n.json'), setTimer: () => null, clearTimer: () => {} });
+  t.attach((e) => sent.push(e));
+  await t.handle('table mode on');
+  await t.handle('Rumble kicks the door');
+  await t.idle();
+  const at = calls.findIndex((c) => c.url.endsWith('/dnd/act'));
+  assert.equal(calls.slice(at + 1).length, 0, 'no GET /dnd/state after the move');
+  assert.deepEqual(sent.filter((e) => e.type === 'dnd_say' && e.kind !== 'oracle').map((e) => [e.kind, e.text]), [['roll', 'Rumble rolls 14.'], ['dm', 'The DM answers Rumble.']]);
+  await t.poll();
+  assert.equal(sent.filter((e) => e.kind === 'dm').length, 1, 'nothing twice');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('narrator: a failed DM turn is said in her voice, not thrown', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dnd-'));
   const sent = [];
