@@ -36,7 +36,7 @@ test('matches Wolf Hall horacePayDate() for 2026-2032', { skip: !fs.existsSync(w
   const src = fs.readFileSync(worker, 'utf8');
   const a = src.indexOf('const hpIso'), b = src.indexOf('// Every check landing from');
   assert.ok(a > 0 && b > a, 'worker payday rule not found');
-  const body = src.slice(a, b).replace(/export function/g, 'function');
+  const body = src.slice(a, b).replace(/^export\s+/gm, ''); // 12/12: the block now has export const too, not just export function
   const horacePayDate = new Function(body + '; return horacePayDate;')();
   const want = [];
   for (let y = 2025; y <= 2033; y++) for (let m = 1; m <= 12; m++) {

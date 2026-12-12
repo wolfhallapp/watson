@@ -124,6 +124,7 @@ test('trip town weather: due while away and on the leaving day, never when Away 
 });
 
 test('prepareBriefingExtras: the trip town line sits under the house line, and a miss says NWS did not answer', async () => {
+  // construct: () => null keeps the live Construct tree out of it (12/12: its Architect line made this 3 lines, not 2).
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-')), statePath = path.join(dir, 'state.json');
   const prop = { ok: true, guard: [], care: [], weather: { ok: true, alerts: [], periods: [
     { name: 'Today', startTime: '2026-11-26T06:00:00-06:00', isDaytime: true, temperature: 58, shortForecast: 'Sunny', probabilityOfPrecipitation: { value: 0 } },
@@ -138,7 +139,7 @@ test('prepareBriefingExtras: the trip town line sits under the house line, and a
   const place = async (town, o) => { towns.push(town); assert.equal(o.now, now); return { line: `🌤️ Weather in ${town} (National Weather Service): Today high 49, sunny.` }; };
   // Away: house line first, then the town, both before everything else; only GETs were asked.
   const a = mk({ ok: true, on: true, phase: 'away', leave: '2026-11-25T12:00' });
-  const lines = await prepareBriefingExtras({ get: a.get, branches: () => [], statePath, now, log: () => {}, place });
+  const lines = await prepareBriefingExtras({ construct: () => null, get: a.get, branches: () => [], statePath, now, log: () => {}, place });
   assert.match(lines[0], /^\S+ Weather at the house/);
   assert.equal(lines[1], `🌤️ Weather in ${TRIP_TOWN} (National Weather Service): Today high 49, sunny.`);
   assert.equal(lines.length, 2);
@@ -146,16 +147,16 @@ test('prepareBriefingExtras: the trip town line sits under the house line, and a
   assert.ok(a.asked.includes('/away'));
   // Away mode off: no town line and the town isn't looked up at all.
   towns.length = 0;
-  const off = await prepareBriefingExtras({ get: mk({ ok: true, on: false, phase: 'off' }).get, branches: () => [], statePath, now, log: () => {}, place });
+  const off = await prepareBriefingExtras({ construct: () => null, get: mk({ ok: true, on: false, phase: 'off' }).get, branches: () => [], statePath, now, log: () => {}, place });
   assert.equal(off.length, 1); assert.deepEqual(towns, []);
   // Due, but NWS (or the geocoder) failed: a plain line, never a gap.
   const logs = [];
-  const miss = await prepareBriefingExtras({ get: mk({ ok: true, on: true, phase: 'away' }).get, branches: () => [], statePath, now, log: (m) => logs.push(m),
+  const miss = await prepareBriefingExtras({ construct: () => null, get: mk({ ok: true, on: true, phase: 'away' }).get, branches: () => [], statePath, now, log: (m) => logs.push(m),
     place: async () => { throw new Error('api.weather.gov HTTP 503'); } });
   assert.equal(miss[1], tripWeatherUnavailable(TRIP_TOWN));
   assert.match(logs.join('\n'), /trip weather \(api\.weather\.gov HTTP 503\)/);
   // /away itself down: just skipped, like any other extra.
-  const down = await prepareBriefingExtras({ get: async (p) => { if (p === '/property') return { status: 200, body: JSON.stringify(prop) }; return { status: 500, body: '{}' }; },
+  const down = await prepareBriefingExtras({ construct: () => null, get: async (p) => { if (p === '/property') return { status: 200, body: JSON.stringify(prop) }; return { status: 500, body: '{}' }; },
     branches: () => [], statePath, now, log: () => {}, place });
   assert.equal(down.length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
