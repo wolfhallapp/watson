@@ -313,7 +313,7 @@ export const ROUTINES = [
   },
   {
     // 10/29 per Horace: use ALL the overnight usage. Runs one task at a time, again and again from 9:15 PM to
-    // 6:30 AM, whenever the usage meter allows, so the 5-hour window is spent overnight and fresh by morning.
+    // 6 AM (6:30 until 12/12), whenever the usage meter allows, so the 5-hour window is spent overnight and fresh by morning.
     key: 'nightShift',
     agent: 'night',
     fresh: true,
@@ -322,7 +322,8 @@ export const ROUTINES = [
     // 10 PM-6 AM, set in night-pace.json) replaces the one below. data/night-now can still force a daytime run.
     forceUntil: () => nightNowUntil(),
     window: () => nightPace()?.window || null,
-    hour: 21, minute: 15, untilHour: 6, untilMinute: 30,
+    // 12/12: ends at 6 AM (was 6:30), so no new run starts close to the 6:40 briefing.
+    hour: 21, minute: 15, untilHour: 6, untilMinute: 0,
     // 10/31 per Horace: always have a task running overnight. With an empty queue it picks its own improvement.
     guard: () => usageAllowsNightShift(),
     checkHelpers: true, // 11/23: a reply that ends "waiting on the reviewers" is logged in the report
@@ -357,6 +358,7 @@ export const ROUTINES = [
     key: 'morningBriefing',
     agent: 'routine', // its own throwaway conversation, so email and calendar reading don't fill the Oracle's (2026-10-30)
     fresh: true,
+    priority: true, // 12/12: goes ahead of the Night Shift and never waits on a Night Shift run (see routineBlocked)
     hour: 6, minute: 40, untilHour: 11,
     tuesday: { hour: 3, minute: 15 }, // Horace leaves for work at 4 AM on Tuesdays
     // 11/23 (Night Shift #53): The Land, Taylor's Ram, Jake's Accountant and the red-pill count, worked out in code
@@ -401,6 +403,7 @@ export const ROUTINES = [
     // 11/23 (round 7, queue #85): back on, TWICE a day, so Persephone's books on the Gambling screen stay current.
     // 11/6: Persephone's now, in her own throwaway session (opening every casino email is what overfilled the Oracle's, 10/30).
     agent: 'persephoneRoutine',
+    priority: true, // 12/12: goes ahead of the Night Shift and never waits on a Night Shift run (see routineBlocked)
     retryOnFail: true, // 11/12: a run that fails (e.g. the usage limit) is tried again in the same slot
     fresh: true,
     times: [{ hour: 7, minute: 0 }, { hour: 20, minute: 0 }], // twice a day from 11/23 (round 7); 8 PM catches the 4-8 PM rush (most casino email lands then); was four a day 11/7-11/19
@@ -500,6 +503,22 @@ export function noteRoutineFailure(key, slot, prev, why, now = Date.now()) {
 }
 export function clearRetries() { retries.clear(); }
 
+// Morning priority (12/12 per Horace: the 6:40 briefing started 7:45-8:30 behind back-to-back Night Shift runs, and the
+// 7 AM casino check queued behind it). A `priority` routine goes first and does not wait on the unattended background
+// agents (the Night Shift, the Sunday app walk): it runs in its own session alongside them. It still waits for Horace's
+// conversation, the page agents and the other routine sessions, and every other routine still waits for everyone.
+export const BACKGROUND_AGENTS = ['night', 'appWalk'];
+const FOREGROUND_AGENTS = ['routine', 'trinity', 'morpheus', 'keymaster', 'persephone', 'persephoneRoutine'];
+/** True when routine r must wait this tick because an agent is busy. */
+export function routineBlocked(r, agents) {
+  const main = agents.main || agents;
+  if (main.busy || FOREGROUND_AGENTS.some((k) => agents[k]?.busy)) return true;
+  if (r.agent && agents[r.agent]?.busy) return true; // its own session is still working
+  return !r.priority && BACKGROUND_AGENTS.some((k) => agents[k]?.busy);
+}
+/** Agent routines in the order a tick tries them: priority ones first, the rest as listed. */
+export const routineOrder = (list = ROUTINES) => [...list.filter((r) => r.priority), ...list.filter((r) => !r.priority)];
+
 /**
  * `agents.main` is the Oracle. `agents.night` (optional) is a separate session for routines marked
  * `agent: 'night'`; it starts fresh each run so the Night Shift doesn't grow the Oracle's conversation.
@@ -517,12 +536,12 @@ export function startRoutines(agents, { every = 60000 } = {}) {
       console.log(`  Routine ${r.key} for ${day}`);
       try { await r.run(); } catch (e) { console.log(`  Routine ${r.key} failed: ${e.message}`); }
     }
-    if (main.busy || agents.night?.busy || agents.routine?.busy || agents.trinity?.busy || agents.morpheus?.busy || agents.keymaster?.busy || agents.persephone?.busy || agents.persephoneRoutine?.busy || agents.appWalk?.busy) return;
     const done = state.get().routinesDone || {};
-    for (const r of ROUTINES) {
+    for (const r of routineOrder()) {
       if (r.run) continue;
       const day = routineDue(r, new Date(), done[r.key]);
       if (!day) continue;
+      if (routineBlocked(r, agents)) continue; // 12/12: the briefing and casino check skip past a Night Shift run
       if (r.repeat && r.guard && !r.guard()) continue; // overnight: just wait for the meter or new tasks
       if (r.retryOnFail && retryWaiting(r.key, day)) continue; // failed earlier in this slot: wait a bit
       const prev = done[r.key];

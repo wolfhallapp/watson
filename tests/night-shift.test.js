@@ -52,7 +52,7 @@ test('push window (11/22: "use all my weekly usage by Tues at 4pm"): no per-nigh
   assert.equal(nightPush(new Date('2099-01-01T00:00:00Z')), null, 'a past window is ignored');
 });
 
-test('the night shift repeats all night (9:15 PM to 6:30 AM Central), at least 3 minutes apart', () => {
+test('the night shift repeats all night (9:15 PM to 6 AM Central), at least 3 minutes apart', () => {
   const r = { ...ROUTINES.find((x) => x.key === 'nightShift'), forceUntil: () => 0, window: () => null }; // ignore a real data/night-now (11/22 push) and pace mode
   assert.equal(r.agent, 'night');
   assert.ok(routineDue(r, new Date('2026-10-30T02:20:00Z'), null)); // 9:20 PM CDT
@@ -173,4 +173,46 @@ test('pace mode runs nights only (12/12): 10 PM-6 AM Central by default, set in 
   // The live routine no longer forces itself on all day when pace mode is on.
   assert.doesNotMatch(String(night.forceUntil), /3600000/);
   assert.equal(typeof night.window, 'function');
+});
+
+test('morning priority (12/12): the briefing and casino check go ahead of the Night Shift and never wait on its run', async () => {
+  const { routineBlocked, routineOrder } = await import('../server/routines.js');
+  const fs = await import('node:fs');
+  const R = (k) => ROUTINES.find((x) => x.key === k);
+  const brief = R('morningBriefing'), casino = R('casinoOfferScan'), night = R('nightShift'), trinity = R('readingPlan');
+  assert.equal(brief.priority, true); assert.equal(casino.priority, true);
+  assert.ok(!night.priority && !trinity.priority);
+  const agents = (busy = []) => Object.fromEntries(['main', 'night', 'routine', 'trinity', 'morpheus', 'keymaster', 'persephone', 'persephoneRoutine', 'appWalk']
+    .map((k) => [k, { busy: busy.includes(k) }]));
+  // A Night Shift run (or the app walk) is going: the briefing and casino check start anyway; nothing else does.
+  for (const bg of ['night', 'appWalk']) {
+    assert.equal(routineBlocked(brief, agents([bg])), false, `briefing during ${bg}`);
+    assert.equal(routineBlocked(casino, agents([bg])), false, `casino during ${bg}`);
+    assert.equal(routineBlocked(trinity, agents([bg])), true, `trinity waits for ${bg}`);
+    assert.equal(routineBlocked(night, agents([bg])), true, `night waits for ${bg}`);
+  }
+  // Horace's own conversation, a page agent or another routine session still holds everyone, priority or not.
+  for (const fg of ['main', 'routine', 'trinity', 'persephone', 'persephoneRoutine', 'keymaster', 'morpheus']) {
+    assert.equal(routineBlocked(brief, agents([fg])), true, `briefing waits for ${fg}`);
+    assert.equal(routineBlocked(casino, agents([fg])), true, `casino waits for ${fg}`);
+  }
+  assert.equal(routineBlocked(night, agents()), false, 'all idle: anyone may go');
+  assert.equal(routineBlocked(brief, { busy: false }), false, 'a bare main agent (no others) works too');
+  // Priority routines are tried first, so a Night Shift run that is due can't jump ahead of the Tuesday 3:15 briefing.
+  const order = routineOrder().map((r) => r.key);
+  assert.ok(order.indexOf('morningBriefing') < order.indexOf('nightShift'));
+  assert.ok(order.indexOf('casinoOfferScan') < order.indexOf('nightShift'));
+  assert.equal(order.length, ROUTINES.length);
+  // The tick uses both, and no longer bails out when any agent at all is busy.
+  const src = fs.readFileSync(new URL('../server/routines.js', import.meta.url), 'utf8');
+  assert.match(src, /for \(const r of routineOrder\(\)\)/);
+  assert.match(src, /if \(routineBlocked\(r, agents\)\) continue;/);
+  assert.doesNotMatch(src, /agents\.appWalk\?\.busy\) return;/);
+});
+
+test('the Night Shift starts nothing new after 6 AM (was 6:30; 12/12)', () => {
+  const r = { ...ROUTINES.find((x) => x.key === 'nightShift'), forceUntil: () => 0, window: () => null };
+  assert.ok(routineDue(r, new Date('2026-12-12T11:59:00Z'), null), '5:59 AM CST');
+  assert.equal(routineDue(r, new Date('2026-12-12T12:00:00Z'), null), null, '6:00 AM CST');
+  assert.equal(routineDue(r, new Date('2026-12-12T12:20:00Z'), null), null, '6:20 AM CST');
 });
