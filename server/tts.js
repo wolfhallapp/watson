@@ -162,7 +162,7 @@ function deepen(wav, factor) {
 // (kept light since 12/12: Horace wanted more bass and less echo), a bass boost,
 // and a faint low drone (A1 with its fifth and octave, breathing slowly) under the voice. A tail is added so the
 // echo dies away instead of being cut off. Deterministic: the same words always come out the same.
-export function dungeon(wav, { wet = 0, room = 0.8, damp = 0.45, echo = 0, drone = 0.035, bass = 0.9, tailSec = 0.25 } = {}) { // echo and reverb off for good (Horace 12/12)
+export function dungeon(wav, { wet = 0, room = 0.8, damp = 0.45, echo = 0, drone = 0.03, bass = 0.5, tailSec = 0.25, targetRms = 0.13 } = {}) { // echo and reverb off for good (Horace 12/12)
   const b = Buffer.from(wav);
   if (b.length < 48 || b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(20) !== 3 || b.readUInt16LE(34) !== 32 || b.readUInt16LE(22) !== 1) return b;
   const rate = b.readUInt32LE(24), start = 44, n = Math.floor((b.length - start) / 4);
@@ -210,7 +210,12 @@ export function dungeon(wav, { wet = 0, room = 0.8, damp = 0.45, echo = 0, drone
   b.copy(o, 0, 0, start);
   o.writeUInt32LE(36 + total * 4, 4);
   o.writeUInt32LE(total * 4, 40);
-  for (let i = 0; i < total; i++) o.writeFloatLE(Math.tanh(out[i]), start + i * 4);
+  // Clean level (12/12, Horace: "a little too distorted"): one gain to a steady loudness, held under the peak, no tanh squash.
+  let sum = 0, peak = 0;
+  for (let i = 0; i < total; i++) { sum += out[i] * out[i]; peak = Math.max(peak, Math.abs(out[i])); }
+  const rms = Math.sqrt(sum / Math.max(1, total));
+  const g = rms > 0 && peak > 0 ? Math.min(targetRms / rms, 0.95 / peak) : 1;
+  for (let i = 0; i < total; i++) o.writeFloatLE(out[i] * g, start + i * 4);
   return o;
 }
 let kokoro = null;
@@ -236,9 +241,11 @@ export function synthesizeKokoro(text, voice, speed) {
       // Speak a little faster before deepening, so the slowed result keeps a natural pace.
       const sp = Math.min(1.4, Math.max(0.6, (Number(speed) || 1) / Math.sqrt(factor)));
       const out = await tts.generate(String(text).slice(0, 1000), { voice: base, speed: sp });
-      const wav = louden(rasp(Buffer.from(out.toWav()), gravel));
+      const dm = mods.includes('dm');
+      const raw = rasp(Buffer.from(out.toWav()), gravel);
+      const wav = dm ? raw : louden(raw); // the DM's level is set cleanly inside dungeon(), never squashed twice
       const deep = factor < 1 ? deepen(wav, factor) : wav;
-      return { ok: true, audio: mods.includes('dm') ? louden(dungeon(deep), 0.15) : deep, type: 'audio/wav' };
+      return { ok: true, audio: dm ? dungeon(deep) : deep, type: 'audio/wav' };
     } catch (e) { return { ok: false, status: 500, error: `Kokoro: ${e.message}` }; }
   };
   const p = kokoroQueue.then(run, run);
