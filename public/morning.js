@@ -9,6 +9,9 @@
 
   let data = null;
   let pending = false;
+  // The briefing as a picture card (12/12, notepad item 16); plain text until the card code loads, or if it fails.
+  let card = null;
+  import('./briefing-card.js').then((m) => { card = m; if (data) render(); }).catch(() => {});
   const SCALES = [
     ['sleepQuality', 'Sleep quality', ['😫', '😴', '😐', '🙂', '😎']],
     ['energy', 'Energy', ['🪫', '😮‍💨', '😐', '⚡', '🚀']],
@@ -23,6 +26,12 @@
     if (!t) { t = document.createElement('div'); t.id = 'mn-toast'; t.className = 'mn-toast'; t.setAttribute('role', 'status'); document.body.append(t); }
     t.textContent = msg; t.className = 'mn-toast' + (bad ? ' bad' : ''); t.hidden = false;
     clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 3000);
+  }
+
+  function briefingBody(text) {
+    let html = '';
+    try { html = card ? card.briefingCardHtml(text) : ''; } catch { html = ''; }
+    return html || `<p>${esc(text)}</p>`;
   }
 
   function render(force = false) {
@@ -49,7 +58,7 @@
         <div><h4>Wake up, Neo</h4><div class="mn-sub">${esc(new Date(data.today + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }))}</div></div>
         <div class="mn-badges"><span class="mn-badge">🔥 ${data.streak}-day streak</span>${e.checkedIn ? `<span class="mn-badge on">✓ Checked in ${clock(e.checkedIn)}${e.source === 'App' ? ' (phone)' : ''}</span>` : '<span class="mn-badge">Not checked in yet</span>'}</div>
       </div>
-      ${e.briefing ? `<section class="mn-brief"><h5>📡 Today's briefing <small>${clock(e.briefingAt)}</small></h5><p>${esc(e.briefing)}</p></section>` : ''}
+      ${e.briefing ? `<section class="mn-brief"><h5>📡 Today's briefing <small>${clock(e.briefingAt)}</small></h5>${briefingBody(e.briefing)}</section>` : ''}
       <section class="mn-grid">
         <div class="mn-card"><h5>😴 Sleep</h5><div class="mn-two">${field('bedtime', 'Bedtime', 'time')}${field('wake', 'Woke up', 'time')}</div>
           <div class="mn-big">${e.sleepHours != null ? e.sleepHours + ' hours' : '—'}</div>${e.watchSleep ? `<div class="mn-sub">⌚ ${esc(e.watchSleep)}</div>` : ''}${scale(SCALES[0])}</div>

@@ -17,6 +17,11 @@ import { desk } from './desk.js';
 import { dndTable } from './dnd-table.js';
 import { notepad } from './notepad.js';
 import { ideas } from './ideas.js';
+import { briefingCardDoc } from '../public/briefing-card.js';
+import fs from 'node:fs';
+
+// The briefing card's styles (12/12): one file, read only when the card is drawn.
+const briefingCss = () => { try { return fs.readFileSync(new URL('../public/briefing-card.css', import.meta.url), 'utf8'); } catch { return ''; } };
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -424,9 +429,10 @@ export function createWatsonTools(send, currentSessionId = () => null) {
           + 'view = today\'s entry, streak and last 7 days (call it first: he may have filled some on his phone). '
           + 'save = set any fields he gave you (only what he said; never guess a number). Set checkIn:true once the check-in is complete. '
           + 'briefing = save today\'s briefing text (plain sentences, no markdown) so his phone shows it. '
+          + 'card = put today\'s saved briefing on his desk as a picture card (weather, Spend Today, bill chips, calendar timeline); read-only. '
           + 'Times like "11:30 pm" or "7:05" are fine. Scales are 1 to 5. A weight also goes to the Health log. Never touches money.',
         {
-          action: z.enum(['view', 'save', 'briefing']),
+          action: z.enum(['view', 'save', 'briefing', 'card']),
           focus: z.boolean().optional().describe('Switch his screen to the Morning tab (use at the start of the check-in)'),
           date: z.string().optional().describe('YYYY-MM-DD, only to fill in a past day'),
           bedtime: z.string().optional(), wake: z.string().optional(),
@@ -444,6 +450,17 @@ export function createWatsonTools(send, currentSessionId = () => null) {
         async ({ action, focus, text: briefingText, ...fields }) => {
           try {
             let data;
+            if (action === 'card') { // 12/12 (notepad item 16): the saved briefing as a picture card on her desk; reads only /morning
+              const r = await workerGet('/morning?person=Horace');
+              data = JSON.parse(r.body);
+              if (!data.ok) return { ...text(`Could not read the Morning Log: ${data.error}`), isError: true };
+              const brief = data.entry?.briefing || '';
+              const day = new Date(data.today + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+              const doc = brief ? briefingCardDoc(brief, { day, css: briefingCss() }) : '';
+              if (!doc) return text('No briefing saved yet today, so there is no card. Give the briefing from what you gather, with show_on_screen.');
+              send({ type: 'screen', id: 'd' + crypto.randomBytes(6).toString('hex'), title: `Your morning, ${day}`, content: doc, format: 'html', at: new Date().toISOString() });
+              return text(`The briefing card is on his desk. The briefing it shows:\n${brief}`);
+            }
             if (action === 'view') {
               const r = await workerGet('/morning?person=Horace');
               data = JSON.parse(r.body);

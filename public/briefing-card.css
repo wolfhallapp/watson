@@ -1,0 +1,33 @@
+/* The morning briefing picture card (12/12, notepad item 16). One file for both places: her Morning tab links it,
+   and the morning tool inlines it into the desk card (server/tools.js). Gold, black and white, like her page. */
+.bc{--g:#d9b05b;--g2:#f6dc93;--ink:#fff8e6;--mut:#bfae86;--amb:#f0b35a;font:15px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:radial-gradient(120% 90% at 0 0,rgba(240,200,110,.16),transparent 60%),#0c0b08;border:1px solid rgba(217,176,91,.5);border-radius:14px;padding:16px 18px;display:grid;gap:14px}
+.bc h6{margin:0 0 6px;font:600 11px/1.2 "Segoe UI",sans-serif;letter-spacing:1.8px;text-transform:uppercase;color:var(--mut)}
+.bc-top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px}
+.bc-top.one{grid-template-columns:1fr}
+.bc-wx,.bc-spend{border:1px solid rgba(217,176,91,.35);border-radius:12px;padding:12px 14px;background:rgba(217,176,91,.06)}
+.bc-wx{display:flex;align-items:center;gap:14px}
+.bc-ico{width:76px;height:76px;flex:none;fill:none;stroke:var(--g2);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 8px rgba(240,200,110,.45))}
+.bc-temp{font:600 52px/1 Georgia,"Times New Roman",serif;color:var(--g2)}
+.bc-sky{color:var(--ink);font-size:14px}
+.bc-sub{color:var(--mut);font-size:12.5px}
+.bc-spend b{display:block;font:600 46px/1.05 Georgia,serif;color:var(--g2);letter-spacing:-.5px}
+.bc-chips{display:flex;flex-wrap:wrap;gap:6px}
+.bc-chip{display:inline-flex;align-items:baseline;gap:6px;border:1px solid rgba(217,176,91,.45);border-radius:999px;padding:4px 11px;background:rgba(217,176,91,.08);font-size:13px}
+.bc-chip b{color:var(--g2);font-weight:600}
+.bc-chip i{font-style:normal;color:var(--mut);font-size:11.5px}
+.bc-chip.late{border-color:var(--amb);background:rgba(240,179,90,.14)}
+.bc-chip.late i{color:var(--amb)}
+.bc-tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid rgba(217,176,91,.45);display:grid;gap:7px}
+.bc-tl li{position:relative;font-size:13.5px}
+.bc-tl li::before{content:"";position:absolute;left:-20px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--g)}
+.bc-tl b{color:var(--g2);font-weight:600;margin-right:6px}
+.bc-rows{display:grid;gap:6px;font-size:13.5px}
+.bc-row{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px}
+.bc-row b{color:var(--g2);font-weight:600}
+.bc-foot{border-top:1px solid rgba(217,176,91,.25);padding-top:10px;color:var(--mut);font:italic 13px/1.45 Georgia,serif}
+@media (max-width:560px){.bc-top{grid-template-columns:1fr}
+.bc-temp{font-size:44px}
+}
+/* In a narrow column (her Morning tab), stack the weather and the big number */
+.bc{container-type:inline-size}
+@container (max-width:520px){.bc-top{grid-template-columns:1fr}.bc-temp{font-size:42px}.bc-spend b{font-size:38px}.bc-ico{width:60px;height:60px}}

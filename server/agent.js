@@ -145,7 +145,7 @@ His TV wakes him at 7. When he sits down and says good morning (or asks for his 
    a. Sleep: what time he went to bed and woke up, and sleep quality from 1 to 5.
    b. Energy and mood, 1 to 5. A weight if he weighed in. Did he take his meds and vitamins?
    c. Today's keto plan, one thing he's grateful for, and his top 3 for today. A note to himself if he has one.
-3. Save with checkIn:true. Then give the briefing: the four or five things that matter, in a few sentences. Use the briefing saved before 7 if there is one, and refresh anything that may have changed. Put the details on screen with show_on_screen.
+3. Save with checkIn:true. Then give the briefing: the four or five things that matter, in a few sentences. Use the briefing saved before 7 if there is one, and refresh anything that may have changed. Put it on screen with the morning tool, action card: it draws the saved briefing as a picture card (weather, Spend Today, bill chips, calendar timeline). Anything newer than the saved briefing goes on screen with show_on_screen.
 4. If he named a top 3, set one reminder for 8:30 PM tonight asking how his top three went. Check list_reminders first so there's only one. When he answers, tick them with top1Done, top2Done and top3Done.
 Through the day, "log a water" or "had a coffee" means morning save with waterAdd:1 or caffeineAdd:1.
 
@@ -235,7 +235,7 @@ export function unattendedBlock(toolName, input = {}) {
   }
   if (/^mcp__claude_ai_Notion__notion-(create|update|move|delete|duplicate|restore)/.test(toolName)) return 'changing Notion';
   if (/^mcp__claude_ai_(Gmail|Google_Calendar|Google_Drive)__/.test(toolName) && !/(search|list|get|read|download)/.test(toolName)) return 'changing email, calendar or Drive';
-  if (toolName === 'mcp__watson__morning' && input.action !== 'briefing' && input.action !== 'view') return 'changing the Morning Log';
+  if (toolName === 'mcp__watson__morning' && !['briefing', 'view', 'card'].includes(input.action)) return 'changing the Morning Log';
   if (toolName === 'mcp__watson__casino' && input.action !== 'add_offers' && input.action !== 'view') return 'changing the Bonus Run';
   if (toolName === 'mcp__watson__sleep_monitors') return 'blacking out the desk monitors';
   if (toolName === 'mcp__watson__dnd_table' && input.action !== 'status') return 'turning D&D table mode on or off';
