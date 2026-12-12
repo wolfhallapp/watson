@@ -501,9 +501,16 @@ function openLab(name, keep) {
   const older = it.cuts.filter((c) => c !== it.cut);
   const scoreOf = (cut) => { const c = it.cards.find((x) => x.cut === cut); return c ? ` · ★ ${avg(c.scores) ?? '—'}` : ''; };
   const prev = $('labCut').value;
-  $('labCut').innerHTML = older.length ? older.map((c) => `<option value="${esc(c)}">${esc(cutWhen(c))}${esc(scoreOf(c))}</option>`).join('') : '<option value="">No earlier cut kept yet</option>';
-  if (older.includes(prev)) $('labCut').value = prev;
-  const b = $('labCut').value; const want = b ? cutUrl(name, b) : '';
+  // A remake under its own name lists its original first (12/5: "compare it with the original").
+  const o = it.origin, opts = [];
+  if (o) {
+    o.cuts.forEach((c) => opts.push({ v: `o:${c.cut}`, label: `Original: ${cutWhen(c.cut)}${c.scores ? ` · ★ ${avg(c.scores) ?? '—'}` : ''}`, url: cutUrl(o.name, c.cut) }));
+    if (o.live && !o.cuts.length) opts.push({ v: 'o:live', label: 'Original (as it is now)', url: fileUrl('commercial', o.name) });
+  }
+  older.forEach((c) => opts.push({ v: `s:${c}`, label: `${cutWhen(c)}${scoreOf(c)}`, url: cutUrl(name, c) }));
+  $('labCut').innerHTML = opts.length ? opts.map((x) => `<option value="${esc(x.v)}">${esc(x.label)}</option>`).join('') : '<option value="">No earlier cut kept yet</option>';
+  if (opts.some((x) => x.v === prev)) $('labCut').value = prev;
+  const want = opts.find((x) => x.v === $('labCut').value)?.url || '';
   if ((changed || !keep) || $('labB').dataset.src !== want) { $('labB').dataset.src = want; if (want) $('labB').src = want; else $('labB').removeAttribute('src'); }
   $('labB').muted = $('labMuteB').checked;
   $('labMarks').innerHTML = labSt.marks.map((m) => `<div class="mark"><span class="mn">${esc(m.name)}<small>${esc(m.hint)}</small></span>

@@ -132,8 +132,8 @@ def main():
     for i, p in enumerate(spec['photos'][:3 if group else 1]):  # 11/24 tests: a second photo of the SAME person adds a second person
         d = os.path.join(work, f'src{i}.jpg'); upright(p if os.path.isabs(p) else os.path.join(ROOT, p), d); srcs.append(d)
     clips = []
-    for i, sc in enumerate(spec['scenes']):
-        still = os.path.join(OUT, 'slides', f'{name}-scene{i + 1}.png')
+    for i, sc in enumerate(spec['scenes']):  # 12/5: a scene may carry its own file key (LIBERTY HELL cuts)
+        still = os.path.join(OUT, 'slides', f'{name}-{sc.get("key", f"scene{i + 1}")}.png')
         prog.step(f"Painting shot {i + 1} of {len(spec['scenes'])}")
         src = [os.path.join(ROOT, 'data/commercials/tv-photos', sc['photo'] + '.jpg')] if studio and sc.get('photo') else srcs
         if studio and src is not srcs and not os.path.exists(src[0]): raise SystemExit(f"scene {i + 1}: the photo {sc['photo']} is gone")
@@ -145,24 +145,24 @@ def main():
             words = f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot, warm, bright, family friendly. Absolutely no text, no letters, no words, no signs anywhere in the image."
             cast = sc.get('cast') or castshot.cast_in(sc['prompt'])
             if cast and os.path.exists(FACEPY):
-                run(FACEPY, os.path.join(ROOT, 'scripts/commercials/castshot.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
+                run(FACEPY, os.path.join(ROOT, 'scripts/commercials/castshot.py'), '--out', f'{name}-{sc.get("key", f"scene{i + 1}")}', '--seed', str(spec.get('seed', 1000) + i),
                     '--cast', ','.join(cast), '--prompt', words)
             else:
-                run(PY, os.path.join(ROOT, 'scripts/commercials/zimg.py'), '--out', f'{name}-scene{i + 1}', '--seed', str(spec.get('seed', 1000) + i),
+                run(PY, os.path.join(ROOT, 'scripts/commercials/zimg.py'), '--out', f'{name}-{sc.get("key", f"scene{i + 1}")}', '--seed', str(spec.get('seed', 1000) + i),
                     '--prompt', words)
         if not os.path.exists(still):
             who = (f'Exactly {len(srcs)} people in the picture, one from each photo, all large and clearly visible, every face showing with nothing in front of it. '
                    if group else f"Exactly ONE {spec.get('kind', 'person')} in the picture, large and clearly visible, the whole face showing with nothing in front of it. ")
             prompt = (f"{sc['prompt']} {spec.get('keep', '')} Wide 16:9 TV commercial shot. " + who +
                       'Absolutely no text, no letters, no words, no signs anywhere in the image.')
-            run(PY, os.path.join(ROOT, 'scripts/commercials/slide.py'), '--out', f'{name}-scene{i + 1}', '--prompt', prompt,
+            run(PY, os.path.join(ROOT, 'scripts/commercials/slide.py'), '--out', f'{name}-{sc.get("key", f"scene{i + 1}")}', '--prompt', prompt,
                 *([] if group else ['--fast']), '--size', '1344x768', '--seed', str(spec.get('seed', 1000) + i), *src)
         prog.step(f'Painted shot {i + 1}', 3)
-        clip = os.path.join(OUT, 'clips', f'{name}-scene{i + 1}.mp4')
+        clip = os.path.join(OUT, 'clips', f'{name}-{sc.get("key", f"scene{i + 1}")}.mp4')
         if studio and not sc.get('video'): clips.append(still); continue  # a still with its camera move, drawn in step 2
         prog.step(f'Animating key shot {i + 1} (the slow part)')
         if not os.path.exists(clip):
-            run(PY, os.path.join(ROOT, 'scripts/commercials/video.py'), '--out', f'{name}-scene{i + 1}', '--w', str(vw), '--h', str(vh), '--frames', str(FRAMES),
+            run(PY, os.path.join(ROOT, 'scripts/commercials/video.py'), '--out', f'{name}-{sc.get("key", f"scene{i + 1}")}', '--w', str(vw), '--h', str(vh), '--frames', str(FRAMES),
                 '--prompt', (sc.get('motion') or 'gentle natural movement') + ', the face stays exactly the same, smooth natural motion, steady camera', still)
         prog.step(f'Animated shot {i + 1}', 10)
         clips.append(clip)
@@ -177,18 +177,21 @@ def main():
             for ci, (c, sc, n) in enumerate(zip(clips, spec['scenes'], counts)):
                 if c.endswith('.mp4'):  # a key shot: Wan's clip, holding its last frame if the scene runs longer
                     got = [fr.to_image().convert('RGB') for fr in av.open(c).decode(video=0)][:n]
+                    if spec.get('episode') and len(got) < n:  # 12/5 LIBERTY HELL: a show never freezes; play on, then back, then on
+                        loop = got + got[-2:0:-1]; got = [loop[k % len(loop)] for k in range(n)]
                     seq = (cover(im, vw, vh) for im in got + [got[-1]] * (n - len(got)))
                 else: seq = camera_frames(Image.open(c), sc.get('camera', 'in'), n, vw, vh)
                 for k, im in enumerate(seq):
                     end_frame['im'] = im
-                    if ci == 0 and k >= 6: im = caption(im.copy(), spec['title'], 'bottom', 72)
+                    if ci == 0 and k >= 6 and spec.get('title') and not spec.get('episode'): im = caption(im.copy(), spec['title'], 'bottom', 72)
                     if ci == len(clips) - 1 and k >= n // 3 and spec.get('punch'): im = caption(im.copy(), spec['punch'], 'bottom', 56)
                     yield im
+            if spec.get('episode'): return  # 12/5 LIBERTY HELL: an episode segment has no title or end card; the episode joins them
             end = end_frame['im'].filter(ImageFilter.GaussianBlur(8))
             caption(end, spec['title'], 'top', 72); caption(end, 'A WOLF HALL PRODUCTION', 'bottom', 42)
             for _ in range(FPS * 2): yield end
         frames = studio_frames()
-        secs = (sum(counts) + FPS * 2) / FPS
+        secs = (sum(counts) + (0 if spec.get('episode') else FPS * 2)) / FPS
     for ci, c in enumerate([] if studio else clips):
         for k, fr in enumerate(av.open(c).decode(video=0)):
             im = fr.to_image().convert('RGB'); last_clean = im.copy()

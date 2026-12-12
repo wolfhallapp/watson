@@ -41,6 +41,19 @@ export function createLab({ dir = LAB_DIR, commercialsDir = COMMERCIALS_DIR, lis
     return null;
   };
 
+  /** A remake made under its own name (so it waits for his OK) names its original in the spec ("remakeOf"):
+   * 12/5 Horace, "compare it in the quality lab with the original". The original's kept cuts, with their scores,
+   * and whether its own mp4 is still there to play as it is now. */
+  function originOf(name, all) {
+    const of = specOf(name)?.spec?.remakeOf;
+    if (!of || of === name || !NAME.test(String(of))) return null;
+    const cards = Array.isArray(all[of]) ? all[of] : [];
+    const cuts = keptCuts(of).map((cut) => ({ cut, scores: cards.filter((c) => c.cut === cut).pop()?.scores || null }));
+    const live = fs.existsSync(mp4(of));
+    if (!cuts.length && !live) return null;
+    return { name: of, title: titleOf(of).title, cuts, live };
+  }
+
   function state() {
     const all = read();
     return {
@@ -50,7 +63,7 @@ export function createLab({ dir = LAB_DIR, commercialsDir = COMMERCIALS_DIR, lis
         const cards = Array.isArray(all[name]) ? all[name] : [];
         const last = cards[cards.length - 1] || null;
         return { name, ...titleOf(name), cut, cuts: keptCuts(name), cards: cards.slice(-12).reverse(), last,
-          scoredThisCut: !!cards.some((c) => c.cut === cut), hasSpec: !!specOf(name) };
+          scoredThisCut: !!cards.some((c) => c.cut === cut), hasSpec: !!specOf(name), origin: originOf(name, all) };
       }),
     };
   }

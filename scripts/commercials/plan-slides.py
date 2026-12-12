@@ -144,12 +144,12 @@ def main():
             p1 = photos[i % len(photos)]; p2 = photos[(i + 1) % len(photos)]
             if style == 'A':
                 prompt = (f'Turn this photo into a fun, bright 1980s Saturday-morning TV commercial still. {keep(desc, human)} '
-                          f'Show them {scene}, large and centered in the frame, face clearly visible. Big bold retro title text reads: {title}. '
-                          f'One short line under it reads: {line}. No other text. Warm, kind, family-friendly.')
+                          f'Show them {scene}, large and centered in the frame, face clearly visible, with clear space at the top and bottom. '
+                          'Absolutely no text, letters, words or signs anywhere. Warm, kind, family-friendly.')
             else:
                 prompt = (f'Keep this photo realistic, like a real photograph. {keep(desc, human)} Show them {scene}, on a glossy TV commercial set with soft studio lights, '
-                          f'large in the frame with the face clearly visible. Add big bold title text at the top: {title}. One short line at the bottom: {line}. No other text. Fun and kind.')
-            plan.append({'name': f'{who}-{i + 1:02d}', 'who': who, 'style': style, 'title': title, 'line': line, 'photos': [p1] + ([p2] if p2 != p1 else []), 'prompt': prompt, 'seed': rnd.randint(1, 2**31)})
+                          'large in the frame with the face clearly visible, with clear space at the top and bottom. Absolutely no text, letters, words or signs anywhere. Fun and kind.')
+            plan.append({'name': f'{who}-{i + 1:02d}', 'who': who, 'style': style, 'title': title, 'line': line, 'photos': [p1], 'prompt': prompt, 'seed': rnd.randint(1, 2**31)})
     out = os.path.join(ROOT, 'data/commercials/plan.json')
     json.dump(plan, open(out, 'w'), indent=1)
     print(len(plan), 'slides planned ->', out)
