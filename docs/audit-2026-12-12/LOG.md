@@ -39,9 +39,15 @@ then the notepad ideas, then the Oracle on his phone. Newest at the bottom. The 
 - Phone backup (79 GB, Videos\Phone) uploading to Google Drive "PC Archive/Phone backup", 1 MB/s by day, full speed
   after 11 PM. The PC copy is deleted only after rclone check confirms every file.
 
-## In progress
-- Faster deploys (branch oracle/fast-deploy): tests run in parallel, and a deploy skips the repeat run when the same
-  code already passed.
+## Afternoon (pushed)
+- Wolf Hall main 9519c6a: faster deploys. Tests run 10 at a time, slowest first: 12.7 min to 98 s. A deploy skips the
+  repeat suite when the same code (or only the version lines) passed in the last 2 hours: 2 s. --full-tests forces it.
+- Oracle 30a9151: this log, the audit reports, the 12/5 TV Lab work and recipe pages that were never committed.
+- Oracle 68798d8 to 8d8af03: live line (what she's doing, how long, ETA via working_on) with a stuck watchdog; the
+  morning briefing as a picture card; a launch page with icon doors; a live ticker along the bottom of her page
+  (money/casino reads cached 5 min, at most 3 worker calls per 5 min).
+- Pushing: git.exe push died silently after the restart; WSL git with the Windows credential helper works (memory note).
+- Phone upload: two rclone copies were running and tripped Drive's rate limit; the extra one is stopped.
 
 ## Still to do
 - Shrink the WSL disk file (wsl --shutdown, set sparse / compact): takes the Oracle offline ~5 min; at a time Horace picks.
