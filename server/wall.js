@@ -36,9 +36,18 @@ export function nextReminders(list, now = new Date(), n = 3) {
 }
 
 /** One line for "she is": waiting on his tap beats working beats free. */
-export function herState({ busy = false, approvals = [] } = {}) {
+export function herState({ busy = false, approvals = [], live = null } = {}) {
   const mine = approvals.filter(Boolean);
   if (mine.length) return { kind: 'waiting', text: `Waiting on your tap: ${String(mine[0].title || mine[0].reason || 'an approval').slice(0, 90)}${mine.length > 1 ? ` (+${mine.length - 1} more)` : ''}` };
+  // 12/12 live line: what she is doing in plain words, how long, her ETA, and "might be stuck" (server/live-line.js)
+  if (busy && live?.busy) {
+    const stuck = !!live.stall?.stalled;
+    return {
+      kind: stuck ? 'stuck' : 'working',
+      text: live.doing || 'Working on it',
+      live: { elapsedMs: live.elapsedMs, etaMinutes: live.etaMinutes, etaElapsedMs: live.etaElapsedMs, quietMs: live.quietMs, helpers: live.helpers || 0, stall: live.stall },
+    };
+  }
   if (busy) return { kind: 'working', text: 'Working on it' };
   return { kind: 'free', text: 'Free, listening for you' };
 }
@@ -57,11 +66,11 @@ async function weatherNow(get, nowMs) {
 /** Tests reset the weather cache. */
 export function resetWallCache() { weatherCache = { at: 0, value: null }; }
 
-export async function wallState({ crewDir, reminders = [], busy = false, approvals = [], now = new Date(), getWeather = houseWeather } = {}) {
+export async function wallState({ crewDir, reminders = [], busy = false, approvals = [], live = null, now = new Date(), getWeather = houseWeather } = {}) {
   return {
     at: now.toISOString(),
     weather: await weatherNow(getWeather, now.getTime()),
-    she: herState({ busy, approvals }),
+    she: herState({ busy, approvals, live }),
     // Horace 12/12: the wall shows only what the crew is working on right now, not finished jobs
     crew: crewDir ? crewCards(path.join(crewDir, 'board-outbox.jsonl'), 6, 256 * 1024, { active: true }) : [],
     next: nextReminders(reminders, now),

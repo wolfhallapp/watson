@@ -462,7 +462,7 @@ async function wallLoad() {
     if (w.weather?.ok) { $('wall-temp').textContent = `${w.weather.temp}°`; $('wall-sky').textContent = [w.weather.text, w.weather.wind].filter(Boolean).join(', wind '); }
     else { $('wall-temp').textContent = '--'; $('wall-sky').textContent = "The weather service didn't answer"; }
     skyIcon(w.weather?.ok ? w.weather.text : '');
-    $('wall-she').innerHTML = `<span class="wall-dot ${esc(w.she?.kind)}"></span><span>${esc(w.she?.text || '')}</span>`;
+    renderShe(w.she || {});
     $('wall-crew').innerHTML = (w.crew || []).length
       ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.title)}</span></li>`).join('')
       : '<li class="wall-sub">Nobody\'s on a job right now</li>';
@@ -470,6 +470,50 @@ async function wallLoad() {
       ? w.next.map((n) => `<li title="${esc(n.text)}"><span>${esc(whenText(n.due))}: ${esc(n.text)}</span></li>`).join('')
       : '<li class="wall-sub">No reminders</li>';
   } catch { /* the next tick tries again */ } finally { wallBusy = false; }
+}
+// The live line (12/12, notepad items 10 and 14): what she is doing in plain words, how long, her ETA, and amber
+// "Might be stuck" when the server's watchdog says so. Times arrive as "ago" numbers; this page counts on from them.
+let sheNow = null; // { she, at }
+const mins = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); return m < 1 ? 'just started' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+export function sheLines(she, sinceMs = 0) {
+  const l = she?.live;
+  if (!l || (she.kind !== 'working' && she.kind !== 'stuck')) return { main: she?.text || '', meta: '' };
+  const el = (l.elapsedMs || 0) + sinceMs;
+  const inText = el < 60000 ? 'just started' : `${mins(el)} in`;
+  const bits = [];
+  if (l.etaMinutes) bits.push(`about ${mins(l.etaMinutes * 60000)}`);
+  bits.push(inText);
+  if (l.helpers > 0) bits.push(`${l.helpers} helper${l.helpers > 1 ? 's' : ''} working`);
+  if (she.kind === 'stuck') {
+    const s = l.stall || {};
+    const main = s.reason === 'eta'
+      ? `Might be stuck: ${mins(Math.max(60000, (l.etaElapsedMs || 0) + sinceMs - l.etaMinutes * 60000))} past my estimate`
+      : `Might be stuck: no progress for ${mins(Math.max(60000, (l.quietMs || 0) + sinceMs))}`;
+    return { main, meta: [`last: ${she.text}`, ...bits].join(' · ') };
+  }
+  return { main: she.text, meta: bits.join(' · ') };
+}
+function renderShe(she, keepClock = false) {
+  if (!keepClock) sheNow = { she, at: Date.now() };
+  const { main, meta } = sheLines(she, keepClock && sheNow ? Date.now() - sheNow.at : 0);
+  const el = $('wall-she');
+  if (!el) return;
+  el.closest('.wall-she')?.classList.toggle('is-stuck', she.kind === 'stuck');
+  el.innerHTML = `<span class="wall-dot ${esc(she.kind)}"></span><span class="she-words"><b>${esc(main)}</b>${meta ? `<small class="she-meta">${esc(meta)}</small>` : ''}</span>`;
+}
+function onLive(lv) {
+  if (!lv?.busy) return; // the busy event reloads the wall for the free state
+  if (sheNow?.she?.kind === 'waiting') return; // his tap first
+  const stuck = !!lv.stall?.stalled;
+  renderShe({ kind: stuck ? 'stuck' : 'working', text: lv.doing || 'Working on it', live: { elapsedMs: lv.elapsedMs, etaMinutes: lv.etaMinutes, etaElapsedMs: lv.etaElapsedMs, quietMs: lv.quietMs, helpers: lv.helpers || 0, stall: lv.stall } });
+}
+if ($('wall')) {
+  setInterval(() => { if (sheNow?.she?.live) renderShe(sheNow.she, true); }, 5000);
+  window.addEventListener('agent:event', (e) => {
+    const ev = e.detail;
+    if (ev?.type === 'live') onLive(ev.live);
+    else if (ev?.type === 'welcome' && ev.live?.busy) onLive(ev.live);
+  });
 }
 if ($('wall')) {
   wallClock(); setInterval(wallClock, 15000);

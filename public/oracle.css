@@ -411,6 +411,14 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
 .wall-she .wall-line span:last-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .wall-she .wall-dot { flex: 0 0 11px; width: 11px; height: 11px; }
 .wall-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The live line (12/12): plain words on top, then "about 30 min · 12 min in"; amber when she might be stuck */
+.wall-she .wall-line span.she-words { display: flex; flex-direction: column; gap: 2px; white-space: normal; min-width: 0; }
+.wall-she .she-words b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wall-she .she-meta { font: 500 12.5px/1.3 var(--sans); letter-spacing: .3px; color: #d8c48f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wall-tile.wall-she.is-stuck { border-color: var(--amber); background: linear-gradient(100deg, rgba(255, 170, 60, .26), rgba(255, 170, 60, .06) 70%), rgba(20, 14, 6, .88); }
+.wall-she.is-stuck .she-words b { color: #ffd59a; }
+.wall-dot.stuck { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: wall-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .wall-dot.stuck { animation: none; } }
 body.is-speaking .wall-she, body:has(.orb[data-state="thinking"]) .wall-she { animation: she-glow 1.8s ease-in-out infinite; }
 @keyframes she-glow { 0%, 100% { box-shadow: 0 0 0 1px rgba(240, 200, 110, .35), 0 0 12px rgba(240, 200, 110, .2); } 50% { box-shadow: 0 0 0 1px rgba(240, 200, 110, .7), 0 0 26px rgba(240, 200, 110, .45); } }
 

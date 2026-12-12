@@ -43,6 +43,7 @@ import { defaultSelf, CoreError } from './oracle-self.js';
 import { handleSelf } from './oracle-self-http.js';
 import { createFaceLink } from './face-link.js';
 import { wallState } from './wall.js';
+import { LiveLine } from './live-line.js';
 import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
 import { handleBooth } from './voice-booth.js';
@@ -282,7 +283,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/desk/wall') {
     const ip = clientIp(req);
     if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'wall request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
-    wallState({ crewDir: getCrewDir(), reminders: reminders.all(), busy: !!agent.busy, approvals: pendingApprovals() })
+    wallState({ crewDir: getCrewDir(), reminders: reminders.all(), busy: !!agent.busy, approvals: pendingApprovals(), live: live.snapshot({ waiting: liveWaiting() }) })
       .then((w) => json(res, 200, w), (e) => json(res, 500, { error: e.message }));
     return;
   }
@@ -415,7 +416,23 @@ const oracleSend = agentSend('oracle');
 // face app through the Face Lab (8790); the page then stays silent. ORACLE_FACE=0 turns it off.
 const pcClients = new Set(); // clientIds of Oracle pages on Horace's PC (her face is on the PC)
 const face = process.env.ORACLE_FACE === '0' ? null : createFaceLink({ onEvent: (e) => broadcastTo(channels.oracle, e) });
+// Her live line and stuck watchdog (12/12, notepad items 10 and 14): the wall's "The Oracle is" tile says what she is
+// doing in plain words and for how long. Only cheap bookkeeping here; the 'live' push to her page is throttled.
+const live = new LiveLine();
+const liveWaiting = () => pendingApprovals().some((a) => !a.who || a.who === 'The Oracle');
+let liveSentAt = 0, liveTimer = null;
+function pushLive(now = false) {
+  const go = () => { liveTimer = null; liveSentAt = Date.now(); oracleSend({ type: 'live', live: live.snapshot({ waiting: liveWaiting() }) }); };
+  if (now || Date.now() - liveSentAt >= 1000) { clearTimeout(liveTimer); go(); }
+  else if (!liveTimer) liveTimer = setTimeout(go, 1000);
+}
+setInterval(() => {
+  const t = live.tick({ waiting: liveWaiting() });
+  if (t.nudge && agent.note(t.nudge, `Status wall: the Oracle might be stuck (${t.stall.reason === 'eta' ? 'past her estimate' : `no new step for ${t.stall.minutes} min`}); asked her to tell you.`)) console.log(`  The Oracle might be stuck (${t.stall.reason}); nudged her.`);
+  if (t.changed) pushLive(true);
+}, 30 * 1000).unref?.();
 const broadcast = (event) => {
+  if (['busy', 'activity', 'working_on', 'say', 'say_part'].includes(event.type) && live.event(event)) pushLive(event.type !== 'activity');
   // D&D (12/12): when she relays a move herself, the narrator watches the game so the DM's answer is spoken in his voice.
   if (event.type === 'activity' && isDndRelay(event.text)) dndTable.nudge();
   if (face && event.type === 'busy' && pcClients.size) { if (event.busy) face.state('thinking'); else face.settle(); }
@@ -588,7 +605,7 @@ wss.on('connection', (ws, req) => {
         canApprove: fromPc,
         screens: ch.screens.map((s) => ({ ...s, id: screenId(s) })),
         reminders: reminders.all().filter((r) => !r.fired),
-        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), look: desk.look.get(), dnd: dndTable.status(), notepad: notepad.items(), ideas: ideas.items() } : {}),
+        ...(ch.key === 'oracle' ? { tasks: desk.tasks.all(), live: live.snapshot({ waiting: liveWaiting() }), look: desk.look.get(), dnd: dndTable.status(), notepad: notepad.items(), ideas: ideas.items() } : {}),
         ...(ch.key === 'architect' ? { construct: construct.summary() } : { usage }),
         ...(ch.key === 'oracle' && face ? { face: face.status() } : {}),
         lastSay: lastSayOf(ch.key),

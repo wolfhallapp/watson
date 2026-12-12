@@ -119,6 +119,20 @@ export function createWatsonTools(send, currentSessionId = () => null) {
         },
       ),
       tool(
+        'working_on',
+        'Say what you are working on, for the "The Oracle is" tile on his desk (12/12): a few plain words (no commands, paths or keys) and your honest ETA in minutes. '
+          + 'Call it when you start a job that will take more than a minute or two, and again if the job or the ETA changes. The tile shows "Speeding up deploys, about 30 min, 12 min in"; '
+          + 'if you go quiet for 4 minutes or run 50% past the ETA it turns amber and you get a note to tell Horace. It clears itself when you finish.',
+        {
+          text: z.string().max(120).describe('Plain words, e.g. "Speeding up deploys"'),
+          etaMinutes: z.number().min(0).max(600).optional().describe('Your honest estimate in minutes'),
+        },
+        async ({ text: words, etaMinutes }) => {
+          send({ type: 'working_on', text: String(words || '').trim(), etaMinutes: etaMinutes > 0 ? etaMinutes : null, at: new Date().toISOString() });
+          return text('Shown on your status wall.');
+        },
+      ),
+      tool(
         'desk_handled',
         'Clear one of your desk items once it is dealt with (it moves into the log, nothing is lost). Use the id show_on_screen gave you.',
         { id: z.string().describe('The desk item id, e.g. d1a2b3c4d5e6'), how: z.string().optional().describe('One or two words: done, answered, replaced…') },

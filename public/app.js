@@ -661,7 +661,7 @@ function onEvent(ev) {
     case 'busy': busy = ev.busy; if (!busy) $('working-text').textContent = `${P.name} is working…`; renderState(); break;
     case 'activity':
       addActivity(ev.text, { sub: ev.sub });
-      $('working-text').textContent = ev.text.length > 90 ? ev.text.slice(0, 90) + '…' : ev.text;
+      { const w = (!ev.sub && ev.plain) || ev.text; $('working-text').textContent = w.length > 90 ? w.slice(0, 90) + '…' : w; } // plain words (12/12)
       break;
     case 'done': {
       const secs = Math.round((ev.ms || 0) / 1000);

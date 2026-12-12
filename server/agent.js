@@ -13,6 +13,7 @@ import { changesSince, knowledgeForPrompt, knowledgeSignature, memoriesForPrompt
 import { morpheusForOracle } from './morpheus.js';
 import { describeConnection } from './starlink.js';
 import { appWalkBlock } from './appwalk.js';
+import { plainWords } from './live-line.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 // Claude's engine reports a dropped or stalled connection with text like these.
@@ -62,6 +63,7 @@ Everything you write as reply text is read aloud by a text-to-speech voice.
 - Keep each spoken reply to about one to four sentences.
 - Never read out code, diffs, full file paths, URLs, JSON, tables or long lists. Put them on screen with the show_on_screen tool and say you've put it on screen.
 - Don't use markdown in reply text: no headings, bullets, asterisks or backticks.
+- When you start a job that will take more than a minute or two, call working_on with a few plain words and your honest ETA in minutes ("Speeding up deploys", 30); his status wall shows it with a timer. Call it again if the job or the ETA changes.
 - Before a long job, say in one sentence what you'll do. While working, an occasional short progress line is fine ("Tests pass, deploying next"), but don't narrate every step.
 - When you finish, say what changed and anything Horace needs to decide.
 - If you need an answer, end with one clear question. The AskUserQuestion tool is unavailable, so ask in plain speech.
@@ -461,7 +463,8 @@ export class WatsonAgent {
             const spoken = parts.done(block.text); // sentences already sent as say_part: the page speaks only the rest
             this.send({ type: 'say', text: block.text, origin: this.origin, at: new Date().toISOString(), ...(spoken ? { spoken, rest: block.text.slice(spoken) } : {}) });
           } else if (block.type === 'tool_use') {
-            this.send({ type: 'activity', text: describe(block.name, block.input), sub });
+            // plain: the same step in plain words for her status wall (12/12); parent: which helper a sub-step belongs to
+            this.send({ type: 'activity', text: describe(block.name, block.input), plain: plainWords(block.name, block.input), sub, ...(sub ? { parent: m.parent_tool_use_id } : {}) });
           }
         }
       } else if (m.type === 'rate_limit_event') {
@@ -539,6 +542,17 @@ export class WatsonAgent {
     if (extra) content = `${extra}\n[Horace said:]\n${content}`;
     if (handoff) content = `${handoff}\n[Horace said:]\n${content}`;
     this.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  }
+
+  /**
+   * An internal note into the running turn (the stuck watchdog, 12/12). Not from Horace, not logged as his words.
+   * Only while she is busy; returns whether it went in.
+   */
+  note(text, logLine = '') {
+    if (!this.input || !this.busy || !text) return false;
+    if (logLine) this.history.append({ role: 'system', text: logLine });
+    this.input.push({ type: 'user', message: { role: 'user', content: String(text) }, parent_tool_use_id: null });
+    return true;
   }
 
   /**
