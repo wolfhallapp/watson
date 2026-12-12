@@ -18,9 +18,33 @@
   <script src="morning.js" defer></script>
 </head>
 <body class="oracle-page">
+  <!-- Her gold line icons (12/12): one inline sprite, no requests -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="gold-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6dc93"/><stop offset=".5" stop-color="#d9b05b"/><stop offset="1" stop-color="#9c7629"/></linearGradient>
+    </defs>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 6.8 9.6 4.5 4.5 0 0 0 7 18.5z"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 14.5h10a3.6 3.6 0 0 0 .4-7.2A5 5 0 0 0 7 6.6a4 4 0 0 0 0 7.9z"/><path d="M8.5 17.5l-1 2.5M12.5 17.5l-1 2.5M16.5 17.5l-1 2.5"/></symbol>
+    <symbol id="i-storm" viewBox="0 0 24 24"><path d="M7 14.5h10a3.6 3.6 0 0 0 .4-7.2A5 5 0 0 0 7 6.6a4 4 0 0 0 0 7.9z"/><path d="M12.5 14.5l-2 3.5h3l-2 3.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11"/><circle cx="5" cy="7" r=".9"/><circle cx="5" cy="12" r=".9"/><circle cx="5" cy="17" r=".9"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="7" y="4" width="11" height="15" rx="1.8"/><path d="M5 7.5v11A1.8 1.8 0 0 0 6.8 20.3H15"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-desk" viewBox="0 0 24 24"><path d="M4 6.5h16v11H4z"/><path d="M4 10h16M10 13.5h4"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5H4.5z"/></symbol>
+  </svg>
   <header class="top">
     <div class="brand">
-      <img src="icon.svg" alt="" width="26" height="26">
+      <svg class="emblem" viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" class="em-ring"/>
+        <circle cx="20" cy="20" r="13.5" class="em-ring thin"/>
+        <path d="M6.5 20S12 11.5 20 11.5 33.5 20 33.5 20 28 28.5 20 28.5 6.5 20 6.5 20z" class="em-eye"/>
+        <circle cx="20" cy="20" r="4.2" class="em-iris"/>
+        <path d="M20 2v4M20 34v4M2 20h4M34 20h4" class="em-ring thin"/>
+      </svg>
       <span>The Oracle</span>
     </div>
     <div class="status">
@@ -81,7 +105,7 @@
   <main class="desk-layout">
     <!-- Right (12/12): the conversation and the composer (type, mic on/off, stop) -->
     <section class="col chat" data-col="chat" aria-label="Conversation">
-      <div class="col-head"><h2>Conversation</h2><button id="open-log" class="link" type="button" title="Everything you two have ever said, searchable">Full log</button></div>
+      <div class="col-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>Conversation</h2><button id="open-log" class="link" type="button" title="Everything you two have ever said, searchable">Full log</button></div>
       <div id="tab-convo" class="convo-scroll">
         <ol id="convo" class="convo-list"></ol>
       </div>
@@ -109,15 +133,15 @@
     <!-- Middle: her desk. What she puts in front of you; handled things leave it for the log. -->
     <section class="col desk" data-col="desk" aria-label="Her desk">
       <div class="col-head">
-        <h2>Her desk <span id="desk-count" class="count" hidden></span></h2>
+        <h2><svg class="ico" aria-hidden="true"><use href="#i-desk"/></svg>Her desk <span id="desk-count" class="count" hidden></span></h2>
       </div>
       <!-- Her status wall (12/3, his 2C, while her face is off): time, weather, what she's doing, crew cards, what's next -->
       <div id="wall" class="wall" aria-label="Status">
-        <div class="wall-tile"><div class="wall-lbl">Now</div><div id="wall-time" class="wall-big">--:--</div><div id="wall-date" class="wall-sub"></div></div>
-        <div class="wall-tile"><div class="wall-lbl">The Land</div><div id="wall-temp" class="wall-big">--</div><div id="wall-sky" class="wall-sub">Checking the weather…</div></div>
-        <div class="wall-tile wall-wide"><div class="wall-lbl">The Oracle is</div><div id="wall-she" class="wall-line"><span class="wall-dot"></span>…</div></div>
-        <div class="wall-tile"><div class="wall-lbl">Crew cards</div><ul id="wall-crew" class="wall-list"><li class="wall-sub">None yet</li></ul></div>
-        <div class="wall-tile"><div class="wall-lbl">Next up</div><ul id="wall-next" class="wall-list"><li class="wall-sub">No reminders</li></ul></div>
+        <div class="wall-tile"><div class="wall-lbl"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>Now</div><div id="wall-time" class="wall-big">--:--</div><div id="wall-date" class="wall-sub"></div></div>
+        <div class="wall-tile"><div class="wall-lbl"><svg id="wall-sky-ico" class="ico" aria-hidden="true"><use href="#i-sun"/></svg>The Land</div><div id="wall-temp" class="wall-big">--</div><div id="wall-sky" class="wall-sub">Checking the weather…</div></div>
+        <div class="wall-tile wall-wide"><div class="wall-lbl"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>The Oracle is</div><div id="wall-she" class="wall-line"><span class="wall-dot"></span>…</div></div>
+        <div class="wall-tile"><div class="wall-lbl"><svg class="ico" aria-hidden="true"><use href="#i-cards"/></svg>Crew cards</div><ul id="wall-crew" class="wall-list"><li class="wall-sub">None yet</li></ul></div>
+        <div class="wall-tile"><div class="wall-lbl"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>Next up</div><ul id="wall-next" class="wall-list"><li class="wall-sub">No reminders</li></ul></div>
       </div>
       <div id="desk" class="desk-items">
         <div class="desk-empty">
@@ -131,6 +155,7 @@
     <section class="col notes" data-col="notes" aria-label="Notepad">
       <div id="notepad" class="notepad">
         <div class="notepad-binding" aria-hidden="true"></div>
+        <div class="notepad-head"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg>Notepad</div>
         <ol id="notepad-list" class="notepad-list"><li class="empty">Nothing jotted yet</li></ol>
       </div>
     </section>

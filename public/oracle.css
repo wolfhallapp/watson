@@ -34,9 +34,15 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
+  /* Warm depth (12/12), all static: a faint fine weave, layered low gold glows, then a vignette over black. */
   background:
-    radial-gradient(1200px 700px at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
-    radial-gradient(900px 600px at 100% 110%, color-mix(in srgb, var(--accent2) 7%, transparent), transparent 60%),
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgba(0, 0, 0, .7) 100%),
+    repeating-linear-gradient(45deg, rgba(217, 176, 91, .018) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, rgba(217, 176, 91, .014) 0 1px, transparent 1px 7px),
+    radial-gradient(1100px 620px at 50% -12%, rgba(217, 176, 91, .13), transparent 62%),
+    radial-gradient(700px 520px at 6% 105%, rgba(190, 140, 60, .08), transparent 65%),
+    radial-gradient(800px 560px at 100% 100%, rgba(243, 230, 196, .05), transparent 62%),
+    radial-gradient(600px 400px at 85% 15%, rgba(217, 176, 91, .05), transparent 70%),
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
@@ -70,7 +76,18 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-
   position: sticky; top: 0; z-index: 6;
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
-.brand span { font-family: var(--her-font); font-size: 21px; letter-spacing: .5px; color: var(--accent); }
+.brand span { font: 600 22px/1.1 Cinzel, "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: 1.2px; color: var(--accent);
+  background: linear-gradient(180deg, #fbe7ad 0%, #e2bb63 48%, #a67c2c 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+/* Her emblem: a gold eye in two rings. A soft glow breathes around it only while she speaks (body.is-speaking). */
+.emblem { flex: none; border-radius: 50%; overflow: visible; transition: filter .3s, box-shadow .3s; }
+.emblem .em-ring, .emblem .em-eye { fill: none; stroke: url(#gold-grad); stroke-width: 1.6; }
+.emblem .em-ring.thin { stroke-width: .9; opacity: .7; }
+.emblem .em-iris { fill: url(#gold-grad); }
+body.is-speaking .emblem { box-shadow: 0 0 0 2px rgba(217, 176, 91, .35), 0 0 18px 4px rgba(217, 176, 91, .35); animation: her-glow 1.8s ease-in-out infinite; }
+body.is-speaking .orb { box-shadow: 0 0 0 3px rgba(217, 176, 91, .3), 0 0 22px 6px rgba(217, 176, 91, .28); border-radius: 50%; animation: her-glow 1.8s ease-in-out infinite; }
+@keyframes her-glow { 50% { box-shadow: 0 0 0 3px rgba(217, 176, 91, .5), 0 0 28px 9px rgba(217, 176, 91, .42); } }
+/* Gold line icons from the inline sprite */
+.ico { width: 15px; height: 15px; flex: none; fill: none; stroke: url(#gold-grad); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 6px; }
 .status { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .pill { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--muted); white-space: nowrap; }
@@ -112,21 +129,21 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-
   grid-template-areas: "notes desk chat" "side desk chat";
   height: calc(100vh - 57px);
 }
-.col.notes { grid-area: notes; background: none; border: 0; overflow: visible; }
+.col.notes { grid-area: notes; background: none; border: 0; box-shadow: none; overflow: visible; }
 .col.side { grid-area: side; }
 .col.desk { grid-area: desk; }
 .col.chat { grid-area: chat; }
-.col { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--radius); overflow: hidden; }
+.col { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border: 1px solid rgba(217, 176, 91, .16); box-shadow: inset 0 1px 0 rgba(255, 236, 190, .05), 0 12px 32px rgba(0, 0, 0, .45); border-radius: var(--radius); overflow: hidden; }
 .col-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line2); flex: none; }
-.col-head h2 { margin: 0; font: 600 13px/1.2 var(--sans); letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.col-head h2 { margin: 0; display: flex; align-items: center; font: 600 13px/1.2 var(--sans); letter-spacing: 1.4px; text-transform: uppercase; color: #d8cfb8; white-space: nowrap; }
 .count { display: inline-block; min-width: 20px; padding: 1px 7px; margin-left: 6px; border-radius: 99px; background: var(--accent); color: var(--ink); font: 700 11.5px/1.5 var(--sans); letter-spacing: 0; text-align: center; vertical-align: 1px; }
 
 /* ── Conversation ── */
 .convo-scroll { flex: 1; min-height: 0; overflow: auto; }
 .convo-list { list-style: none; margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .msg { max-width: 92%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.msg.you { align-self: flex-end; background: color-mix(in srgb, var(--accent2) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent2) 26%, transparent); border-bottom-right-radius: 4px; }
-.msg.watson { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; font-family: var(--her-font); font-size: 16px; line-height: 1.5; }
+.msg.you { align-self: flex-end; background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .06)); border: 1px solid rgba(255, 255, 255, .16); border-bottom-right-radius: 4px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.msg.watson { align-self: flex-start; background: linear-gradient(180deg, #1d1a13, #14120d); border: 1px solid rgba(217, 176, 91, .26); border-left: 3px solid var(--accent); border-bottom-left-radius: 4px; box-shadow: inset 0 1px 0 rgba(255, 236, 190, .07); font-family: var(--her-font); font-size: 16px; line-height: 1.5; }
 .msg.system { align-self: center; color: var(--muted); font-size: 12.5px; background: transparent; text-align: center; padding: 2px 8px; }
 .msg.error { align-self: center; color: #ffc1ba; font-size: 14px; background: rgba(255, 138, 128, .1); }
 .msg time { display: block; font: 11px var(--sans); color: var(--muted); margin-top: 3px; }
@@ -172,7 +189,7 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
 .desk-empty p { margin: 6px 0; font-family: var(--her-font); font-size: 20px; color: var(--text); }
 .desk-empty .sub { font: 14px/1.5 var(--sans); color: var(--muted); }
 .desk-empty-mark { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 60%, #fff), var(--accent) 45%, transparent 72%); opacity: .55; filter: blur(.3px); animation: breathe 5s ease-in-out infinite; }
-.desk-item { position: relative; flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; transition: opacity .35s, transform .35s, box-shadow .6s; }
+.desk-item { position: relative; flex: none; background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid rgba(217, 176, 91, .28); box-shadow: inset 0 1px 0 rgba(255, 236, 190, .07), 0 6px 18px rgba(0, 0, 0, .4); border-radius: 14px; overflow: hidden; transition: opacity .35s, transform .35s, box-shadow .6s; }
 .desk-item.fresh { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 30px color-mix(in srgb, var(--accent) 18%, transparent); }
 /* Handled (12/12): the page tears off the pad along a ragged top edge, then slides off toward the log (left). */
 .desk-item.leaving { transform-origin: 0 0; pointer-events: none; animation: desk-tear .6s cubic-bezier(.45, 0, .7, 1) forwards; }
@@ -361,9 +378,9 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
 
 /* Her status wall (12/3, his 2C): a strip on top of her desk while her face is off */
 .wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px 16px 4px; flex: none; }
-.wall-tile { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+.wall-tile { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid rgba(217, 176, 91, .26); box-shadow: inset 0 1px 0 rgba(255, 236, 190, .07); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
 .wall-wide { grid-column: 1 / -1; }
-.wall-lbl { font: 600 10.5px/1.2 var(--sans); letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.wall-lbl { display: flex; align-items: center; font: 600 10.5px/1.2 var(--sans); letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .wall-big { font: 500 28px/1.1 var(--her-font); color: var(--accent); text-shadow: 0 0 14px rgba(217, 176, 91, .25); }
 .wall-sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-line { color: var(--text); font-size: 14px; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -458,6 +475,8 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
     linear-gradient(180deg, #f0cf7c, var(--gold, #d9b05b) 45%, #9c7629);
   border-bottom: 1px solid #7a5b1c;
 }
+.notepad-head { flex: none; display: flex; align-items: center; padding: 6px 14px 0 14px; font: 600 11px/1.2 var(--sans); letter-spacing: 1.6px; text-transform: uppercase; color: #8a6526; }
+.notepad-head .ico { stroke: #8a6526; }
 .notepad-list {
   flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px 14px 10px 46px;
   font: 17px/var(--rule) "Ink Free", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;

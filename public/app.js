@@ -320,6 +320,7 @@ function renderState() {
   let s = voiceState;
   if (busy && (s === 'listening' || s === 'off' || s === 'ptt-idle')) s = 'thinking';
   $('orb').dataset.state = s;
+  if (AGENT === 'oracle') document.body.classList.toggle('is-speaking', s === 'speaking'); // her gold glow (12/12), CSS only while on
   $('state-label').textContent = LABELS[s] || '';
   $('hint').textContent = hintFor(voiceState);
   $('btn-stop').disabled = !busy && voiceState !== 'speaking';

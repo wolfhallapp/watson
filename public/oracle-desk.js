@@ -362,6 +362,19 @@ function wallClock() {
   $('wall-time').textContent = d.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
   $('wall-date').textContent = d.toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' });
 }
+// The weather tile's icon (12/12): picked from the sky words; the moon after dark when the sky is clear.
+function skyIcon(text) {
+  const use = $('wall-sky-ico')?.querySelector('use');
+  if (!use) return;
+  const t = String(text || '').toLowerCase();
+  const h = Number(new Date().toLocaleString('en-US', { timeZone: TZ, hour: 'numeric', hour12: false })) % 24;
+  const night = h < 6 || h >= 19;
+  const id = /thunder|storm|lightning/.test(t) ? 'i-storm'
+    : /rain|shower|drizzle|sleet|snow|hail/.test(t) ? 'i-rain'
+    : /cloud|overcast|fog|mist|haze|smoke/.test(t) ? 'i-cloud'
+    : night ? 'i-moon' : 'i-sun';
+  use.setAttribute('href', '#' + id);
+}
 const whenText = (iso) => {
   const d = new Date(iso), now = new Date();
   const day = (x) => x.toLocaleDateString('en-US', { timeZone: TZ });
@@ -380,6 +393,7 @@ async function wallLoad() {
     const w = await r.json();
     if (w.weather?.ok) { $('wall-temp').textContent = `${w.weather.temp}°`; $('wall-sky').textContent = [w.weather.text, w.weather.wind].filter(Boolean).join(', wind '); }
     else { $('wall-temp').textContent = '--'; $('wall-sky').textContent = "The weather service didn't answer"; }
+    skyIcon(w.weather?.ok ? w.weather.text : '');
     $('wall-she').innerHTML = `<span class="wall-dot ${esc(w.she?.kind)}"></span><span>${esc(w.she?.text || '')}</span>`;
     $('wall-crew').innerHTML = (w.crew || []).length
       ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.status)}, ${esc(c.title)}</span></li>`).join('')
