@@ -116,6 +116,9 @@ if (AGENT === 'oracle' && settings.oracleKk !== 3) { settings.voice = 'kk:af_sar
 if (AGENT === 'oracle' && settings.oracleRate !== 1) { settings.rate = Math.max(settings.rate, 1.25); settings.oracleRate = 1; saveSettings(); } // 12/9 Horace: "speed up the speed of which you talk"
 // 11/23: Horace picked her designed voice ("B2 is perfect"): deep, smoky, mysterious. Falls back to Sarah if the PC voice is off.
 if (AGENT === 'oracle' && settings.oracleDv !== 1) { settings.voice = 'dv:oracle'; settings.oracleDv = 1; saveSettings(); }
+// 12/12 Horace: "I don't care whose voice it is, I just want it to answer as fast as possible and talk fast": the fast Kokoro
+// Sarah voice (~0.5 s a line; the designed voice is ~1.4 s on the GPU and its backup didn't match), a bit quicker.
+if (AGENT === 'oracle' && settings.oracleFast !== 1) { settings.voice = 'kk:af_sarah~0.86'; settings.rate = Math.max(settings.rate, 1.3); settings.oracleFast = 1; saveSettings(); }
 // 11/23: Trinity's designed voice (Horace picked 'B, soft and low'). Falls back to Kokoro if the PC voice is off.
 if (AGENT === 'trinity' && settings.trinityDv !== 1) { settings.voice = 'dv:trinity'; settings.trinityDv = 1; saveSettings(); }
 if (P.kokoroDefault && settings.kokoro1 !== true) { if (!settings.voice) settings.voice = P.kokoroDefault; settings.kokoro1 = true; saveSettings(); }
