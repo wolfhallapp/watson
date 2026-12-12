@@ -493,7 +493,7 @@ export function toSpeakable(text, { full = false } = {}) {
     .trim();
   if (!t) return [];
   // Very long replies: say the start and point at the screen.
-  if (!full && t.length > 900) t = t.slice(0, 900).replace(/\s+\S*$/, '') + '. The rest is on screen.';
+  if (!full && t.length > 2400) t = t.slice(0, 2400).replace(/\s+\S*$/, '') + '. The rest is on screen.';
   const sentences = t.match(/[^.!?]+[.!?]+["')\]]*|\S[^.!?]*$/g) || [t];
   const chunks = [];
   let cur = '';

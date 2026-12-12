@@ -65,7 +65,7 @@ test("if the DM's voice fails, his lines fall back without switching off hers", 
 });
 
 test('the DM is never cut short; her long replies still are', () => {
-  const long = 'The corridor goes on. '.repeat(80);
+  const long = 'The corridor goes on. '.repeat(150);
   assert.ok(toSpeakable(long).join(' ').endsWith('The rest is on screen.'));
   assert.ok(!toSpeakable(long, { full: true }).join(' ').includes('The rest is on screen.'));
 });
