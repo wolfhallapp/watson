@@ -334,7 +334,11 @@ export class Voice {
     const chunks = toSpeakable(text, { full });
     if (!chunks.length) return;
     this.queue.push(...chunks.map((c, i) => ({ text: c, last: i === chunks.length - 1, wakeAfter, afterMs, voice, rate })));
-    if (!this.speaking) this.#next();
+    if (!this.speaking) { this.#next(); return; }
+    // Already talking (12/12): a sentence that streams in now gets its audio made while the current one plays, so there's
+    // no gap between them ("that gap is a little too unnatural").
+    const nx = this.queue[0], nvid = nx && this.#voiceFor(nx);
+    if (nx && nvid && !nx.audio) { nx.audio = this.#fetchAudio(nx.text, nvid, nx.rate); nx.audio.catch(() => {}); }
   }
   #otherVoice(v) { return v && this.cloud && this.audio && !this.dmOff ? v : null; }
   /** The server voice for one queued item: its own (the DM's) when it has one, else hers. */
