@@ -111,10 +111,10 @@ export const KOKORO_VOICES = [
   ['af_sarah~0.86', 'Oracle: Sarah, older and deeper'], ['am_onyx~0.9', 'Morpheus: Onyx, deep and slow'], ['af_heart~0.86', 'Heart, older and deeper'], ['af_nicole~0.88', 'Nicole, older and deeper'],
   // The Dungeon Master (D&D night, 12/12): a deep, slow male narrator in a cavern ("~dm": reverb, echo and a low drone).
   ['bm_george~0.86~dm', 'Dungeon Master: George, deep, in a cavern'], ['am_onyx~0.86~dm', 'Dungeon Master: Onyx, deep, in a cavern'],
-  ['bm_lewis~0.86~dm', 'Dungeon Master: Lewis, deep, in a cavern'],
+  ['bm_lewis~0.86~dm', 'Dungeon Master: Lewis, deep, in a cavern'], ['bm_lewis~0.9~dm', 'Dungeon Master: Lewis, deep, no echo (Horace 12/12)'],
 ].map(([id, name]) => ({ id, name }));
 /** The DM narrator's voice spec (the D&D watcher speaks every new DM line in it) and its pace. */
-export const DM_VOICE = 'kk:bm_george~0.86~dm';
+export const DM_VOICE = 'kk:bm_lewis~0.9~dm'; // Horace 12/12: Lewis, a couple notches higher than 0.86, no echo
 export const DM_SPEED = 0.92;
 const KOKORO_IDS = new Set(KOKORO_VOICES.map((v) => v.id));
 // Gravel (Horace, 10/28: "a little more gravelly"): soft saturation for grit, a fast flutter in loudness
@@ -162,7 +162,7 @@ function deepen(wav, factor) {
 // (kept light since 12/12: Horace wanted more bass and less echo), a bass boost,
 // and a faint low drone (A1 with its fifth and octave, breathing slowly) under the voice. A tail is added so the
 // echo dies away instead of being cut off. Deterministic: the same words always come out the same.
-export function dungeon(wav, { wet = 0.14, room = 0.8, damp = 0.45, echo = 0.07, drone = 0.035, bass = 0.9, tailSec = 0.8 } = {}) {
+export function dungeon(wav, { wet = 0, room = 0.8, damp = 0.45, echo = 0, drone = 0.035, bass = 0.9, tailSec = 0.25 } = {}) { // echo and reverb off for good (Horace 12/12)
   const b = Buffer.from(wav);
   if (b.length < 48 || b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(20) !== 3 || b.readUInt16LE(34) !== 32 || b.readUInt16LE(22) !== 1) return b;
   const rate = b.readUInt32LE(24), start = 44, n = Math.floor((b.length - start) / 4);
