@@ -214,8 +214,9 @@ let notepadIds = new Set();
 function renderNotepad(items = [], live = false) {
   const box = $('notepad'), list = $('notepad-list');
   if (!box || !list) return;
-  box.hidden = !items.length;
-  list.innerHTML = '';
+  // Oracle page (12/12): the pad is always shown, with an empty line when nothing is jotted.
+  if (AGENT === 'oracle') box.hidden = false; else box.hidden = !items.length;
+  list.innerHTML = items.length ? '' : '<li class="empty">Nothing jotted yet</li>';
   for (const it of items) {
     const li = document.createElement('li');
     li.textContent = it.text;

@@ -217,7 +217,7 @@ function removeItem(id) {
   if (!rec) return;
   items.delete(id);
   rec.el.classList.add('leaving');
-  setTimeout(() => rec.el.remove(), 380);
+  setTimeout(() => rec.el.remove(), 620); // the torn-page animation (.desk-item.leaving) runs 0.6 s
   renderCount();
   if ($('tab-log').classList.contains('active')) refreshLogSoon();
 }

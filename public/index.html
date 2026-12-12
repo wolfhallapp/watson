@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d0b14">
+  <meta name="theme-color" content="#000000">
   <title>The Oracle</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -55,7 +55,6 @@
           <a href="booth.html" title="The Voice Booth: record a voice script line by line, with the direction notes">Voice Booth</a>
           <a href="budget.html" title="The Budget Construct: what-if charts of your budget">Budget</a>
           <a href="tvroom.html" title="The kitchen TV: what airs, in what order, what needs your OK, and the sandbox">TV</a>
-          <button id="menu-crew" type="button" title="Every crew card: what each specialist is on, what waits on you, what's done">Crew Board <b id="cb-menu-n" class="count" hidden></b></button>
           <button id="menu-activity" type="button" title="What she is doing: files read, commands run">Activity</button>
           <button id="btn-settings" type="button" title="Voice, mic and headset settings">Settings</button>
         </nav>
@@ -80,7 +79,7 @@
   </nav>
 
   <main class="desk-layout">
-    <!-- Left: the conversation and the composer (type, mic on/off, stop) -->
+    <!-- Right (12/12): the conversation and the composer (type, mic on/off, stop) -->
     <section class="col chat" data-col="chat" aria-label="Conversation">
       <div class="col-head"><h2>Conversation</h2><button id="open-log" class="link" type="button" title="Everything you two have ever said, searchable">Full log</button></div>
       <div id="tab-convo" class="convo-scroll">
@@ -111,7 +110,6 @@
     <section class="col desk" data-col="desk" aria-label="Her desk">
       <div class="col-head">
         <h2>Her desk <span id="desk-count" class="count" hidden></span></h2>
-        <span class="col-note">What she's working on and what needs you. Mark a thing handled and it moves to the log.</span>
       </div>
       <!-- Her status wall (12/3, his 2C, while her face is off): time, weather, what she's doing, crew cards, what's next -->
       <div id="wall" class="wall" aria-label="Status">
@@ -121,21 +119,23 @@
         <div class="wall-tile"><div class="wall-lbl">Crew cards</div><ul id="wall-crew" class="wall-list"><li class="wall-sub">None yet</li></ul></div>
         <div class="wall-tile"><div class="wall-lbl">Next up</div><ul id="wall-next" class="wall-list"><li class="wall-sub">No reminders</li></ul></div>
       </div>
-      <!-- The live notepad (12/12): what she jots while you talk; change it by voice ("scratch that", "move that up") -->
-      <div id="notepad" class="notepad" hidden aria-label="Notepad">
-        <div class="wall-lbl">Notepad</div>
-        <ol id="notepad-list" class="notepad-list"></ol>
-      </div>
       <div id="desk" class="desk-items">
         <div class="desk-empty">
           <div class="desk-empty-mark" aria-hidden="true"></div>
           <p>Her desk is clear.</p>
-          <p class="sub">When she works on something, shows you a mockup or needs a choice from you, it lands here.</p>
         </div>
       </div>
     </section>
 
-    <!-- Right: the task board, the log, the morning and reminders -->
+    <!-- Left top (12/12): the live notepad, its own section. She jots while you talk; change it by voice ("scratch that", "move that up"). -->
+    <section class="col notes" data-col="notes" aria-label="Notepad">
+      <div id="notepad" class="notepad">
+        <div class="notepad-binding" aria-hidden="true"></div>
+        <ol id="notepad-list" class="notepad-list"><li class="empty">Nothing jotted yet</li></ol>
+      </div>
+    </section>
+
+    <!-- Left: the task board, the log, the morning and reminders -->
     <section class="col side" data-col="side" aria-label="Tasks and log">
       <nav class="tabs" role="tablist">
         <button data-tab="tasks" class="active" role="tab">Tasks</button>
@@ -157,11 +157,11 @@
           <div class="lane" data-lane="horace"><h3>Yours <span class="lane-n"></span></h3><ol class="lane-list" data-lane="horace"></ol></div>
           <div class="lane done" data-lane="done"><h3>Done <span class="lane-n"></span><button id="tasks-clear" class="link" type="button" title="Move done tasks into the log">Clear into log</button></h3><ol class="lane-list" data-lane="done"></ol></div>
         </div>
-        <p class="small tip">Drag tasks between lanes, or drag a desk item here to make it a task.</p>
+        <p class="small tip">Drag to move.</p>
       </div>
       <div id="tab-log" class="panel tab-panel">
         <form id="log-form" class="log-form" autocomplete="off" role="search">
-          <input id="log-q" type="search" placeholder="Search everything you two have said…" aria-label="Search the log">
+          <input id="log-q" type="search" placeholder="Search the log…" aria-label="Search the log">
         </form>
         <ol id="log" class="log-list"></ol>
         <button id="log-more" class="ghost log-more" type="button" hidden>Older</button>
@@ -170,11 +170,11 @@
         <div id="mn" class="mn"><p class="empty">Loading your morning…</p></div>
       </div>
       <div id="tab-reminders" class="panel tab-panel">
-        <ul id="reminders" class="reminders"><li class="empty">No reminders. Try "Oracle, remind me in 20 minutes to check the oven."</li></ul>
+        <ul id="reminders" class="reminders"><li class="empty">No reminders.</li></ul>
       </div>
       <div id="tab-activity" class="panel tab-panel">
         <div class="panel-head"><h3>Activity</h3><button id="activity-close" class="link" type="button">Back to tasks</button></div>
-        <ol id="activity" class="activity"><li class="empty">What she is doing (files read, commands run) shows up here.</li></ol>
+        <ol id="activity" class="activity"><li class="empty">Nothing yet.</li></ol>
       </div>
     </section>
   </main>
@@ -210,7 +210,7 @@
       <button type="button" data-f="done">Done</button>
     </nav>
     <div id="cb-body" class="cb-body"><p class="empty cb-empty">Loading the board…</p></div>
-    <p class="small cb-tip">Read straight from the crew outbox on this PC; Ghost's copy on the Notion Crew Board is the backup. Approvals never happen here.</p>
+    <p class="small cb-tip">Read-only.</p>
   </dialog>
 
   <dialog id="settings" class="settings">
