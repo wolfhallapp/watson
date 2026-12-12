@@ -1,5 +1,16 @@
 # Helpers for scripts/run.sh (sourced; kept apart so tests/run-sh.test.js can run them).
 
+# Keeps a log under $2 bytes (default 5 MB): a bigger one becomes <log>.1, replacing the old .1, so one old copy is
+# kept (as data/voice-log.jsonl does). Called at each start, before anything opens the log (12/12: server.log had
+# grown to 40 MB, never rotated).
+rotate_log() {
+  local f="$1" max="${2:-5000000}" size
+  [ -f "$f" ] || return 0
+  size=$(stat -c %s "$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$max" ]; then mv -f "$f" "$f.1"; fi
+  return 0
+}
+
 # The port the server listens on: WATSON_PORT from the environment, then .env, then 8787 (as server/config.js).
 oracle_port() {
   local p="${WATSON_PORT:-}"

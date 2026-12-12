@@ -22,16 +22,25 @@ export const state = {
 };
 
 // ── Conversation history shown in the UI (one file per agent: the Oracle, the Architect) ──
-export function makeHistory(name) {
+// Log rotation (12/12: night-history.jsonl had reached 6.5 MB): over maxBytes, <file> becomes <file>.1, replacing the
+// old .1, so one old copy is kept, the same way data/voice-log.jsonl rotates. Returns true when it rotated.
+export const HISTORY_MAX = 5_000_000;
+export function rotateIfBig(f, maxBytes = HISTORY_MAX) {
+  try { if (fs.statSync(f).size > maxBytes) { fs.renameSync(f, f + '.1'); return true; } } catch { /* missing file: nothing to do */ }
+  return false;
+}
+const readLines = (f) => { try { return fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
+/** maxBytes (optional): rotate the file to .1 before an append would grow it past that; recent() then reads into .1. */
+export function makeHistory(name, { maxBytes = 0 } = {}) {
   return {
     append(entry) {
+      if (maxBytes) rotateIfBig(file(name), maxBytes);
       fs.appendFileSync(file(name), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
     },
     recent(n = 150) {
-      try {
-        const lines = fs.readFileSync(file(name), 'utf8').trim().split('\n');
-        return lines.slice(-n).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-      } catch { return []; }
+      let lines = readLines(file(name));
+      if (maxBytes && lines.length < n) lines = [...readLines(file(name) + '.1'), ...lines]; // just rotated: the rest is in .1
+      return lines.slice(-n).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     },
   };
 }

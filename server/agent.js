@@ -7,7 +7,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { ROOT, config } from './config.js';
 import { classify, deployAuthorized, describe, prettyTool, requestApproval, denyAllPending, trustAllows } from './approvals.js';
 import { createWatsonTools, formatLocal, userTimeZone } from './tools.js';
-import { history, makeHistory, memory, state } from './store.js';
+import { history, makeHistory, memory, state, HISTORY_MAX } from './store.js';
 import { takeSandboxNote } from './sandbox.js';
 import { changesSince, knowledgeForPrompt, knowledgeSignature, memoriesForPrompt, projectSnapshot } from './knowledge.js';
 import { morpheusForOracle } from './morpheus.js';
@@ -247,7 +247,7 @@ export function unattendedBlock(toolName, input = {}) {
 }
 
 // The Night Shift (2026-10-28): the Oracle's rules and tools in a separate session that starts fresh each night.
-export const NIGHT = { ...ORACLE, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };
+export const NIGHT = { ...ORACLE, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl', { maxBytes: HISTORY_MAX }), /* rotates to .1 past 5 MB (12/12) */ knowledgeNotes: false, pendingNote: null, chrome: false };
 // Daytime routines (morning briefing, casino emails): the Oracle's rules and tools, in a session that starts
 // fresh each run, so their Gmail reading never piles up in the Oracle's own conversation (2026-10-30).
 export const ROUTINE = { ...ORACLE, key: 'routine', label: 'The Oracle (routine)', sessionKey: 'routineSessionId', history: makeHistory('routine-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };

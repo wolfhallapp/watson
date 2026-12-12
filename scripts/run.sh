@@ -6,16 +6,18 @@ cd "$(dirname "$0")/.." || exit 1
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 mkdir -p data
-# Pick up anything added on GitHub (knowledge files, fixes). Never blocks startup.
+. scripts/run-lib.sh
+rotate_log data/server.log
+# Pull GitHub changes; never blocks start
 if git remote get-url origin >/dev/null 2>&1; then
   timeout 20 git pull --ff-only --quiet 2>&1 | tee -a data/server.log || echo "  (git pull skipped)" | tee -a data/server.log
 fi
-. scripts/run-lib.sh
-# Her Face Lab starts with the Oracle and stays up across Oracle restarts; ORACLE_FACE=0 stops it (scripts/facelab-run.sh).
+# Her Face Lab starts with the Oracle and stays up across restarts; ORACLE_FACE=0 stops it (facelab-run.sh).
 if [ "$(env_value ORACLE_FACE 1)" = 0 ]; then facelab_stop; else facelab_start; fi
 stopping=0
 trap 'stopping=1' INT TERM HUP
 while true; do
+  rotate_log data/server.log
   node server/index.js 2>&1 | tee -a data/server.log
   code=${PIPESTATUS[0]}
   [ "$stopping" = 1 ] && break
