@@ -109,7 +109,13 @@ export const KOKORO_VOICES = [
   // which lowers its pitch and slows it, like an older voice. Not a copy of any real person's voice.
   ['af_nicole~0.88~r30', 'Oracle: Nicole, older, a little gravelly'], ['af_nicole~0.88~r55', 'Oracle: Nicole, older, more gravelly'],
   ['af_sarah~0.86', 'Oracle: Sarah, older and deeper'], ['am_onyx~0.9', 'Morpheus: Onyx, deep and slow'], ['af_heart~0.86', 'Heart, older and deeper'], ['af_nicole~0.88', 'Nicole, older and deeper'],
+  // The Dungeon Master (D&D night, 12/12): a deep, slow male narrator in a cavern ("~dm": reverb, echo and a low drone).
+  ['bm_george~0.86~dm', 'Dungeon Master: George, deep, in a cavern'], ['am_onyx~0.86~dm', 'Dungeon Master: Onyx, deep, in a cavern'],
+  ['bm_lewis~0.86~dm', 'Dungeon Master: Lewis, deep, in a cavern'],
 ].map(([id, name]) => ({ id, name }));
+/** The DM narrator's voice spec (the D&D watcher speaks every new DM line in it) and its pace. */
+export const DM_VOICE = 'kk:bm_george~0.86~dm';
+export const DM_SPEED = 0.92;
 const KOKORO_IDS = new Set(KOKORO_VOICES.map((v) => v.id));
 // Gravel (Horace, 10/28: "a little more gravelly"): soft saturation for grit, a fast flutter in loudness
 // for a rough, creaky edge, and a breath of noise that follows the voice. amount 0..1.
@@ -151,6 +157,59 @@ function deepen(wav, factor) {
   b.writeUInt32LE(nr, 24); b.writeUInt32LE(nr * blockAlign, 28);
   return b;
 }
+// The Dungeon Master's cavern (12/12): no ffmpeg or sox on this PC, so it's done here on the 32-bit float WAV.
+// A Freeverb-style reverb (8 damped combs + 4 allpasses) for the stone hall, two slow echoes off the far wall,
+// and a faint low drone (A1 with its fifth and octave, breathing slowly) under the voice. A tail is added so the
+// echo dies away instead of being cut off. Deterministic: the same words always come out the same.
+export function dungeon(wav, { wet = 0.32, room = 0.86, damp = 0.35, echo = 0.2, drone = 0.035, tailSec = 1.3 } = {}) {
+  const b = Buffer.from(wav);
+  if (b.length < 48 || b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(20) !== 3 || b.readUInt16LE(34) !== 32 || b.readUInt16LE(22) !== 1) return b;
+  const rate = b.readUInt32LE(24), start = 44, n = Math.floor((b.length - start) / 4);
+  const total = n + Math.round(tailSec * rate);
+  const x = new Float32Array(total);
+  for (let i = 0; i < n; i++) x[i] = b.readFloatLE(start + i * 4);
+  const scale = rate / 44100, pre = Math.round(0.03 * rate);
+  const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617].map((d) => ({ buf: new Float32Array(Math.max(1, Math.round(d * scale * 1.25))), i: 0, lp: 0 }));
+  const alls = [556, 441, 341, 225].map((d) => ({ buf: new Float32Array(Math.max(1, Math.round(d * scale))), i: 0 }));
+  const taps = [[0.38, echo], [0.76, echo * 0.45]].map(([s, g]) => [Math.round(s * rate), g]);
+  const out = new Float32Array(total);
+  let echoLp = 0;
+  for (let i = 0; i < total; i++) {
+    const inp = (i >= pre ? x[i - pre] : 0) * 0.015;
+    let r = 0;
+    for (const c of combs) {
+      const y = c.buf[c.i];
+      c.lp = y * (1 - damp) + c.lp * damp;
+      c.buf[c.i] = inp + c.lp * room;
+      if (++c.i >= c.buf.length) c.i = 0;
+      r += y;
+    }
+    for (const a of alls) {
+      const y = a.buf[a.i];
+      a.buf[a.i] = r + y * 0.5;
+      if (++a.i >= a.buf.length) a.i = 0;
+      r = y - r;
+    }
+    let e = 0;
+    for (const [d, g] of taps) if (i >= d) e += x[i - d] * g;
+    echoLp += (e - echoLp) * 0.25; // the far wall swallows the highs
+    out[i] = x[i] * 0.9 + r * wet * 3 + echoLp;
+  }
+  // The drone: quiet, fades in, breathes on a slow swell, and fades out over the tail.
+  const fadeIn = 0.4 * rate, fadeOut = tailSec * rate;
+  for (let i = 0; i < total; i++) {
+    const t = i / rate;
+    const env = Math.min(1, i / fadeIn) * Math.min(1, (total - i) / fadeOut) * (0.75 + 0.25 * Math.sin(2 * Math.PI * 0.11 * t));
+    const tone = Math.sin(2 * Math.PI * 55 * t) + 0.55 * Math.sin(2 * Math.PI * 82.4 * t + 1.1) + 0.4 * Math.sin(2 * Math.PI * 110 * t + 0.4) + 0.15 * Math.sin(2 * Math.PI * 164.8 * t);
+    out[i] += drone * env * tone / 2.1;
+  }
+  const o = Buffer.alloc(start + total * 4);
+  b.copy(o, 0, 0, start);
+  o.writeUInt32LE(36 + total * 4, 4);
+  o.writeUInt32LE(total * 4, 40);
+  for (let i = 0; i < total; i++) o.writeFloatLE(Math.tanh(out[i]), start + i * 4);
+  return o;
+}
 let kokoro = null;
 let kokoroQueue = Promise.resolve();
 async function kokoroModel() {
@@ -175,7 +234,8 @@ export function synthesizeKokoro(text, voice, speed) {
       const sp = Math.min(1.4, Math.max(0.6, (Number(speed) || 1) / Math.sqrt(factor)));
       const out = await tts.generate(String(text).slice(0, 1000), { voice: base, speed: sp });
       const wav = louden(rasp(Buffer.from(out.toWav()), gravel));
-      return { ok: true, audio: factor < 1 ? deepen(wav, factor) : wav, type: 'audio/wav' };
+      const deep = factor < 1 ? deepen(wav, factor) : wav;
+      return { ok: true, audio: mods.includes('dm') ? louden(dungeon(deep), 0.15) : deep, type: 'audio/wav' };
     } catch (e) { return { ok: false, status: 500, error: `Kokoro: ${e.message}` }; }
   };
   const p = kokoroQueue.then(run, run);

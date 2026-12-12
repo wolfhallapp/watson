@@ -9,6 +9,8 @@
 //   ptt:       only listens while you hold the mic button / spacebar (or tap
 //              once to start and tap again to send).
 
+import { heroWake } from './dnd-who.js';
+
 const hasWindow = typeof window !== 'undefined'; // false when the tests import this file in Node
 const SR = hasWindow && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
@@ -79,6 +81,10 @@ export class Voice {
     this.heard = ''; // command collected so far
     this.heardTimer = null;
     this.audio = hasWindow && typeof Audio !== 'undefined' ? new Audio() : null;
+    // D&D table mode (12/12): the seated heroes ([{ short }]). While set, a hero's name wakes the page like "Oracle"
+    // does (and stays in the words, so the server knows who is acting). null when not at the table.
+    this.tableHeroes = null;
+    this.heardVia = '';
 
     if (SR) this.#setupRecognition();
     if (speechSupported.speak) {
@@ -199,11 +205,13 @@ export class Voice {
     if (this.heard) { this.#collect(text); return; }
     const w = extractWake(text);
     if (w) {
+      this.heardVia = 'wake';
       if (w.command) this.#collect(w.command);
       else { this.wake(9000); this.h.onWake?.(); }
       return;
     }
-    if (this.isAwake()) { this.#collect(text); return; }
+    if (this.tableHeroes?.length && heroWake(text, this.tableHeroes)) { this.heardVia = 'table'; this.#collect(text); return; }
+    if (this.isAwake()) { if (!this.heardVia) this.heardVia = 'follow'; this.#collect(text); return; }
     this.#diag('ignored', { text });
     this.h.onIgnored?.(text);
   }
@@ -223,10 +231,12 @@ export class Voice {
   #sendHeard() {
     clearTimeout(this.heardTimer);
     const cmd = this.heard.trim();
+    const via = this.heardVia;
     this.heard = '';
     this.lastPiece = '';
+    this.heardVia = '';
     this.sleep();
-    if (cmd) { this.#diag('sent', { via: 'pause', text: cmd }); this.h.onCommand?.(cmd); }
+    if (cmd) { this.#diag('sent', { via: 'pause', text: cmd }); this.h.onCommand?.(cmd, { via }); }
   }
 
   /** Switch the always-on mic on or off (hands-free mode). */
@@ -309,14 +319,21 @@ export class Voice {
     return this.cloudVoice();
   }
 
-  /** Speak text. Long replies are split into sentences (Chrome cuts off long utterances). */
-  speak(text, { wakeAfter = true, afterMs } = {}) {
-    if (!this.speakEnabled || (!speechSupported.speak && !this.serverVoice())) { if (wakeAfter) this.wake(afterMs); return; }
-    const chunks = toSpeakable(text);
+  /**
+   * Speak text. Long replies are split into sentences (Chrome cuts off long utterances).
+   * voice/rate: another server voice for this text only (the D&D Dungeon Master, 12/12); full: never cut a long text short.
+   * Everything waits its turn in one queue, so the DM never talks over her and she never talks over him.
+   */
+  speak(text, { wakeAfter = true, afterMs, voice, rate, full = false } = {}) {
+    if (!this.speakEnabled || (!speechSupported.speak && !this.serverVoice() && !this.#otherVoice(voice))) { if (wakeAfter) this.wake(afterMs); return; }
+    const chunks = toSpeakable(text, { full });
     if (!chunks.length) return;
-    this.queue.push(...chunks.map((c, i) => ({ text: c, last: i === chunks.length - 1, wakeAfter, afterMs })));
+    this.queue.push(...chunks.map((c, i) => ({ text: c, last: i === chunks.length - 1, wakeAfter, afterMs, voice, rate })));
     if (!this.speaking) this.#next();
   }
+  #otherVoice(v) { return v && this.cloud && this.audio && !this.dmOff ? v : null; }
+  /** The server voice for one queued item: its own (the DM's) when it has one, else hers. */
+  #voiceFor(item) { return this.#otherVoice(item.voice) || this.serverVoice(); }
   #next() {
     const item = this.queue.shift();
     if (!item) { this.#doneSpeaking(); return; }
@@ -329,17 +346,23 @@ export class Voice {
       this.#emitState();
     }
     const gen = this.gen;
-    const vid = this.serverVoice();
+    const vid = this.#voiceFor(item);
     if (!vid) { this.#speakBrowser(item, gen); return; }
-    item.audio ??= this.#fetchAudio(item.text, vid);
-    if (this.queue[0]) this.queue[0].audio ??= this.#fetchAudio(this.queue[0].text, vid); // fetch the next sentence while this one plays
+    item.audio ??= this.#fetchAudio(item.text, vid, item.rate);
+    const nx = this.queue[0], nvid = nx && this.#voiceFor(nx);
+    if (nx && nvid) nx.audio ??= this.#fetchAudio(nx.text, nvid, nx.rate); // fetch the next sentence while this one plays
     item.audio.then(
       (blob) => { if (gen === this.gen) this.#playBlob(blob, item, gen); },
-      (err) => { if (gen !== this.gen) return; this.#cloudFailed(err, vid); this.#speakBrowser(item, gen); },
+      (err) => { if (gen !== this.gen) return; if (item.voice && vid === item.voice) this.#dmFailed(); else this.#cloudFailed(err, vid); this.#speakBrowser(item, gen); },
     );
   }
-  #fetchAudio(text, vid) {
-    const p = Promise.resolve().then(() => this.cloud.fetch(text, vid, this.rate));
+  #dmFailed() {
+    if (this.dmOff) return;
+    this.dmOff = true;
+    this.h.onCloudOff?.('The Dungeon Master\'s voice had a problem, so the browser voice reads his lines for now.');
+  }
+  #fetchAudio(text, vid, rate) {
+    const p = Promise.resolve().then(() => this.cloud.fetch(text, vid, rate || this.rate));
     p.catch(() => {}); // a prefetch can be abandoned by stopSpeaking
     return p;
   }
@@ -385,11 +408,12 @@ export class Voice {
   #speakBrowser(item, gen) {
     if (!speechSupported.speak) { this.#itemDone(item); return; }
     const u = new SpeechSynthesisUtterance(item.text);
-    const v = this.pickVoice();
+    const v = item.voice ? this.voices().find((x) => /Google UK English Male|Ryan.*Natural|Guy.*Natural|Microsoft (George|David|Mark)|\bmale/i.test(x.name)) || this.pickVoice() : this.pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; }
     // Lower and a touch slower, so the free voice sounds like an older, unhurried woman (the Oracle).
-    u.rate = this.rate * this.browserRateFactor;
-    u.pitch = this.browserPitch;
+    // The DM's lines (item.voice) in the free voice: a man's, as low and slow as it goes.
+    u.rate = item.voice ? 0.8 : this.rate * this.browserRateFactor;
+    u.pitch = item.voice ? 0.3 : this.browserPitch;
     u.onend = u.onerror = () => { if (gen === this.gen) this.#itemDone(item); };
     this.#afterSettle(gen, () => speechSynthesis.speak(u));
   }
@@ -415,7 +439,12 @@ export class Voice {
     }
     this.#emitState();
   }
-  externalEnd() { if (!this.external) return; this.external = false; this.#doneSpeaking(); }
+  externalEnd() {
+    if (!this.external) return;
+    this.external = false;
+    if (this.queue.length) this.#next(); // something waited behind her face's words (a DM line): say it now
+    else this.#doneSpeaking();
+  }
   stopSpeaking() {
     this.external = false;
     this.gen++;
@@ -448,7 +477,7 @@ export function extractWake(text) {
 }
 
 /** Turn a chat reply into short, listenable sentences. */
-export function toSpeakable(text) {
+export function toSpeakable(text, { full = false } = {}) {
   let t = String(text || '')
     .replace(/```[\s\S]*?```/g, ' (code is on screen) ')
     .replace(/`([^`]+)`/g, '$1')
@@ -464,7 +493,7 @@ export function toSpeakable(text) {
     .trim();
   if (!t) return [];
   // Very long replies: say the start and point at the screen.
-  if (t.length > 900) t = t.slice(0, 900).replace(/\s+\S*$/, '') + '. The rest is on screen.';
+  if (!full && t.length > 900) t = t.slice(0, 900).replace(/\s+\S*$/, '') + '. The rest is on screen.';
   const sentences = t.match(/[^.!?]+[.!?]+["')\]]*|\S[^.!?]*$/g) || [t];
   const chunks = [];
   let cur = '';

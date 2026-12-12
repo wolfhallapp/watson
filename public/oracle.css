@@ -412,3 +412,16 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
   .cb-detail { padding-left: 14px; }
   .cb-head time { display: none; }
 }
+
+/* D&D table mode (12/12): a clear band under the header while his words go to the Dungeon Master. */
+.dnd-table { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 12px 0; padding: 10px 14px;
+  border: 1px solid #b0413e; border-radius: 10px; background: linear-gradient(90deg, rgba(90, 10, 10, .85), rgba(40, 6, 20, .85));
+  color: #ffe6d9; font-size: 14px; box-shadow: 0 0 18px rgba(176, 65, 62, .35); }
+.dnd-table[hidden] { display: none; }
+.dnd-title { letter-spacing: .14em; font-size: 15px; color: #ffd27a; }
+.dnd-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5a3c; box-shadow: 0 0 8px #ff5a3c; animation: dnd-pulse 1.6s ease-in-out infinite; }
+.dnd-heroes { color: #ffd9c0; }
+.dnd-busy { color: #ffd27a; font-style: italic; }
+.dnd-say { color: #e8b9a8; font-size: 13px; flex: 1 1 220px; }
+@keyframes dnd-pulse { 50% { opacity: .35; } }
+.msg.dm { align-self: flex-start; background: rgba(60, 8, 12, .8); border: 1px solid rgba(176, 65, 62, .45); color: #ffe6d9; font-style: italic; white-space: pre-wrap; }

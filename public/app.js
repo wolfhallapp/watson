@@ -309,7 +309,7 @@ function renderState() {
 
 // ── Voice ──
 const voice = new Voice({
-  onCommand: (text) => handleSpoken(text),
+  onCommand: (text, meta) => handleSpoken(text, meta),
   onInterim: (text) => { $('caption').textContent = text; },
   onWake: () => { beep(988, 80); $('caption').textContent = ''; },
   onIgnored: () => { setTimeout(() => { $('caption').textContent = ''; }, 1500); },
@@ -352,7 +352,7 @@ async function loadCloudVoices() {
   if ($('settings').open) fillVoices();
 }
 
-function handleSpoken(text) {
+function handleSpoken(text, { via = '' } = {}) {
   $('caption').textContent = '“' + text + '”';
   setTimeout(() => { if ($('caption').textContent === '“' + text + '”') $('caption').textContent = ''; }, 4000);
   if (approvals.length) {
@@ -364,8 +364,29 @@ function handleSpoken(text) {
   if (busy && /^(cancel|stop working|stop that|abort|never ?mind|forget it)\b/i.test(text)) { interrupt(); voice.speak('Okay, stopped.', { wakeAfter: false }); return; }
   if (/^(new conversation|start over|new chat|clear (the )?conversation)\b/i.test(text)) { send({ type: 'reset' }); return; }
   beep(660, 60, 0.03);
-  send({ type: 'ask', text });
+  send({ type: 'ask', text, ...(via ? { via } : {}) });
 }
+
+// ── D&D table mode and the Dungeon Master's voice (12/12, the Oracle's page only) ──
+// The server's narrator sends each new DM line once (dnd_say kind dm, with his voice); rolls and her own table lines
+// come in her voice. All of it goes through the one speech queue, so nobody talks over anybody.
+function renderTable(d) {
+  const bar = $('dnd-table');
+  const on = !!d?.on && AGENT === 'oracle';
+  voice.tableHeroes = on && d.heroes?.length ? d.heroes.map((short) => ({ short })) : null;
+  if (!bar) return;
+  bar.hidden = !on;
+  $('dnd-heroes').textContent = on && d.heroes?.length ? d.heroes.join(' · ') : '';
+  $('dnd-busy').hidden = !d?.busy;
+}
+function onDndSay(ev) {
+  if (AGENT !== 'oracle' || !ev.text) return;
+  addMsg(ev.kind === 'dm' ? 'dm' : 'system', ev.kind === 'dm' ? ev.text : ev.kind === 'roll' ? '🎲 ' + ev.text : ev.text);
+  if (!settings.speak || document.visibilityState !== 'visible') return;
+  if (ev.kind === 'dm') voice.speak(ev.text, { voice: ev.voice, rate: ev.speed, full: true });
+  else voice.speak(ev.text, { wakeAfter: ev.kind !== 'roll' });
+}
+$('dnd-leave')?.addEventListener('click', () => send({ type: 'dnd_table', on: false }));
 
 function shouldSpeakFor(origin) {
   return settings.speak && (origin === clientId || (!origin && document.visibilityState === 'visible'));
@@ -575,6 +596,7 @@ function onEvent(ev) {
       showApproval();
       renderReminders(ev.reminders || []);
       renderUsage(ev.usage);
+      renderTable(ev.dnd);
       if (ev.lastSay?.at) {
         // Came over from the other page's banner: say what was missed.
         const missed = ev.lastSay.at > (store.get(seenKey(AGENT), '') || '');
@@ -649,6 +671,8 @@ function onEvent(ev) {
       addMsg('system', 'New conversation started.');
       break;
     case 'notice': addMsg('system', ev.text); break; // e.g. an automatic fresh conversation
+    case 'dnd_table': renderTable(ev); break;
+    case 'dnd_say': onDndSay(ev); break;
   }
   // The Architect's tree (construct.js) listens for its own events, and for welcome.
   window.dispatchEvent(new CustomEvent('agent:event', { detail: ev }));

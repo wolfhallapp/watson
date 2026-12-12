@@ -14,6 +14,7 @@ import { currentSelf, herSelfAction } from './oracle-self.js';
 import { CREW, SUBRUN_OK, crewHandoff, weekPctFromState } from './crew.js';
 import { recentUtterances } from './utterances.js';
 import { desk } from './desk.js';
+import { dndTable } from './dnd-table.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -35,6 +36,16 @@ export function createWatsonTools(send, currentSessionId = () => null) {
     version: '0.1.0',
     instructions: 'The Oracle\'s own tools: put things on the screen, remember facts about the user, set spoken reminders, search past Claude Code conversations, and read the live Wolf Hall budget.',
     tools: [
+      tool(
+        'dnd_table',
+        'D&D table mode (Wolf Hall game). on: his spoken words go straight to the Dungeon Master (no Claude turn) and the narrator speaks every DM line in the DM voice; off: back to you; status: whether it is on, the seated heroes, and whether the narrator is watching. Turn it on or off only when Horace asks.',
+        { action: z.enum(['on', 'off', 'status']) },
+        async ({ action }) => {
+          if (action !== 'status') dndTable.setTable(action === 'on', action === 'on' ? 'Taking you to the table.' : null);
+          const st = dndTable.status();
+          return text(`Table mode is ${st.on ? 'ON' : 'off'}.${st.heroes.length ? ` Heroes: ${st.heroes.join(', ')}.` : ''} Narrator ${st.watching ? 'watching the game' : 'idle'}.`);
+        },
+      ),
       tool(
         'show_on_screen',
         'Put something on your desk, the big middle space of his Oracle page, instead of reading it aloud: what you are working on, diffs, code, lists, tables, links, choices, mockups. Use it whenever the content is longer than a sentence or two or is hard to listen to. '

@@ -63,6 +63,16 @@
     </div>
   </header>
 
+  <!-- D&D table mode (12/12): his words go straight to the Dungeon Master while this shows. -->
+  <div id="dnd-table" class="dnd-table" role="status" hidden>
+    <span class="dnd-dot" aria-hidden="true"></span>
+    <b class="dnd-title">AT THE TABLE</b>
+    <span id="dnd-heroes" class="dnd-heroes"></span>
+    <span id="dnd-busy" class="dnd-busy" hidden>The Dungeon Master is answering…</span>
+    <span class="dnd-say">Speak as your hero. Say "leave the table" to stop.</span>
+    <button id="dnd-leave" class="ghost small-btn" type="button">Leave the table</button>
+  </div>
+
   <nav class="views" aria-label="Views">
     <button data-view="chat" class="active" type="button">Chat</button>
     <button data-view="desk" type="button">Desk <b id="desk-count-m" class="count" hidden></b></button>
