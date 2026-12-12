@@ -18,21 +18,29 @@ function Test-Watson {
   try { (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/" -TimeoutSec 8).StatusCode -eq 200 } catch { $false }
 }
 function Write-Log($msg) { Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg) }
+. (Join-Path $PSScriptRoot 'watchdog-lib.ps1') # Get-WslPids: only numeric pids, never a wsl.exe error message (12/12)
 
 if (Test-Watson) { exit 0 }
 # Give a crash restart (run.sh waits 5 s) or a slow start a chance before acting.
 Start-Sleep -Seconds 30
 if (Test-Watson) { exit 0 }
 
-$running = (wsl.exe -e pgrep -f '^node server/index.js') -join ' '
-if ($running.Trim()) {
-  Start-Sleep -Seconds 30
-  if (Test-Watson) { exit 0 }
-  Write-Log "Oracle running (pid $running) but not answering for a minute; killing it so it restarts."
-  wsl.exe -e kill -9 $running.Trim().Split(' ') | Out-Null
+$running = Get-WslPids (wsl.exe -e pgrep -f '^node server/index.js')
+if ($running.Garbled) {
+  # WSL answered with an error, not pids (12/5, 12/10): kill nothing, start nothing; the next check tries again.
+  Write-Log "WSL did not answer cleanly (`"$($running.Text)`"); not killing or starting anything this round."
   exit 0
 }
-if ((wsl.exe -e pgrep -f 'scripts/run.sh') -and -not (wsl.exe -e pgrep -f '^node server/index.js')) {
+if ($running.Pids.Count) {
+  Start-Sleep -Seconds 30
+  if (Test-Watson) { exit 0 }
+  Write-Log "Oracle running (pid $($running.Pids -join ' ')) but not answering for a minute; killing it so it restarts."
+  wsl.exe -e kill -9 @($running.Pids) | Out-Null
+  exit 0
+}
+$runSh = Get-WslPids (wsl.exe -e pgrep -f 'scripts/run.sh')
+if ($runSh.Garbled) { Write-Log "WSL did not answer cleanly (`"$($runSh.Text)`"); not starting anything this round."; exit 0 }
+if ($runSh.Pids.Count -and -not (Get-WslPids (wsl.exe -e pgrep -f '^node server/index.js')).Pids.Count) {
   # run.sh is between restarts (it waits 5 s after a crash); leave it to restart on its own next check.
   Start-Sleep -Seconds 10
   if (Test-Watson) { exit 0 }
