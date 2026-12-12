@@ -38,6 +38,15 @@
     <symbol id="i-desk" viewBox="0 0 24 24"><path d="M4 6.5h16v11H4z"/><path d="M4 10h16M10 13.5h4"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17.5h6M10 20.5h4M12 3.5a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2v1h5v-1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3.5z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5H4.5z"/></symbol>
+    <!-- Launch doors (12/12, his item 6: fewer words, more pictures) -->
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="M12 13.5l4-4"/><circle cx="12" cy="13.5" r="1.2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19.5h16"/><path d="M7 16v-5M12 16V7M17 16V9"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="1.6"/><path d="M8.5 20.5h7M9 3.5l3 3 3-3"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3.5M9 20.5h6"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/></symbol>
   </svg>
   <header class="top">
     <div class="brand">
@@ -73,17 +82,30 @@
       </div>
     </div>
     <div class="top-actions">
-      <button id="btn-new" class="ghost" title="Start a new conversation (the log keeps everything)">New chat</button>
+      <!-- The launch doors (12/12, his item 6): big gold icons, one word each; the tooltips keep the details.
+           On a narrow window they fold into the More grid below (the same doors). -->
+      <nav class="doors" aria-label="Doors">
+        <a class="door" href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo"><svg aria-hidden="true"><use href="#i-eye"/></svg><span>Her</span></a>
+        <button class="door" type="button" data-door="menu-crew" title="The full Crew Board: every card, who has it, what needs you"><svg aria-hidden="true"><use href="#i-cards"/></svg><span>Crew</span></button>
+        <button class="door" type="button" data-door="menu-activity" title="What she is doing: files read, commands run"><svg aria-hidden="true"><use href="#i-pulse"/></svg><span>Activity</span></button>
+        <a class="door" href="usage.html" title="What uses your Claude allowance, by day and by job"><svg aria-hidden="true"><use href="#i-gauge"/></svg><span>Usage</span></a>
+        <a class="door" href="budget.html" title="The Budget Construct: what-if charts of your budget"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Budget</span></a>
+        <a class="door" href="tvroom.html" title="The kitchen TV: what airs, in what order, what needs your OK, and the sandbox"><svg aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></a>
+        <a class="door" href="booth.html" title="The Voice Booth: record a voice script line by line, with the direction notes"><svg aria-hidden="true"><use href="#i-mic"/></svg><span>Booth</span></a>
+        <button class="door" type="button" data-door="btn-settings" title="Voice, mic and headset settings"><svg aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
+      </nav>
+      <button id="btn-new" class="ghost new-chat" title="Start a new conversation (the log keeps everything)"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
       <details id="door-menu" class="door-menu">
-        <summary class="navlink" title="Her page, usage, budget, the TV, activity and settings">More</summary>
+        <summary class="navlink" title="Her page, the crew, usage, budget, the TV, activity and settings"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>More</summary>
         <nav class="door-menu-list" aria-label="More">
-          <a href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo">Her</a>
-          <a href="usage.html" title="What uses your Claude allowance, by day and by job">Usage</a>
-          <a href="booth.html" title="The Voice Booth: record a voice script line by line, with the direction notes">Voice Booth</a>
-          <a href="budget.html" title="The Budget Construct: what-if charts of your budget">Budget</a>
-          <a href="tvroom.html" title="The kitchen TV: what airs, in what order, what needs your OK, and the sandbox">TV</a>
-          <button id="menu-activity" type="button" title="What she is doing: files read, commands run">Activity</button>
-          <button id="btn-settings" type="button" title="Voice, mic and headset settings">Settings</button>
+          <a href="her.html" title="Who she is now: her mood, traits, people notes and every change, with Undo"><svg aria-hidden="true"><use href="#i-eye"/></svg>Her</a>
+          <button id="menu-crew" type="button" title="The full Crew Board: every card, who has it, what needs you"><svg aria-hidden="true"><use href="#i-cards"/></svg>Crew</button>
+          <button id="menu-activity" type="button" title="What she is doing: files read, commands run"><svg aria-hidden="true"><use href="#i-pulse"/></svg>Activity</button>
+          <a href="usage.html" title="What uses your Claude allowance, by day and by job"><svg aria-hidden="true"><use href="#i-gauge"/></svg>Usage</a>
+          <a href="budget.html" title="The Budget Construct: what-if charts of your budget"><svg aria-hidden="true"><use href="#i-chart"/></svg>Budget</a>
+          <a href="tvroom.html" title="The kitchen TV: what airs, in what order, what needs your OK, and the sandbox"><svg aria-hidden="true"><use href="#i-tv"/></svg>TV</a>
+          <a href="booth.html" title="The Voice Booth: record a voice script line by line, with the direction notes"><svg aria-hidden="true"><use href="#i-mic"/></svg>Booth</a>
+          <button id="btn-settings" type="button" title="Voice, mic and headset settings"><svg aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
         </nav>
       </details>
     </div>

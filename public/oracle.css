@@ -560,3 +560,24 @@ body.oracle-page:has(#ticker:not([hidden])) { --ticker-h: 30px; }
 @keyframes tk-crawl { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .ticker.still .tk-track { animation: none; padding-left: 16px; }
 @media (prefers-reduced-motion: reduce) { .tk-track { animation: none; } }
+
+/* The launch doors (12/12, his item 6: fewer words, more pictures). Wide: big gold icons in the header, one word each.
+   Narrow: the same doors as an icon grid under More. */
+.doors { display: flex; align-items: stretch; gap: 4px; margin-right: 6px; }
+.door { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 56px; height: 46px; padding: 2px 0;
+  background: transparent; border: 1px solid transparent; border-radius: 12px; color: #d8c48f; text-decoration: none; cursor: pointer; transition: background .15s, border-color .15s, transform .15s; }
+.door svg { width: 25px; height: 25px; fill: none; stroke: url(#gold-grad); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 5px rgba(240, 200, 110, .35)); }
+.door span { font: 600 9.5px/1 var(--sans); letter-spacing: 1.1px; text-transform: uppercase; }
+.door:hover, .door:focus-visible { background: rgba(217, 176, 91, .1); border-color: rgba(217, 176, 91, .45); color: #fff3cf; outline: none; transform: translateY(-1px); }
+.door-menu { display: none; }
+.door-menu-list svg { width: 26px; height: 26px; fill: none; stroke: url(#gold-grad); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.door-menu-list { display: grid; grid-template-columns: repeat(4, 74px); gap: 6px; min-width: 0; padding: 10px; }
+.door-menu-list a, .door-menu-list button { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; padding: 10px 4px 8px; font: 600 10.5px/1.1 var(--sans); letter-spacing: .8px; text-transform: uppercase; color: #d8c48f; }
+.door-menu-list a:hover, .door-menu-list button:hover { color: #fff3cf; }
+.new-chat { display: inline-flex; align-items: center; }
+@media (max-width: 1400px) { .door { width: 50px; } .hg-text { display: none; } }
+@media (max-width: 1240px) { .doors { display: none; } .door-menu { display: block; } }
+@media (max-width: 560px) { .door-menu-list { grid-template-columns: repeat(3, 74px); } .new-chat .ico { margin-right: 0; } }
+.door, .door-menu > summary { position: relative; }
+.door.has-waiting::after, .door-menu.has-waiting > summary::before { content: ""; position: absolute; top: 4px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.door-menu.has-waiting > summary::before { top: 2px; right: 2px; }

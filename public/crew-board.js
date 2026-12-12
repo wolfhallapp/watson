@@ -49,6 +49,7 @@ function badge() {
   const n = board?.needsHorace || 0;
   for (const id of ['cb-menu-n', 'cb-n-waiting']) { const el = $(id); if (el) { el.textContent = n; el.hidden = !n; } }
   $('door-menu')?.classList.toggle('has-waiting', n > 0); // a small amber dot on More when a card waits on him
+  document.querySelector('.doors [data-door="menu-crew"]')?.classList.toggle('has-waiting', n > 0); // and on the Crew door (12/12)
 }
 
 function cardHtml(c) {

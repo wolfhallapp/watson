@@ -36,6 +36,8 @@ $('type-form').addEventListener('submit', () => setTimeout(fit, 0));
 const closeMenu = () => { const m = $('door-menu'); if (m) m.open = false; };
 $('btn-settings').addEventListener('click', closeMenu);
 $('menu-activity').addEventListener('click', () => { showView('side'); });
+// The launch doors in the header (12/12) open the same things as the More grid's buttons.
+document.querySelectorAll('.doors [data-door]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); $(b.dataset.door)?.click(); }));
 $('activity-close').addEventListener('click', () => showTab('tasks'));
 $('look-reset').addEventListener('click', () => { if (confirm('Put her page colours and font back to the default?')) send({ type: 'look_reset' }); });
 $('open-log').addEventListener('click', () => { showView('side'); showTab('log'); $('log-q').focus(); });
