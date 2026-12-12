@@ -232,7 +232,22 @@ async function kokoroModel() {
   return kokoro;
 }
 /** { ok: true, audio: Buffer (wav), type } or { ok: false, status, error }. */
+// Short lines repeat ("On it, Neo.", "Okay, Neo."), so their audio is kept (12/12): a repeat plays at once instead of
+// waiting ~0.5 s for Kokoro. Only lines up to 60 characters, newest 200 kept.
+const KOKORO_CACHE = new Map();
+const KOKORO_CACHE_MAX = 200, KOKORO_CACHE_CHARS = 60;
 export function synthesizeKokoro(text, voice, speed) {
+  const key = String(text).length <= KOKORO_CACHE_CHARS ? `${voice}|${speed ?? ''}|${text}` : null;
+  if (key && KOKORO_CACHE.has(key)) {
+    const hit = KOKORO_CACHE.get(key);
+    KOKORO_CACHE.delete(key); KOKORO_CACHE.set(key, hit); // newest last
+    return Promise.resolve(hit);
+  }
+  const p = synthesizeKokoroNow(text, voice, speed);
+  if (key) p.then((r) => { if (!r.ok) return; KOKORO_CACHE.set(key, r); if (KOKORO_CACHE.size > KOKORO_CACHE_MAX) KOKORO_CACHE.delete(KOKORO_CACHE.keys().next().value); });
+  return p;
+}
+function synthesizeKokoroNow(text, voice, speed) {
   const v = KOKORO_IDS.has(voice) ? voice : 'af_heart';
   const [base, ...mods] = v.split('~');
   const factor = Number(mods.find((m) => /^\d/.test(m))) || 1;

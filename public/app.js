@@ -363,7 +363,9 @@ function handleSpoken(text, { via = '' } = {}) {
   }
   if (busy && /^(cancel|stop working|stop that|abort|never ?mind|forget it)\b/i.test(text)) { interrupt(); voice.speak('Okay, stopped.', { wakeAfter: false }); return; }
   if (/^(new conversation|start over|new chat|clear (the )?conversation)\b/i.test(text)) { send({ type: 'reset' }); return; }
-  beep(660, 60, 0.03);
+  // "I heard you" (12/12, Horace wants it to feel instant): a soft two-note rise the moment his words go, louder than
+  // the old single 0.03 tick he never noticed.
+  beep(523, 70, 0.07); setTimeout(() => beep(784, 110, 0.07), 80);
   send({ type: 'ask', text, ...(via ? { via } : {}) });
 }
 
