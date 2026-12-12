@@ -44,7 +44,7 @@ export function nightPush(now = new Date()) {
   try { const p = JSON.parse(fs.readFileSync(NIGHT_PUSH, 'utf8')); return Date.parse(p.until) > now.getTime() ? p : null; } catch { return null; }
 }
 // Pace mode (11/23 per Horace, "7C ... use my usage as efficiently as possible"): with data/night-pace.json present
-// (and no push window), the shift runs day and night, spread over the week so it ends near PACE.target at the weekly
+// (and no push window), the shift runs at night only (its window, 10 PM-6 AM by default since 12/12), spread over the week so it ends near PACE.target at the weekly
 // reset instead of burning it early or leaving it unused:
 //  - never more than PACE.ahead above the straight line from 0 at the last reset to PACE.target at the next one;
 //  - daytime (7 AM-11 PM Central) it waits once the 5-hour meter reaches PACE.dayCap, so Horace always keeps 40%
@@ -54,7 +54,16 @@ export function nightPush(now = new Date()) {
 export const NIGHT_PACE = path.join(DATA_DIR, 'night-pace.json');
 export const PACE = { target: 0.95, ahead: 0.05, dayCap: 0.60, nightCap: 0.95, useItUnder: 0.80, dayStart: 7, dayEnd: 23 }; // Horace is up 7 AM-11 PM (11/23)
 export function nightPace() {
-  try { const p = JSON.parse(fs.readFileSync(NIGHT_PACE, 'utf8')); return p && p.on !== false ? { ...PACE, ...(p.pace || {}) } : null; } catch { return null; }
+  try { const p = JSON.parse(fs.readFileSync(NIGHT_PACE, 'utf8')); return p && p.on !== false ? { ...PACE, ...(p.pace || {}), window: paceWindow(p.window) } : null; } catch { return null; }
+}
+// 12/12 per Horace: pace mode runs nights only. The hours live in night-pace.json as "window": {"start":"22:00","end":"06:00"}
+// (Central); a missing or bad value falls back to 10 PM-6 AM. Outside it the Night Shift starts nothing new.
+export const PACE_WINDOW = { start: '22:00', end: '06:00' };
+const hhmm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? '').trim()); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+/** night-pace.json's window -> { start, end } in minutes after midnight Central (the default when missing or bad). */
+export function paceWindow(w) {
+  const start = hhmm(w?.start), end = hhmm(w?.end);
+  return start != null && end != null && start !== end ? { start, end } : { start: hhmm(PACE_WINDOW.start), end: hhmm(PACE_WINDOW.end) };
 }
 const ms = (t) => (t > 1e12 ? t : t * 1000);
 /** Pace mode's decision for this moment (pure). Needs the weekly window's resetsAt; returns null without it. */
@@ -309,7 +318,10 @@ export const ROUTINES = [
     agent: 'night',
     fresh: true,
     repeat: true,
-    forceUntil: () => (nightPace() ? Date.now() + 3600000 : nightNowUntil()), // pace mode runs day and night (11/23)
+    // 11/23 pace mode ran it day and night; 12/12 per Horace it is nights only: with pace on, its window (default
+    // 10 PM-6 AM, set in night-pace.json) replaces the one below. data/night-now can still force a daytime run.
+    forceUntil: () => nightNowUntil(),
+    window: () => nightPace()?.window || null,
     hour: 21, minute: 15, untilHour: 6, untilMinute: 30,
     // 10/31 per Horace: always have a task running overnight. With an empty queue it picks its own improvement.
     guard: () => usageAllowsNightShift(),
@@ -440,7 +452,8 @@ export function routineDue(r, now, lastDay) {
   const mins = Number(p.hour) * 60 + Number(p.minute);
   if (r.repeat) {
     // Overnight window that wraps past midnight; may run many times, at least 3 minutes apart.
-    const start = r.hour * 60 + r.minute, end = r.untilHour * 60 + (r.untilMinute || 0);
+    const w = r.window && r.window(); // pace mode's own night hours (12/12)
+    const start = w ? w.start : r.hour * 60 + r.minute, end = w ? w.end : r.untilHour * 60 + (r.untilMinute || 0);
     const inWin = start > end ? (mins >= start || mins < end) : (mins >= start && mins < end);
     const forced = r.forceUntil && r.forceUntil() > now.getTime();
     if ((!inWin && !forced) || (lastDay && now - Date.parse(lastDay) < 3 * 60000)) return null;

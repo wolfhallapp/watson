@@ -53,7 +53,7 @@ test('push window (11/22: "use all my weekly usage by Tues at 4pm"): no per-nigh
 });
 
 test('the night shift repeats all night (9:15 PM to 6:30 AM Central), at least 3 minutes apart', () => {
-  const r = { ...ROUTINES.find((x) => x.key === 'nightShift'), forceUntil: () => 0 }; // ignore a real data/night-now (11/22 push)
+  const r = { ...ROUTINES.find((x) => x.key === 'nightShift'), forceUntil: () => 0, window: () => null }; // ignore a real data/night-now (11/22 push) and pace mode
   assert.equal(r.agent, 'night');
   assert.ok(routineDue(r, new Date('2026-10-30T02:20:00Z'), null)); // 9:20 PM CDT
   assert.ok(routineDue(r, new Date('2026-10-30T06:30:00Z'), null)); // 1:30 AM
@@ -66,8 +66,8 @@ test('the night shift repeats all night (9:15 PM to 6:30 AM Central), at least 3
 test('the Night Shift can be started early with data/night-now (10/31)', () => {
   const night = ROUTINES.find((r) => r.key === 'nightShift');
   const noon = new Date('2026-10-31T17:00:00Z'); // noon CDT, outside the window
-  assert.equal(routineDue({ ...night, forceUntil: () => 0 }, noon, null), null);
-  assert.equal(routineDue({ ...night, forceUntil: () => noon.getTime() + 3600e3 }, noon, null), noon.toISOString());
+  assert.equal(routineDue({ ...night, forceUntil: () => 0, window: () => null }, noon, null), null);
+  assert.equal(routineDue({ ...night, forceUntil: () => noon.getTime() + 3600e3, window: () => null }, noon, null), noon.toISOString());
 });
 
 test('night shift prompt: helpers run in the foreground or are waited for (11/23, queue #20)', () => {
@@ -151,4 +151,26 @@ test('the one merge a night run may do: inside the oracle/next worktree (11/23 r
     'git -C ~/night/wolf-hall-next merge main && git -C ~/projects/wolf-hall-app merge oracle/next', 'cd ~/projects/wolf-hall-app && git merge x',
     'git -C ~/night/wolf-hall-next merge --ff-only oracle/next && git push origin main'])
     assert.ok(unattendedBlock('Bash', { command: c }), c);
+});
+
+test('pace mode runs nights only (12/12): 10 PM-6 AM Central by default, set in night-pace.json', async () => {
+  const { paceWindow, PACE_WINDOW } = await import('../server/routines.js');
+  assert.deepEqual(PACE_WINDOW, { start: '22:00', end: '06:00' });
+  assert.deepEqual(paceWindow(undefined), { start: 22 * 60, end: 6 * 60 }, 'no window in the file: the default');
+  assert.deepEqual(paceWindow({ start: '23:30', end: '05:00' }), { start: 23 * 60 + 30, end: 5 * 60 });
+  for (const bad of [{ start: '25:00', end: '06:00' }, { start: 'ten', end: '06:00' }, { start: '22:00', end: '22:00' }, 'x', null])
+    assert.deepEqual(paceWindow(bad), { start: 22 * 60, end: 6 * 60 }, JSON.stringify(bad));
+  const night = ROUTINES.find((x) => x.key === 'nightShift');
+  const paced = { ...night, forceUntil: () => 0, window: () => paceWindow(undefined) };
+  // Central times in December (CST, UTC-6)
+  assert.equal(routineDue(paced, new Date('2026-12-12T18:00:00Z'), null), null, 'noon: off');
+  assert.equal(routineDue(paced, new Date('2026-12-13T03:30:00Z'), null), null, '9:30 PM: not yet, pace starts at 10');
+  assert.ok(routineDue(paced, new Date('2026-12-13T04:00:00Z'), null), '10 PM: on');
+  assert.ok(routineDue(paced, new Date('2026-12-13T09:00:00Z'), null), '3 AM: on');
+  assert.ok(routineDue(paced, new Date('2026-12-13T11:59:00Z'), null), '5:59 AM: on');
+  assert.equal(routineDue(paced, new Date('2026-12-13T12:00:00Z'), null), null, '6 AM: off');
+  assert.equal(routineDue(paced, new Date('2026-12-13T13:43:00Z'), null), null, '7:43 AM (the 12/12 late briefing): off');
+  // The live routine no longer forces itself on all day when pace mode is on.
+  assert.doesNotMatch(String(night.forceUntil), /3600000/);
+  assert.equal(typeof night.window, 'function');
 });
