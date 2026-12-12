@@ -262,6 +262,26 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px 0; }
 .panel-head h3 { margin: 0; font-size: 13px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
 
+/* The Night Shift panel (12/12): gold, black and white like the rest of her page */
+.ns { padding: 10px 12px 4px; }
+.ns-window { font: 600 12px/1.3 var(--sans); letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent); }
+.ns-report { margin: 6px 0 10px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.ns-report b { color: var(--text); font-weight: 600; }
+.ns-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ns-card { background: var(--card); border: 1px solid var(--line2); border-radius: 10px; }
+.ns-card.is-tonight { border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+.ns-card summary { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; cursor: pointer; list-style: none; font-size: 14px; color: var(--text); }
+.ns-card summary::-webkit-details-marker { display: none; }
+.ns-card summary:hover .ns-short { color: var(--accent2); }
+.ns-short { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ns-badge { flex: none; margin-top: 1px; font: 600 11px/1.6 var(--sans); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
+.ns-badge.tonight { background: var(--accent); color: var(--ink); }
+.ns-badge.later { color: var(--muted); border: 1px solid var(--line2); }
+.ns-rep { flex: none; color: var(--accent); font-size: 13px; }
+.ns-full { padding: 0 10px 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.ns-empty { color: var(--muted); font-size: 13px; margin: 8px 0; }
+.ns-foot { padding: 4px 14px 12px; margin: 0; text-align: right; font-size: 12.5px; }
+
 /* Task board */
 .task-form { display: flex; gap: 6px; padding: 12px 12px 6px; }
 .task-form select { flex: none; width: auto; }

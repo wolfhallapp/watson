@@ -58,9 +58,13 @@ export function agentSummary(entries, now = new Date()) {
   };
 }
 
-/** Open "- [ ]" items in the night queue. */
+/** Open "- [ ]" items in the night queue, full text, top to bottom (the order the Night Shift takes them). */
+export function openQueueItems(text) {
+  return String(text || '').split(/\r?\n/).filter((l) => /^\s*- \[ \]/.test(l)).map((l) => l.replace(/^\s*- \[ \]\s*/, ''));
+}
+/** Open "- [ ]" items in the night queue (each cut to 140 characters). */
 export function openQueue(text) {
-  return String(text || '').split('\n').filter((l) => /^\s*- \[ \]/.test(l)).map((l) => l.replace(/^\s*- \[ \]\s*/, '').slice(0, 140));
+  return openQueueItems(text).map((l) => l.slice(0, 140));
 }
 
 async function git(dir, args) { return (await run('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000 })).stdout; }

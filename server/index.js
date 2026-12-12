@@ -45,6 +45,7 @@ import { createFaceLink } from './face-link.js';
 import { wallState } from './wall.js';
 import { LiveLine } from './live-line.js';
 import { makeTicker } from './ticker.js';
+import { nightPanel } from './night-list.js';
 import { houseWeather } from './weather.js';
 import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
@@ -294,6 +295,14 @@ const server = http.createServer((req, res) => {
     const ip = clientIp(req);
     if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'ticker request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
     ticker.get().then((t) => json(res, 200, t), (e) => json(res, 500, { error: e.message }));
+    return;
+  }
+  // The Night Shift panel, top of her left column (12/12): GET /desk/night (Bearer token), read-only (server/night-list.js).
+  if (url.pathname === '/desk/night') {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'night panel request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
+    try { json(res, 200, nightPanel({ dataDir: DATA_DIR, window: () => nightPace()?.window || { start: 21 * 60 + 15, end: 6 * 60 } })); }
+    catch (e) { json(res, 500, { error: e.message }); }
     return;
   }
   // The full Crew Board (12/3, Horace's yes): GET /crew/board (Bearer token), read-only replay of crew\board-outbox.jsonl.

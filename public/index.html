@@ -17,6 +17,7 @@
   <script type="module" src="oracle-desk.js"></script>
   <script type="module" src="crew-board.js"></script>
   <script type="module" src="ticker.js"></script>
+  <script type="module" src="night-panel.js"></script>
   <script src="morning.js" defer></script>
 </head>
 <body class="oracle-page">
@@ -194,12 +195,18 @@
     <!-- Left: the task board, the log, the morning and reminders -->
     <section class="col side" data-col="side" aria-label="Tasks and log">
       <nav class="tabs" role="tablist">
-        <button data-tab="tasks" class="active" role="tab">Tasks</button>
+        <button data-tab="night" class="active" role="tab">Night Shift</button>
+        <button data-tab="tasks" role="tab">Tasks</button>
         <button data-tab="log" role="tab">Log</button>
         <button data-tab="morning" role="tab">Morning</button>
         <button data-tab="reminders" role="tab">Remind</button>
       </nav>
-      <div id="tab-tasks" class="panel tab-panel active">
+      <!-- The Night Shift (12/12, Horace): what it works on tonight and every night, read-only (GET /desk/night, every 2 min) -->
+      <div id="tab-night" class="panel tab-panel active">
+        <div id="ns" class="ns" aria-live="polite"><p class="ns-empty">Loading the Night Shift…</p></div>
+        <p class="ns-foot"><button id="ns-tasks" class="link" type="button">Tasks</button></p>
+      </div>
+      <div id="tab-tasks" class="panel tab-panel">
         <form id="task-form" class="task-form" autocomplete="off">
           <input id="task-text" type="text" placeholder="Add a task…" aria-label="New task">
           <select id="task-owner" aria-label="Whose task">
