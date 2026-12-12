@@ -142,23 +142,77 @@ export function tripWeatherDue(away, today) {
 export const tripWeatherUnavailable = (town) => `🌤️ Weather in ${town}: the National Weather Service didn't answer this morning; check the weather app.`;
 
 // ── Red pill: night branches waiting ──
-/** [{ repo, branch, date }] -> one line, or null. */
+/*
+ * 12/12 (Night Shift, self-chosen): most waiting night branches are steps of a stack, already inside a newer waiting
+ * branch, so they ship with it. On 12/11 the briefing and the system check said "194 night branches waiting" when one
+ * red pill on oracle/next shipped most of the Wolf Hall ones. waitingBranches now marks each branch no other waiting
+ * branch contains (tip) and each branch inside oracle/next (inNext), and the count says how many separate stacks
+ * there are. A git failure marks every branch of that repo as its own tip, which is the old count.
+ */
+/** [{ repo, branch, date, tip?, inNext? }] -> { total, wolfHall, oracle, stacks, stacksWolfHall, stacksOracle, inNext }. */
+export function branchCounts(branches) {
+  const br = branches || [];
+  const of = (r) => br.filter((b) => b.repo === r);
+  const marked = br.length > 0 && br.every((b) => typeof b.tip === 'boolean');
+  const tips = (list) => (marked ? list.filter((b) => b.tip).length : list.length);
+  return {
+    total: br.length, wolfHall: of('wolf-hall').length, oracle: of('oracle').length,
+    stacks: tips(br), stacksWolfHall: tips(of('wolf-hall')), stacksOracle: tips(of('oracle')),
+    // Wolf Hall's release branch (the Oracle repo has no oracle/next): the steps one red pill on it ships, not itself.
+    inNext: of('wolf-hall').filter((b) => b.inNext && b.branch !== 'oracle/next').length,
+  };
+}
+/** The ", in N separate stacks (...); one red pill on oracle/next ships M of them" part, or '' when every branch stands alone. */
+export function stacksPhrase(c) {
+  if (!c || !(c.stacks < c.total)) return '';
+  const parts = [c.stacksWolfHall && `${c.stacksWolfHall} Wolf Hall`, c.stacksOracle && `${c.stacksOracle} Oracle`].filter(Boolean).join(', ');
+  const next = c.inNext ? `; one red pill on Wolf Hall's oracle/next ships ${c.inNext} of them` : '';
+  return `, in ${c.stacks} separate stack${c.stacks === 1 ? '' : 's'} (${parts})${next}`;
+}
+/** [{ repo, branch, date, tip?, inNext? }] -> one line, or null. */
 export function redPillLine(branches, today) {
   if (!branches?.length) return null;
   const by = (r) => branches.filter((b) => b.repo === r).length;
   const oldest = [...branches].sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   const days = Math.max(0, Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(oldest.date + 'T12:00:00Z')) / 86400000));
   const parts = [by('wolf-hall') && `${by('wolf-hall')} Wolf Hall`, by('oracle') && `${by('oracle')} Oracle`].filter(Boolean).join(', ');
-  return `🔴 Red pill: ${branches.length} night branch${branches.length === 1 ? '' : 'es'} waiting on you (${parts}); the oldest has waited ${days} day${days === 1 ? '' : 's'} (${oldest.repo === 'oracle' ? 'Oracle' : 'Wolf Hall'}, ${shortDay(oldest.date)}).`;
+  const waited = `oldest has waited ${days} day${days === 1 ? '' : 's'} (${oldest.repo === 'oracle' ? 'Oracle' : 'Wolf Hall'}, ${shortDay(oldest.date)})`;
+  const stacks = stacksPhrase(branchCounts(branches));
+  if (stacks) return `🔴 Red pill: ${branches.length} night branches waiting on you${stacks}. The ${waited}.`;
+  return `🔴 Red pill: ${branches.length} night branch${branches.length === 1 ? '' : 'es'} waiting on you (${parts}); the ${waited}.`;
+}
+/**
+ * Marks the rows of one repo: tip (no other waiting branch contains it; a second name for the same commit is not
+ * another tip) and inNext (inside oracle/next). git(args) -> stdout. Two git calls, whatever the number of branches. git may be async (12/16 port: no blocking git in the server).
+ */
+export async function markShips(rows, git) {
+  if (!rows.length) return rows;
+  let tips = null;
+  try { tips = new Set((await git(['merge-base', '--independent', ...new Set(rows.map((r) => r.sha))])).split('\n').map((s) => s.trim()).filter(Boolean)); } catch { tips = null; }
+  if (tips && !tips.size) tips = null; // an empty answer can't be right: count every branch, as before
+  const seen = new Set();
+  for (const r of rows) {
+    r.tip = !tips || (tips.has(r.sha) && !seen.has(r.sha));
+    if (tips && r.tip) seen.add(r.sha);
+  }
+  if (rows.some((r) => r.branch === 'oracle/next')) {
+    try {
+      const inNext = new Set((await git(['branch', '--merged', 'oracle/next', '--format=%(refname:short)', '--list', 'oracle/*'])).split('\n').map((s) => s.trim()).filter(Boolean));
+      for (const r of rows) if (inNext.has(r.branch)) r.inNext = true;
+    } catch { /* the count just leaves oracle/next's share out */ }
+  }
+  return rows;
 }
 // Async (12/15): a blocking git call on /mnt/c froze the whole Oracle server ~1.4 s (voice, the phone line).
 const execFileP = promisify(execFile);
 export async function waitingBranches(repos = [{ repo: 'wolf-hall', dir: config.projectDir }, { repo: 'oracle', dir: ROOT }]) {
   const out = [];
   for (const { repo, dir } of repos) {
+    const git = async (args) => (await execFileP('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000 })).stdout;
     let txt = '';
-    try { txt = (await execFileP('git', ['-C', dir, 'for-each-ref', '--no-merged', 'main', '--format=%(refname:short)%09%(committerdate:short)', 'refs/heads/oracle/'], { encoding: 'utf8', timeout: 30000 })).stdout; } catch { continue; }
-    for (const l of txt.split('\n').filter(Boolean)) { const [branch, date] = l.split('\t'); out.push({ repo, branch, date }); }
+    try { txt = await git(['for-each-ref', '--no-merged', 'main', '--format=%(refname:short)%09%(committerdate:short)%09%(objectname)', 'refs/heads/oracle/']); } catch { continue; }
+    const rows = txt.split('\n').filter(Boolean).map((l) => { const [branch, date, sha] = l.split('\t'); return { repo, branch, date, sha }; });
+    out.push(...(await markShips(rows, git)));
   }
   return out;
 }

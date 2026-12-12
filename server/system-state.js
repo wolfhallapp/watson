@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR, ROOT, config } from './config.js';
 import { workerGet } from './knowledge.js';
-import { waitingBranches, centralDay } from './briefing-extras.js';
+import { waitingBranches, centralDay, branchCounts, stacksPhrase } from './briefing-extras.js';
 import { checkTvWake } from './tv-wake.js';
 import { checkPushHealth } from './push-health.js';
 import { checkRoom, roomAttention } from './wsl-room.js';
@@ -130,7 +130,7 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   out.night = {
     queue: openQueue(queue),
     lastReport: reports[0] ? { file: reports[0].f, at: new Date(reports[0].t).toISOString() } : null,
-    branches: { total: br.length, wolfHall: br.filter((b) => b.repo === 'wolf-hall').length, oracle: br.filter((b) => b.repo === 'oracle').length, oldest: oldest || null },
+    branches: { ...branchCounts(br), oldest: oldest || null },
   };
   // Wolf Hall: live worker version vs the repo's
   const wh = { repo: await repoState(config.projectDir) };
@@ -168,7 +168,11 @@ export function attention(s) {
   }
   if (wh.tests?.failed?.length) out.push(`${wh.tests.failed.length} of ${wh.tests.ran} Wolf Hall tests fail: ${wh.tests.failed.slice(0, 5).join(', ')}${wh.tests.failed.length > 5 ? ' …' : ''}.`);
   const b = s.night?.branches;
-  if (b?.total) out.push(`${b.total} night branches wait for your red pill (${b.wolfHall} Wolf Hall, ${b.oracle} Oracle); the oldest is from ${b.oldest?.date}.`);
+  if (b?.total) {
+    const stacks = stacksPhrase(b); // 12/12: a stack's steps ship with its tip
+    out.push(stacks ? `${b.total} night branches wait for your red pill${stacks}; the oldest is from ${b.oldest?.date}.`
+      : `${b.total} night branches wait for your red pill (${b.wolfHall} Wolf Hall, ${b.oracle} Oracle); the oldest is from ${b.oldest?.date}.`);
+  }
   for (const [label, r] of [['Wolf Hall', wh.repo], ['Oracle', s.oracle?.repo]]) {
     if (!r || r.error) continue;
     if (r.changed) out.push(`The ${label} repo has ${r.changed} uncommitted file${r.changed === 1 ? '' : 's'} on ${r.branch}.`);
@@ -208,7 +212,7 @@ export function renderSystemState(s) {
   const n = s.night || {};
   L.push('', '## Night Shift', `- Queue: ${n.queue?.length || 0} open${n.queue?.length ? ': ' + n.queue.slice(0, 3).join('; ') + (n.queue.length > 3 ? ' …' : '') : ''}`,
     `- Newest report: ${n.lastReport ? n.lastReport.file : 'none'}`,
-    `- Branches waiting: ${n.branches?.total || 0} (${n.branches?.wolfHall || 0} Wolf Hall, ${n.branches?.oracle || 0} Oracle)`);
+    `- Branches waiting: ${n.branches?.total || 0} (${n.branches?.wolfHall || 0} Wolf Hall, ${n.branches?.oracle || 0} Oracle)${stacksPhrase(n.branches)}`);
   const wh = s.wolfHall || {}, rr = (r) => (!r ? '?' : r.error ? `error: ${r.error}` : `${r.branch}, ${r.ahead} ahead / ${r.behind} behind GitHub, ${r.changed} uncommitted, last: ${r.lastCommit}`);
   L.push('', '## Wolf Hall', `- Live ${wh.liveVersion || '?'} · repo ${wh.repoVersion || '?'}`, `- Repo: ${rr(wh.repo)}`,
     `- Tests: ${wh.tests ? `${wh.tests.ran - wh.tests.failed.length} of ${wh.tests.ran} pass` : 'not run this time'}`);
