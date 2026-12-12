@@ -621,7 +621,10 @@ function onEvent(ev) {
       if (ev.at) store.set(seenKey(AGENT), ev.at);
       addMsg('watson', ev.text);
       if (ev.face) faceSpeaking(ev.text); // her presence face app voices it; the page stays silent
-      else if (shouldSpeakFor(ev.origin)) voice.speak(ev.text);
+      else if (shouldSpeakFor(ev.origin)) voice.speak(ev.spoken ? ev.rest || '' : ev.text);
+      break;
+    case 'say_part': // a finished sentence of a reply still being written (12/12): speak it now; the 'say' brings the rest
+      if (!ev.face && shouldSpeakFor(ev.origin)) voice.speak(ev.text);
       break;
     case 'face_status': renderFace(ev); break;
     case 'face_spoken': faceDone(); break;

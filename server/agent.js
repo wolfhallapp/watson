@@ -58,6 +58,7 @@ ${selfBlock('horace', self)}
 ## Speaking
 Everything you write as reply text is read aloud by a text-to-speech voice.
 - Talk like a capable assistant on a phone call: short, natural sentences. Lead with the answer or with what you're about to do.
+- Make your first sentence short (a few words, like "On it, Neo." or "Yes, it's paid."): your voice starts speaking as soon as that first sentence is written.
 - Keep each spoken reply to about one to four sentences.
 - Never read out code, diffs, full file paths, URLs, JSON, tables or long lists. Put them on screen with the show_on_screen tool and say you've put it on screen.
 - Don't use markdown in reply text: no headings, bullets, asterisks or backticks.
@@ -256,6 +257,48 @@ export const ROUTINE = { ...ORACLE, key: 'routine', label: 'The Oracle (routine)
 export const APP_WALK = { ...ROUTINE, key: 'appWalk', label: 'The Oracle (app walk)', sessionKey: 'appWalkSessionId', history: makeHistory('appwalk-history.jsonl'), chrome: true, blockTool: appWalkBlock };
 
 const tokensKey = (persona) => `${persona.sessionKey}Tokens`;
+/**
+ * Sentence-at-a-time speech (12/12, Horace: "almost immediate"). Fed the SDK's stream events, it hands back each
+ * finished sentence of a reply's text as it's written, so the page starts speaking before the reply is done.
+ * done(text) is called with the finished text block and returns how many characters were already handed out (0 if
+ * none), so the final 'say' speaks only the rest. A block with a code fence stops streaming (the page's own
+ * toSpeakable handles code on the final say).
+ */
+export function sayParts() {
+  let open = [];
+  let cur = null;
+  const END = /[.!?]+["')\]]*\s+/g;
+  return {
+    event(ev) {
+      if (!ev) return [];
+      if (ev.type === 'content_block_start') { cur = ev.content_block?.type === 'text' ? { text: '', sent: 0, off: false } : null; if (cur) open.push(cur); return []; }
+      if (ev.type === 'content_block_stop') { cur = null; return []; }
+      if (ev.type !== 'content_block_delta' || ev.delta?.type !== 'text_delta' || !cur) return [];
+      cur.text += ev.delta.text;
+      if (cur.off || cur.text.includes('```')) { cur.off = true; return []; }
+      END.lastIndex = cur.sent;
+      let upto = cur.sent;
+      for (let m; (m = END.exec(cur.text));) upto = m.index + m[0].length;
+      if (upto <= cur.sent) return [];
+      const piece = cur.text.slice(cur.sent, upto);
+      cur.sent = upto;
+      return piece.trim() ? [piece.trim()] : [];
+    },
+    done(text) {
+      const same = (a, b) => a.trim() === b.trim();
+      const i = open.findIndex((b) => same(b.text, text));
+      if (i < 0) return 0;
+      const b = open[i];
+      open = open.slice(i + 1);
+      if (!b.sent) return 0;
+      // Map what was spoken onto the final text (it may differ in leading whitespace). If it somehow doesn't line up,
+      // count it all as spoken: a lost tail beats hearing the same sentence twice.
+      const said = b.text.slice(0, b.sent).trim(), body = text.trimStart(), lead = text.length - body.length;
+      return body.startsWith(said) ? lead + said.length : text.length;
+    },
+  };
+}
+
 /** How big a conversation is: everything the model read for its latest reply. */
 const contextSize = (u) => (u?.input_tokens || 0) + (u?.cache_read_input_tokens || 0) + (u?.cache_creation_input_tokens || 0);
 
@@ -357,6 +400,7 @@ export class WatsonAgent {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: this.p.prompt() },
       mcpServers: { [this.p.mcpName]: this.tools },
       disallowedTools: ['AskUserQuestion'],
+      includePartialMessages: true, // speak each sentence as it's written (12/12, see sayParts)
       ...(this.p.chrome ? { extraArgs: { chrome: null } } : {}), // Claude in Chrome (her own conversation and the app walk)
       hooks: { PreToolUse: [{ hooks: [gate], timeout: Math.ceil(config.approvalTimeoutMs / 1000) + 60 }] },
       canUseTool: async (toolName, input, { signal, suggestions }) => {
@@ -395,8 +439,12 @@ export class WatsonAgent {
   }
 
   async #consume(q) {
+    const parts = sayParts();
     for await (const m of q) {
-      if (m.type === 'system' && m.subtype === 'init') {
+      if (m.type === 'stream_event') {
+        if (m.parent_tool_use_id != null) continue;
+        for (const text of parts.event(m.event)) this.send({ type: 'say_part', text, origin: this.origin });
+      } else if (m.type === 'system' && m.subtype === 'init') {
         this.sessionId = m.session_id;
         state.set({ [this.p.sessionKey]: m.session_id });
         const servers = (m.mcp_servers || []).map((s) => `${s.name} (${s.status})`);
@@ -410,7 +458,8 @@ export class WatsonAgent {
         for (const block of m.message?.content || []) {
           if (block.type === 'text' && block.text.trim() && !sub) {
             this.history.append({ role: 'watson', text: block.text });
-            this.send({ type: 'say', text: block.text, origin: this.origin, at: new Date().toISOString() });
+            const spoken = parts.done(block.text); // sentences already sent as say_part: the page speaks only the rest
+            this.send({ type: 'say', text: block.text, origin: this.origin, at: new Date().toISOString(), ...(spoken ? { spoken, rest: block.text.slice(spoken) } : {}) });
           } else if (block.type === 'tool_use') {
             this.send({ type: 'activity', text: describe(block.name, block.input), sub });
           }

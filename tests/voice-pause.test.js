@@ -145,3 +145,23 @@ test('one network hiccup stays quiet; three in a row are reported', () => {
   assert.equal(errors.length, 1);
   v.setEnabled(false);
 });
+
+test('quick send (12/12): a finished-sounding sentence goes after the short pause, a trailing "and" waits the full pause', async () => {
+  const { v, sent } = make();
+  v.endPauseMs = 200; v.quickPauseMs = 40;
+  say('Watson what is the weather');
+  await wait(70);
+  assert.deepEqual(sent, ['what is the weather']);
+  say('Watson add milk and');
+  await wait(70);
+  assert.equal(sent.length, 1, 'trailing "and": still listening');
+  say('eggs');
+  await wait(70);
+  assert.deepEqual(sent, ['what is the weather', 'add milk and eggs']);
+});
+
+test('soundsDone', async () => {
+  const { soundsDone } = await import('../public/voice.js');
+  for (const t of ['what time is it', 'deploy it.', 'red pill', 'Serena attacks the goblin']) assert.equal(soundsDone(t), true, t);
+  for (const t of ['', 'I need to', 'check the', 'milk and', 'so um', 'what about the']) assert.equal(soundsDone(t), false, t);
+});

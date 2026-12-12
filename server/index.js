@@ -416,6 +416,7 @@ const broadcast = (event) => {
   // D&D (12/12): when she relays a move herself, the narrator watches the game so the DM's answer is spoken in his voice.
   if (event.type === 'activity' && /dnd-act\.sh/.test(String(event.text || ''))) dndTable.nudge();
   if (face && event.type === 'busy' && pcClients.size) { if (event.busy) face.state('thinking'); else face.settle(); }
+  if (face && event.type === 'say_part' && event.origin && pcClients.has(event.origin) && face.ready()) return; // her face voices the whole reply
   if (face && event.type === 'say' && event.origin && pcClients.has(event.origin) && face.say(event.text)) event = { ...event, face: true };
   oracleSend(event);
 };

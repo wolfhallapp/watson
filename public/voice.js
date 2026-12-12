@@ -12,6 +12,7 @@
 import { heroWake } from './dnd-who.js';
 
 const hasWindow = typeof window !== 'undefined'; // false when the tests import this file in Node
+const IS_PHONE = hasWindow && typeof navigator !== 'undefined' && (navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || ''));
 const SR = hasWindow && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
 // "Watson" and the ways speech recognition tends to mishear it. ("What's on"
@@ -78,6 +79,10 @@ export class Voice {
     // Phone browsers end a "final" result at every short pause, which cut sentences into
     // pieces. Hands-free commands are collected until this much silence, then sent.
     this.endPauseMs = 3000;
+    // Quick send (12/12, Horace wants answers "almost immediate"): on the PC, Chrome only marks a phrase final after
+    // he stops, so when what he said sounds finished we wait just this long, and the full endPauseMs only when he
+    // trails off on a word like "and" or "the". Phones end a final at every short pause, so they keep the full wait.
+    this.quickPauseMs = IS_PHONE ? 0 : 1100;
     this.heard = ''; // command collected so far
     this.heardTimer = null;
     this.audio = hasWindow && typeof Audio !== 'undefined' ? new Audio() : null;
@@ -131,7 +136,7 @@ export class Voice {
       this.lastInterim = interim.trim();
       if (this.lastInterim) {
         this.netErrors = 0;
-        if (this.heard) this.#waitForPause(); // still talking: keep collecting
+        if (this.heard) this.#waitForPause(this.endPauseMs); // still talking: keep collecting
         // Still talking after "Watson": keep the wake window open until the sentence is finished.
         else if (this.isAwake()) this.awakeUntil = Math.max(this.awakeUntil, Date.now() + this.endPauseMs + 1000);
         this.h.onInterim?.(this.heard ? this.heard + ' ' + this.lastInterim : this.lastInterim);
@@ -221,12 +226,12 @@ export class Voice {
     this.heard = m.buf;
     this.lastPiece = m.last;
     this.h.onInterim?.(this.heard);
-    this.#waitForPause();
+    this.#waitForPause(this.quickPauseMs && soundsDone(this.heard) ? Math.min(this.quickPauseMs, this.endPauseMs) : this.endPauseMs);
     this.#emitState();
   }
-  #waitForPause() {
+  #waitForPause(ms = this.endPauseMs) {
     clearTimeout(this.heardTimer);
-    this.heardTimer = setTimeout(() => this.#sendHeard(), this.endPauseMs);
+    this.heardTimer = setTimeout(() => this.#sendHeard(), ms);
   }
   #sendHeard() {
     clearTimeout(this.heardTimer);
@@ -460,6 +465,14 @@ export class Voice {
  * whole growing sentence as each new result ("I need", "Watson I need to", ...): a piece that
  * extends the previous one replaces it, and a repeat is dropped. Returns { buf, last }.
  */
+// Words a sentence doesn't end on: when he stops on one of these he's mid-thought, so the page keeps listening.
+const TRAILING = /\b(?:and|but|or|so|because|cause|cuz|the|a|an|to|of|for|with|in|on|at|from|my|your|his|her|our|their|this|that|these|those|is|are|was|were|be|if|when|then|than|like|um|uh|uhh|umm|hmm|i|we|you|it's|i'm|can|could|would|should|will|also|plus|about|into|onto|what|which|who|how|where|just|let's|gonna|wanna|maybe)$/i;
+/** Does what he said sound finished? (Not: empty, or ending on a connecting word.) */
+export function soundsDone(text = '') {
+  const t = String(text).trim().replace(/[\s,.!?;:-]+$/, '');
+  return !!t && !TRAILING.test(t);
+}
+
 export function mergePiece(buf = '', last = '', text = '') {
   const piece = text.replace(new RegExp('^' + WAKE.source, 'i'), '').trim() || text.trim();
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
