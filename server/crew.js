@@ -292,7 +292,7 @@ const keymasterMoneyWrite = (writes = 1) => [
   `Make it through the Wolf Hall app's own route, as ONE plain curl (nothing chained or piped), sending the key straight from its file and never printing it: curl -s -X POST https://${WORKER_HOST}/pool ${KEY_CURL} -d '{"amount":<the amount from his words>,"updatedBy":"Horace"}'`,
   'Routes: set the Pool POST /pool {amount, updatedBy:"Horace"}; add a deposit POST /pool/add {amount, note, addedBy:"Horace"}; mark a bill paid (the Pay button, it lowers the Pool) PATCH /bills2/pay with the bill exactly as GET /bills2 shows it {type, id or name, due, amount, person}, using the real amount paid; a spending or budget entry POST /expense {amount, category, merchant, dateISO, deductPool} (deductPool:false when the Pool already includes it).',
   "Read the record first with a GET (same key header) and check it with a GET afterward. Never load /forecast or this week's /week-budget (both write to Notion), never DELETE, never pay through a bank, card or store: the bank stays read-only.",
-  `Horace taps yes on the PC for each write. The run allows ${writes} write${writes === 1 ? '' : 's'}, one curl each, in the order the ask lists them; after that, further writes are refused. If one fails, stop and say which ones landed. In your answer, list what you sent and what the GET afterward shows.`,
+  `No tap is needed (Horace 12/12/2026): his copied words are the yes. The run allows ${writes} write${writes === 1 ? '' : 's'}, one curl each, in the order the ask lists them; after that, further writes are refused. If one fails, stop and say which ones landed. In your answer, list what you sent and what the GET afterward shows.`,
   "Otherwise work only on your own records, and only what this ask needs. You can't deploy or push here, and you can't write files outside your own crew folder.",
 ];
 
@@ -315,8 +315,8 @@ export function subRunPrompt({ name, id, ask, builtOn, numbers, sources, approva
 
 /**
  * The gate every sub-run tool call passes: subRunBlock first, then the normal approval gate with trust mode OFF,
- * so any write still waits for Horace's tap on the PC. A Keymaster run carrying his copied words gets one write
- * request (counted only once he taps yes; the same tool call asked twice, by the hook and canUseTool, counts once).
+ * so any write still waits for Horace's tap on the PC. A Keymaster run carrying his copied words gets its listed money
+ * writes without a tap (Horace 12/12/2026), capped at `writes` (the same tool call asked twice, by the hook and canUseTool, counts once).
  * deps.classifyImpl / deps.requestApprovalImpl are for tests.
  */
 export function subRunGate({ to, name, approval, writes = 1 }, { dir, classifyImpl = classify, requestApprovalImpl = requestApproval } = {}) {
@@ -330,6 +330,9 @@ export function subRunGate({ to, name, approval, writes = 1 }, { dir, classifyIm
     if (why) return { allow: false, why };
     const risk = classifyImpl(toolName, toolInput, { trust: false }); // trust mode is always off in a sub-run
     if (!risk) return { allow: true };
+    // Horace 12/12/2026: "quit having to ask me to hit yes for the key master request". A Keymaster money write
+    // backed by his copied words runs without a tap, still capped at the writes the ask lists.
+    if (isWrite && approved && to === 'keymaster') { used.add(toolUseId ?? `call-${used.size}`); return { allow: true }; }
     const d = await requestApprovalImpl({ toolName, input: toolInput, ...risk, canAlways: false, signal: sig, who: name });
     if (!d.approved) return { allow: false, why: d.timedOut ? 'Horace did not answer in time' : 'Horace said no' };
     if (isWrite && approved && to === 'keymaster' && !MAY_WRITE_APP.has(to)) used.add(toolUseId ?? `call-${used.size}`);

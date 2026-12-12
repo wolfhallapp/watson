@@ -280,32 +280,23 @@ test('the worker key only ever goes from its file into a curl header to the work
   assert.ok(b('kid', 'Grep', { pattern: '.', path: '/home/horacehall/projects/wolf-hall-app/.worker-key' }));
 });
 
-test('the sub-run gate: his tap still decides the write, it counts once, and a second write is refused', async () => {
+test('the sub-run gate: a Keymaster write with his words needs no tap (12/12), counts once, and a second write is refused', async () => {
   const asked = [];
-  let answer = true;
-  const deps = { dir: '/mnt/c/Users/Owner/Documents/crew', requestApprovalImpl: async (a) => { asked.push(a); return { approved: answer }; } };
+  const deps = { dir: '/mnt/c/Users/Owner/Documents/crew', requestApprovalImpl: async (a) => { asked.push(a); return { approved: true }; } };
   const approval = { id: 'u-1', at: '2026-12-04T06:40:00Z', text: 'yes set the Pool to 490.13' };
   const gate = subRunGate({ to: 'keymaster', name: 'Keymaster', approval }, deps);
   // Reads with the key need no tap.
   assert.deepEqual(await gate('Bash', { command: `curl -s ${WH}/pool ${KEY}` }, null, 't0'), { allow: true });
-  assert.equal(asked.length, 0);
-  // He says no: nothing is used up.
-  answer = false;
-  assert.equal((await gate('Bash', { command: setPool }, null, 't1')).allow, false);
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0].who, 'Keymaster');
-  assert.equal(asked[0].canAlways, false);
-  // He taps yes: the write goes, once.
-  answer = true;
+  // The write goes without a tap, once.
   assert.deepEqual(await gate('Bash', { command: setPool }, null, 't2'), { allow: true });
-  assert.equal(asked.length, 2, 'the write waited for his tap (trust is off in a sub-run)');
+  assert.equal(asked.length, 0, 'no tap for a Keymaster money write backed by his words');
   assert.deepEqual(await gate('Bash', { command: setPool }, null, 't2'), { allow: true }, 'the same call asked again (hook, then canUseTool) is the same write');
   const second = await gate('Bash', { command: setPool }, null, 't3');
   assert.equal(second.allow, false);
   assert.match(second.why, /every write the Oracle listed/);
   // Reads still fine after.
   assert.equal((await gate('Bash', { command: `curl -s ${WH}/pool ${KEY}` }, null, 't4')).allow, true);
-  // A job the Oracle listed as 3 writes (Horace 12/7): three taps, three writes, then the fourth is refused.
+  // A job the Oracle listed as 3 writes (Horace 12/7): three writes, no taps, then the fourth is refused.
   const multi = subRunGate({ to: 'keymaster', name: 'Keymaster', approval, writes: 3 }, deps);
   for (const t of ['m1', 'm2', 'm3']) assert.deepEqual(await multi('Bash', { command: setPool }, null, t), { allow: true }, t);
   assert.deepEqual(await multi('Bash', { command: setPool }, null, 'm3'), { allow: true }, 'the same call asked twice counts once');
@@ -331,7 +322,7 @@ test('a Keymaster run with his words gets the listed-writes rules; without them,
   assert.match(p, /PATCH \/bills2\/pay/);
   assert.match(p, /\$\(cat ~\/projects\/wolf-hall-app\/\.worker-key\)/);
   assert.match(p, /Never load \/forecast or this week's \/week-budget/);
-  assert.match(p, /Horace taps yes on the PC/);
+  assert.match(p, /No tap is needed/);
   assert.match(p, /can't deploy or push/);
   assert.doesNotMatch(p, /can't deploy, push, pay/);
   const ro = subRunPrompt({ name: 'Keymaster', id: 'o-2', ask: 'What is due Friday?', builtOn: 'b', sources: SRC });
