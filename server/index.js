@@ -97,7 +97,8 @@ async function handleTts(req, res, url) {
   if (!text) { json(res, 400, { error: 'no text' }); return; }
   try {
     const v = String(msg.voice || '');
-    const r = v.startsWith('dv:') ? await synthesizeDesigned(text, v.slice(3), msg.speed)
+    // A designed voice that fails (its GPU reader crashed, 12/12) falls back to her Kokoro voice instead of going silent.
+    const r = v.startsWith('dv:') ? await synthesizeDesigned(text, v.slice(3), msg.speed).then((d) => (d.ok ? d : synthesizeKokoro(text, 'af_sarah~0.86', msg.speed)))
       : v.startsWith('kk:') ? await synthesizeKokoro(text, v.slice(3), msg.speed) : await synthesize(text, v.replace(/^el:/, ''), msg.speed);
     if (!r.ok) { console.warn('  TTS:', r.error); json(res, r.status, { error: r.error }); return; }
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': r.type || 'audio/mpeg', 'Cache-Control': 'no-store' }).end(r.audio);
