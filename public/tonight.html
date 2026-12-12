@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonight's Dinner</title>
+<link rel="stylesheet" href="tonight.css">
+</head>
+<body>
+<div class="veg v1">🥦</div><div class="veg v2">🧅</div><div class="veg v3">🧄</div>
+<div class="wrap">
+  <header>
+    <div class="bowl">🍗</div>
+    <div>
+      <h1>Smothered Chicken Cutlets <em>with Pan Gravy</em></h1>
+      <div class="sub">Chef Jake · Sunday Dec 6 · Presto skillet + Instant Pot + microwave · with bouillon rice &amp; buttered broccoli</div>
+    </div>
+    <div class="chips">
+      <span class="chip">🍽 Dinner <b>7:30</b></span>
+      <span class="chip">⏱ Start prep <b>6:40</b></span>
+      <span class="chip">👥 Serves <b>4–5</b></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>🧺 What you need <span class="n">tap to check off</span></h2>
+      <ul class="ing" id="ing">
+        <li><span class="q">2 lb</span>chicken breasts, frozen is OK <i class="aside">— microwave-thaw in step 2; sliced in half the thin way = cutlets</i></li>
+        <li><span class="q">2 tsp</span>onion powder + <b>1 tsp</b> smoked paprika <i class="aside">— no garlic powder; the fresh garlic covers it</i></li>
+        <li><span class="q">to taste</span>salt &amp; pepper</li>
+        <li><span class="q">5 Tbsp</span>butter <i class="aside">— no oil needed</i></li>
+        <li><span class="q">1</span>yellow onion, sliced thin</li>
+        <li><span class="q">3 cloves</span>garlic, minced</li>
+        <li><span class="q">1 can</span>cream of chicken soup (10.5 oz) <i class="aside">— this thickens the gravy, no flour</i></li>
+        <li><span class="q">1½ cups</span>chicken broth <i class="aside">— plus a splash of milk if you like it creamy</i></li>
+        <li><span class="q">1½ cups</span>basmati rice, rinsed</li>
+        <li><span class="q">1½ cups</span>water + <b>1½ tsp</b> chicken bouillon + 1 Tbsp butter</li>
+        <li><span class="q">1 bag</span>frozen broccoli (1 lb) + 2 Tbsp of the butter</li>
+      </ul>
+      <div class="tip">🔪 No counter: slice and season the chicken on the cutting board at the table. Wash your hands in Taylor's bathroom once the raw chicken's in the pan.</div>
+    </section>
+
+    <section class="card">
+      <h2>👨‍🍳 Let's cook <span class="n">tap a step when it's done</span></h2>
+      <ol class="steps" id="steps">
+        <li><div><b>Rice first.</b> Instant Pot: rinsed rice, the water, bouillon and 1 Tbsp butter. Lid on, <b>Sealing</b>, <b>Pressure Cook High</b>, then 10 min natural release and Keep Warm.<br><span class="t" data-min="4">⏱ 4 min</span> <span class="muted">(+ ~8 min to pressure, + 10 min release)</span></div></li>
+        <li><div><b>Thaw the chicken.</b> While the rice cooks: frozen breasts on a microwave-safe plate, <b>Defrost</b> by weight (2 lb). Turn them over halfway. Still a little firm in the middle is fine: it slices into cutlets easier. Cook it right away.<br><span class="t" data-min="5">⏱ 5 min</span> flip, then <span class="t" data-min="5">⏱ 5 min</span></div></li>
+        <li><div><b>Make the cutlets.</b> Slice each breast in half the thin way. Pat dry with a paper towel, then season both sides with salt, pepper, onion powder and paprika.</div></li>
+        <li><div><b>Sear, batch 1.</b> Presto skillet at <b>375°F</b> with 1 Tbsp butter. Lay in half the cutlets and <i>don't touch them</i> until golden. Flip.<br><span class="t" data-min="4">⏱ 4 min</span> then <span class="t" data-min="3">⏱ 3 min</span></div></li>
+        <li><div><b>Sear, batch 2.</b> Plate batch 1, add 1 Tbsp more butter, and do the second batch the same way. They finish in the gravy, so pink inside is fine for now.<br><span class="t" data-min="4">⏱ 4 min</span> then <span class="t" data-min="3">⏱ 3 min</span></div></li>
+        <li><div><b>Onions.</b> Drop to <b>325°F</b>. Add 1 Tbsp butter and the onion, scraping up the brown bits, until soft and golden. Garlic in for the last minute.<br><span class="t" data-min="6">⏱ 6 min</span></div></li>
+        <li><div><b>Gravy.</b> Pour in ½ cup broth and scrape up every brown bit. Whisk in the can of soup and the rest of the broth until smooth, and let it bubble. <i>The brown bits are the flavor.</i><br><span class="t" data-min="3">⏱ 3 min</span></div></li>
+        <li><div><b>Smother.</b> Cutlets and their juices back in, spoon gravy over the top. Lid on at <b>300°F</b> until the chicken hits <b>165°F</b>.<br><span class="t" data-min="10">⏱ 10 min</span></div></li>
+        <li><div><b>Broccoli.</b> While it smothers: broccoli in a covered microwave bowl with 2 Tbsp water. Drain, then toss with 2 Tbsp butter, salt and pepper.<br><span class="t" data-min="5">⏱ 5 min</span></div></li>
+        <li><div><b>Serve.</b> Fluff the rice, lay a cutlet on top, and drown it in gravy. Broccoli on the side. 🎉</div></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <div class="timer" id="timer"><span>⏱</span><span class="clock" id="clock">0:00</span><span id="tlabel"></span><button id="tstop">stop</button></div>
+    <span class="hint">Gravy too thick? Splash of broth or milk. Too thin? Lid off a few minutes. Chicken still frozen? Sealed bag in cold water for 30 min.</span>
+  </footer>
+</div>
+<script src="tonight.js"></script>
+</body>
+</html>

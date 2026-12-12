@@ -1,0 +1,174 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Wolf Hall Dinner Wheel</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#2a1408;font-family:"Segoe UI","Noto Sans","DejaVu Sans",sans-serif}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+/* wheel screen */
+#wheelScreen{position:absolute;inset:0;background:radial-gradient(circle at 35% 50%,#5a2a10,#2a1408 70%);display:flex;align-items:center}
+#wheelWrap{position:relative;width:960px;height:960px;margin-left:80px}
+#wheel{width:960px;height:960px;transition:transform 6s cubic-bezier(.12,.75,.12,1)}
+#pointer{position:absolute;right:-34px;top:50%;transform:translateY(-50%);width:0;height:0;border-top:40px solid transparent;border-bottom:40px solid transparent;border-right:80px solid #fff3dc;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
+#hub{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:#fbf5ea;border:8px solid #a8561c;display:flex;align-items:center;justify-content:center;font-weight:800;color:#8f3f10;font-size:30px;cursor:pointer;user-select:none;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#side{flex:1;padding:0 90px 0 110px;color:#fbf5ea}
+#side h1{font-size:76px;line-height:1.05;color:#ffd9a8}
+#side p{font-size:30px;margin-top:22px;line-height:1.4;color:#f3dcc0}
+#spin{margin-top:46px;font-size:46px;font-weight:800;padding:26px 70px;border:0;border-radius:18px;background:#e07a1f;color:#fff;cursor:pointer;box-shadow:0 8px 0 #8f3f10}
+#spin:disabled{opacity:.6;cursor:default}
+#result{margin-top:34px;font-size:40px;font-weight:700;color:#fff3dc;min-height:56px}
+/* recipe card (same look as the Smothered Chicken card) */
+#card{position:absolute;inset:0;background:#fbf5ea;color:#2b2b2b;display:none}
+#card header{background:#a8561c;color:#fff;padding:34px 64px 20px}
+#card h1{font-size:64px;font-weight:700;line-height:1}
+#card .sub{font-size:26px;margin-top:12px;opacity:.95}
+#card main{display:flex;padding:34px 64px 0}
+#card .left{width:560px;padding-right:44px;border-right:3px solid #e8d9c2}
+#card .right{flex:1;padding-left:44px}
+#card h2{color:#8f3f10;font-size:38px;margin-bottom:14px}
+#card ul{list-style:none}
+#card li{font-size:29px;margin:0 0 14px 26px;position:relative;line-height:1.3}
+#card li:before{content:"";position:absolute;left:-24px;top:12px;width:9px;height:9px;border-radius:50%;background:#a8561c}
+#card .twist{margin-top:22px;background:#fff1de;border-left:6px solid #a8561c;padding:16px 20px;font-size:25px;line-height:1.4}
+#card .twist b{color:#8f3f10}
+#card .steps{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;column-gap:40px}
+#card .step{display:flex;margin-bottom:30px}
+#card .n{flex:none;width:44px;height:44px;border-radius:50%;background:#a8561c;color:#fff;font-size:25px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-right:14px}
+#card .step b{display:block;font-size:30px;margin-bottom:3px}
+#card .step p{font-size:25px;color:#5f564b;line-height:1.4}
+#cardBtns{position:absolute;right:40px;bottom:30px;display:flex;gap:16px}
+#cardBtns button{font-size:24px;font-weight:700;padding:14px 28px;border:0;border-radius:12px;background:#a8561c;color:#fff;cursor:pointer;opacity:.85}
+#cardBtns button:hover{opacity:1}
+</style></head><body>
+<div id="stage">
+  <div id="wheelScreen">
+    <div id="wheelWrap">
+      <canvas id="wheel" width="960" height="960"></canvas>
+      <div id="pointer"></div>
+      <div id="hub" onclick="spin()">SPIN</div>
+    </div>
+    <div id="side">
+      <h1>Wolf Hall<br>Dinner Wheel</h1>
+      <p>Nothing to thaw. Every meal goes straight from the Storehouse (freezer, fridge or pantry) to the pot.</p>
+      <button id="spin" onclick="spin()">Spin it!</button>
+      <div id="result"></div>
+    </div>
+  </div>
+  <div id="card">
+    <header><h1 id="cTitle"></h1><div class="sub" id="cSub"></div></header>
+    <main>
+      <div class="left"><h2>What you need</h2><ul id="cNeed"></ul><div class="twist" id="cTip"></div></div>
+      <div class="right"><h2>Steps</h2><div class="steps" id="cSteps"></div><div class="twist" id="cFix"></div></div>
+    </main>
+    <div id="cardBtns"><button onclick="backToWheel()">Back to the wheel</button><button onclick="backToWheel(true)">Spin again</button></div>
+  </div>
+</div>
+<script>
+// Every meal uses what was in the Storehouse on 12/4/2026 and needs nothing thawed. Kitchen: no sink, so the pasta
+// cooks one-pot in the Instant Pot (nothing to drain); the front-left burner is only OFF or MAX.
+const MEALS = [
+ { name:'Shrimp Alfredo with Broccoli', short:'Shrimp Alfredo', time:'25 minutes', gear:'Instant Pot + microwave', serves:'5',
+   need:['1 box thin spaghetti (1 lb), broken in half','1 jar Ragu Classic Alfredo','1 bag cooked frozen shrimp (1 lb), straight from the freezer','1 bag frozen broccoli','4 cups chicken broth (1 carton)','2 tbsp butter, 2 garlic cloves minced','Mex shredded cheese, pepper, pinch of cayenne'],
+   steps:[['Into the pot','Instant Pot: broth, butter, garlic, then the spaghetti criss-crossed on top. Push it under. Don\'t stir.'],['Pressure','High pressure 4 minutes, then quick release.'],['Broccoli','Meanwhile microwave the broccoli bag as the bag says.'],['Sauce + shrimp','Set to Sauté. Stir in the Alfredo and the frozen shrimp (pull any tails). Stir 3–4 min until the shrimp is hot all the way through.'],['Finish','Fold in the broccoli, a handful of cheese, pepper and the cayenne. Serve.']],
+   tip:'<b>No draining:</b> the pasta drinks up the broth in the pot, so nothing has to be carried to a sink.', fix:'<b>Quick fixes:</b> Too thick? A splash of milk. Pasta stuck together? Stir hard right after the release.' },
+ { name:'Smoked Sausage Spaghetti', short:'Sausage Spaghetti', time:'25 minutes', gear:'Instant Pot', serves:'5',
+   need:['1 box thin spaghetti (1 lb), broken in half','1 jar Great Value pasta sauce (24 oz)','1 beef smoked sausage link, sliced','½ yellow onion, diced; 3 garlic cloves','3½ cups water + 1 tsp chicken bouillon','1 tbsp butter, ½ tsp smoked paprika','Mex shredded cheese for the top'],
+   steps:[['Brown','Instant Pot on Sauté with the butter. Brown the sausage 3 min, add onion 3 min, garlic and paprika 30 sec.'],['Deglaze','Pour in the water and bouillon. Scrape the bottom clean (stops the burn warning).'],['Layer','Spaghetti criss-crossed on top, pushed under. Pour the sauce over. Don\'t stir.'],['Pressure','High 4 minutes, quick release.'],['Finish','Stir well, rest 3 minutes to thicken, cheese on top.']],
+   tip:'<b>Burn warning?</b> It means something stuck. Keep the sauce on top and the water under the pasta.', fix:'<b>Quick fixes:</b> Soupy? Sauté 2 min, stirring. Too thick? Splash of water.' },
+ { name:'SPAM Fried Rice', short:'SPAM Fried Rice', time:'35 minutes', gear:'Instant Pot + Presto skillet', serves:'5',
+   need:['1½ cups basmati rice + 1¾ cups water','1 can SPAM, diced small','1 bag frozen mixed vegetables (straight in)','4 eggs, beaten','3 tbsp soy sauce','3 tbsp butter, 2 garlic cloves','½ yellow onion, diced'],
+   steps:[['Rice','Rinse the rice. Instant Pot with the water: High 6 min, 10 min natural release.'],['Dry it','Spread the rice on the cookie sheet for 10 min so it fries instead of steams.'],['SPAM','Skillet 375°F with 1 tbsp butter. Brown the SPAM 5–6 min until crispy edges.'],['Veg','Add onion, garlic and the frozen veg. Cook 4 min.'],['Eggs','Push it all aside, butter in the gap, scramble the eggs there, then mix.'],['Fry','Rice and soy sauce in. Press flat, let it sizzle 2 min, stir, repeat twice.']],
+   tip:'<b>Leftover rice in the fridge?</b> Even better. Skip step 1 and 2.', fix:'<b>Quick fixes:</b> Bland? More soy. Sticking? A little more butter.' },
+ { name:'Shrimp Fried Rice', short:'Shrimp Fried Rice', time:'35 minutes', gear:'Instant Pot + Presto skillet', serves:'5',
+   need:['1½ cups basmati rice + 1¾ cups water','1 bag cooked frozen shrimp (1 lb), straight from the freezer','1 bag frozen mixed vegetables','4 eggs, beaten','3 tbsp soy sauce, 1 tsp honey','3 tbsp butter, 3 garlic cloves','½ yellow onion, diced'],
+   steps:[['Rice','Rinse the rice. Instant Pot with the water: High 6 min, 10 min natural release.'],['Dry it','Spread the rice on the cookie sheet 10 min.'],['Veg','Skillet 375°F, 1 tbsp butter. Onion, garlic and frozen veg 4 min.'],['Eggs','Push aside, butter in the gap, scramble the eggs, mix in.'],['Fry','Rice in with the rest of the butter. Press flat, sizzle 2 min, stir. Twice.'],['Shrimp','Frozen shrimp, soy and honey in. Stir 3–4 min until the shrimp is hot through.']],
+   tip:'<b>Shrimp tails:</b> if they still have tails, pull them off as they warm.', fix:'<b>Quick fixes:</b> Too dry? A spoon of broth. Bland? More soy.' },
+ { name:'Breakfast for Dinner', short:'Breakfast Dinner', time:'30 minutes', gear:'Presto skillet + stovetop', serves:'5',
+   need:['Pearl Milling pancake mix (what the box says for 10–12 pancakes)','1 roll Jimmy Dean sausage, made into 10 patties','8 eggs','Butter, Hungry Jack syrup','Milk for the pancakes and coffee','Bananas, sliced, on the side'],
+   steps:[['Sausage','Skillet 350°F. Patties in, 4 min a side until brown and 160°F. Keep warm in the oven at 200°F.'],['Batter','Mix the pancake batter as the box says. Let it rest 2 minutes.'],['Pancakes','Wipe the skillet, butter, 375°F. ¼ cup scoops. Flip when bubbles pop, 1–2 min more. Into the warm oven.'],['Eggs','Small nonstick on a normal burner, medium-low. Butter, eggs, slow stir till just set.'],['Serve','Pancakes, sausage, eggs, syrup and banana slices.']],
+   tip:'<b>Kai helper job:</b> slicing bananas with a butter knife.', fix:'<b>Quick fixes:</b> Pancakes burning outside, raw inside? Drop the skillet to 350°F.' },
+ { name:'Cheeseburgers & Crinkle Fries', short:'Burgers & Fries', time:'30 minutes', gear:'Presto skillet + Ninja air fryer', serves:'4–8',
+   need:['Frozen beef patties, straight from the freezer (1–2 each)','Sweet Hawaiian buns','American cheese singles','Crinkle cut fries (frozen)','Shredded lettuce, Roma tomato, pickles','Ketchup, mustard, salt, pepper, smoked paprika'],
+   steps:[['Fries','Air fryer 400°F, fries in, 15–20 min. Shake every 5 min.'],['Patties','Skillet 375°F. Frozen patties in, salt, pepper and a pinch of paprika. 5–6 min, flip.'],['Cook through','5–6 min more, until 160°F in the middle.'],['Cheese','Cheese on, lid on for 1 minute to melt.'],['Buns','Toast the buns cut-side down in the skillet 1 min.'],['Build','Lettuce, tomato, pickles, ketchup, mustard.']],
+   tip:'<b>Frozen patties are fine:</b> they just take about half again as long. Go by 160°F, not the clock.', fix:'<b>Quick fixes:</b> Lots of grease? Spoon it out before the cheese goes on.' },
+ { name:'Beef & Broccoli over Rice', short:'Beef & Broccoli', time:'30 minutes', gear:'Instant Pot + Presto skillet', serves:'4',
+   need:['1 bag frozen beef and broccoli skillet meal','1 bag frozen broccoli (to stretch it)','1½ cups basmati rice + 1¾ cups water','1 tbsp soy sauce, 1 tsp honey','2 garlic cloves, minced','1 tbsp butter'],
+   steps:[['Rice','Rinse the rice. Instant Pot with the water: High 6 min, 10 min natural release.'],['Skillet','Skillet 350°F, butter and garlic 30 sec.'],['Cook','Add the beef and broccoli bag and the extra frozen broccoli. Follow the bag\'s time, stirring, until steaming hot.'],['Season','Stir in the soy and honey so the extra broccoli gets sauced too.'],['Serve','Spoon it over the rice.']],
+   tip:'<b>Want more?</b> Scramble 3 eggs in the skillet first and toss them in at the end.', fix:'<b>Quick fixes:</b> Sauce thin? Lid off 2 min. Too salty? More rice.' },
+ { name:'Fajita Chicken Tacos', short:'Fajita Tacos', time:'25 minutes', gear:'Presto skillet + microwave', serves:'4',
+   need:['1 bag frozen fajita chicken skillet meal','1 bell pepper + ½ onion, sliced (to stretch it)','Tortillas (warmed)','Guacamole, sour cream, Mex shredded cheese','Shredded lettuce, Roma tomato','2 cans refried beans on the side'],
+   steps:[['Veg','Skillet 375°F, a little butter. Pepper and onion 4 min until edges char.'],['Chicken','Add the frozen fajita bag. Cook as the bag says, stirring, until it\'s steaming hot.'],['Beans','Refried beans in a bowl in the microwave 3 min, stir, 1 more. Cheese on top.'],['Tortillas','Wrap in a damp paper towel, microwave 30–45 sec.'],['Build','Chicken, guac, sour cream, cheese, lettuce, tomato.']],
+   tip:'<b>Make it spicy:</b> a pinch of cayenne on the chicken.', fix:'<b>Quick fixes:</b> Tortillas cracking? Warm them longer, covered.' },
+ { name:'Chorizo, Egg & Potato Tacos', short:'Chorizo Tacos', time:'30 minutes', gear:'Presto skillet + microwave', serves:'4',
+   need:['½ chub Cacique beef chorizo (what\'s left)','3 russet potatoes, diced small','8 eggs, beaten','Tortillas','Mex shredded cheese, sour cream, guacamole','½ onion, diced'],
+   steps:[['Potatoes','Diced potatoes in a covered bowl, microwave 5 min to soften.'],['Chorizo','Skillet 350°F. Chorizo in, break it up, 4–5 min.'],['Crisp','Add potatoes and onion. Spread out, cook 8 min, flipping, until browned.'],['Eggs','Pour the eggs over, stir slowly until just set.'],['Serve','Warm tortillas, fill, top with cheese, sour cream and guac.']],
+   tip:'<b>Chorizo is greasy:</b> that\'s the flavor. The potatoes soak it up.', fix:'<b>Quick fixes:</b> Potatoes sticking? Let them sit longer before flipping.' },
+ { name:'Loaded Baked Potato Bar', short:'Potato Bar', time:'40 minutes', gear:'Instant Pot + Presto skillet', serves:'5',
+   need:['5–6 russet potatoes, scrubbed and poked with a fork','1 cup water (for the pot)','1 roll Jimmy Dean sausage, crumbled','1 bag frozen broccoli','Butter, sour cream, Mex shredded cheese','Salt, pepper'],
+   steps:[['Potatoes','Instant Pot: water and the trivet, potatoes on top. High 15 min, 10 min natural release.'],['Sausage','Meanwhile skillet 350°F, brown the sausage crumbles 8–10 min.'],['Broccoli','Microwave the broccoli bag as it says.'],['Open','Split each potato, fluff with a fork, butter and salt.'],['Load','Sausage, broccoli, cheese, sour cream. Everyone builds their own.']],
+   tip:'<b>Big potatoes?</b> Give them 18–20 minutes instead of 15.', fix:'<b>Quick fixes:</b> Still firm in the middle? 3 more minutes on High.' },
+ { name:'Air Fryer Mexican Platter', short:'Chimi Platter', time:'30 minutes', gear:'Ninja air fryer + microwave', serves:'5',
+   need:['6 El Monterey chimichangas (frozen)','8 chicken & cheese taquitos (frozen)','2 cans refried beans','Mex shredded cheese, sour cream, guacamole','Shredded lettuce, Roma tomato','Tortilla chips'],
+   steps:[['Chimis','Air fryer 375°F, chimichangas in one layer, as the box says (about 12–15 min), flip halfway.'],['Taquitos','Next batch: taquitos 400°F, about 8–10 min.'],['Beans','Refried beans in the microwave, 3 min, stir, 1 more, cheese on top.'],['Topping bar','Lettuce, diced tomato, sour cream, guac.'],['Serve','Chimis and taquitos with beans and chips.']],
+   tip:'<b>Hot inside:</b> the filling stays lava-hot. Let them rest 2 minutes.', fix:'<b>Quick fixes:</b> Cold center? 3 more minutes.' },
+ { name:'Chorizo Enchilada Rice Skillet', short:'Enchilada Rice', time:'35 minutes', gear:'Presto skillet', serves:'5',
+   need:['½ chub Cacique beef chorizo','1½ cups basmati rice, rinsed','1 can enchilada sauce + 1 can Ro-Tel','Chicken broth (to make the liquid 2½ cups)','1 can ranch style beans, drained a little','Mex shredded cheese, sour cream'],
+   steps:[['Chorizo','Skillet 350°F. Brown the chorizo 4–5 min.'],['Toast','Add the rice and stir 2 min in the chorizo fat.'],['Liquid','Enchilada sauce + Ro-Tel + enough broth to make 2½ cups. Add the beans.'],['Simmer','Bring to a bubble, then lowest setting, lid on, 18–20 min. Don\'t lift the lid.'],['Melt','Heat off, cheese on top, lid on 5 min. Sour cream on the side.']],
+   tip:'<b>One pan, one spoon:</b> the easiest washing-up on the wheel.', fix:'<b>Quick fixes:</b> Rice still crunchy? ¼ cup broth, lid on, 5 more min.' },
+ { name:'Sausage Mac & Cheese', short:'Sausage Mac', time:'25 minutes', gear:'Stovetop pot + Presto skillet', serves:'5',
+   need:['3 boxes mac n cheese','1 roll Jimmy Dean sausage, crumbled','1 bag frozen broccoli','Milk and butter (what the boxes say)','Extra Mex shredded cheese'],
+   steps:[['Sausage','Skillet 350°F, brown the sausage 8–10 min.'],['Noodles, no draining','Big pot on a normal burner: 2 cups water per box (6 cups), boil, noodles in. Simmer, stirring, until the water is almost gone (8–10 min).'],['Sauce','Heat low. Cheese packets, the boxes\' milk and butter. Stir smooth.'],['Broccoli','Microwave the broccoli bag as it says.'],['Combine','Stir the sausage and broccoli in, extra cheese on top.']],
+   tip:'<b>Why so little water?</b> No sink: the noodles soak it up so nothing needs draining.', fix:'<b>Quick fixes:</b> Too thick? Splash of milk. Watery? Simmer 1–2 more min.' },
+ { name:'Pizza & Nugget Night', short:'Pizza Night', time:'25 minutes', gear:'Oven + Ninja air fryer', serves:'5',
+   need:['Red Baron pepperoni pizza','1 bag dino nuggets','Extra pepperoni + Mex cheese for the pizza','Crinkle fries (optional)','Ketchup, ranch if there is any','Apple slices on the side'],
+   steps:[['Oven','Heat as the pizza box says. Add extra pepperoni and a handful of cheese on top.'],['Pizza','Bake as the box says, until the cheese bubbles.'],['Nuggets','Air fryer 400°F, about 8–10 min, shake halfway.'],['Apples','Slice 2 Gala apples.'],['Serve','Pizza, dinos and apples. Easy Friday.']],
+   tip:'<b>Kai\'s favorite:</b> he picks the dino shapes.', fix:'<b>Quick fixes:</b> Soggy middle? 2 more min on the bottom rack.' },
+];
+const COLORS = ['#e07a1f','#a8561c','#c96a1b','#8f3f10','#d98a3a','#b0581e','#e39845','#7d3a12'];
+const cv = document.getElementById('wheel'), cx = cv.getContext('2d'), N = MEALS.length, SEG = 2 * Math.PI / N;
+function draw() {
+  cx.clearRect(0, 0, 960, 960);
+  MEALS.forEach((m, i) => {
+    const a = i * SEG;
+    cx.beginPath(); cx.moveTo(480, 480); cx.arc(480, 480, 470, a, a + SEG); cx.closePath();
+    cx.fillStyle = COLORS[i % COLORS.length]; cx.fill(); cx.strokeStyle = '#fbf5ea'; cx.lineWidth = 4; cx.stroke();
+    cx.save(); cx.translate(480, 480); cx.rotate(a + SEG / 2);
+    cx.fillStyle = '#fff'; cx.font = 'bold 30px "Segoe UI", sans-serif'; cx.textAlign = 'right'; cx.textBaseline = 'middle';
+    cx.fillText(m.short, 445, 0); cx.restore();
+  });
+  cx.beginPath(); cx.arc(480, 480, 470, 0, 2 * Math.PI); cx.lineWidth = 10; cx.strokeStyle = '#fbf5ea'; cx.stroke();
+}
+draw();
+let turned = 0, spinning = false;
+function rand() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; }
+function spin() {
+  if (spinning) return; spinning = true;
+  document.getElementById('spin').disabled = true; document.getElementById('result').textContent = '';
+  const pick = Math.floor(rand() * N);
+  // The pointer sits at 0 rad (the right side). Land the middle of the picked slice there, a little off-center.
+  const jitter = (rand() - .5) * SEG * .7;
+  const target = -(pick * SEG + SEG / 2 + jitter);
+  const base = turned - (turned % (2 * Math.PI));
+  turned = base + 6 * 2 * Math.PI + ((target % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  cv.style.transform = `rotate(${turned}rad)`;
+  setTimeout(() => {
+    spinning = false; document.getElementById('spin').disabled = false;
+    document.getElementById('result').textContent = '🍽  ' + MEALS[pick].name + '!';
+    setTimeout(() => showCard(MEALS[pick]), 1400);
+  }, 6100);
+}
+function showCard(m) {
+  document.getElementById('cTitle').textContent = m.name;
+  document.getElementById('cSub').innerHTML = `Picked by the Dinner Wheel &nbsp;•&nbsp; nothing to thaw &nbsp;•&nbsp; ${m.gear} &nbsp;•&nbsp; about ${m.time} &nbsp;•&nbsp; serves ${m.serves}`;
+  document.getElementById('cNeed').innerHTML = m.need.map(x => `<li>${x}</li>`).join('');
+  document.getElementById('cSteps').innerHTML = m.steps.map((s, i) => `<div class="step"><div class="n">${i + 1}</div><div><b>${s[0]}</b><p>${s[1]}</p></div></div>`).join('');
+  document.getElementById('cSteps').style.gridTemplateRows = `repeat(${Math.ceil(m.steps.length / 2)}, auto)`;
+  document.getElementById('cTip').innerHTML = m.tip; document.getElementById('cFix').innerHTML = m.fix;
+  document.getElementById('card').style.display = 'block';
+}
+function backToWheel(again) { document.getElementById('card').style.display = 'none'; if (again) setTimeout(spin, 300); }
+function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); const st = document.getElementById('stage'); st.style.transform = `scale(${s})`; st.style.left = (innerWidth - 1920 * s) / 2 + 'px'; st.style.top = (innerHeight - 1080 * s) / 2 + 'px'; }
+addEventListener('resize', fit); fit();
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (document.getElementById('card').style.display === 'block') backToWheel(true); else spin(); } });
+if (location.hash.startsWith('#card')) showCard(MEALS[Number(location.hash.slice(5)) || 0]);
+</script>
+</body></html>
