@@ -7,7 +7,7 @@ import { describeConnection } from './starlink.js';
 import { blink, statusText } from './blink.js';
 import { dimMonitors } from './monitors.js';
 import { houseWeather, placeWeather, WEATHER_UNAVAILABLE } from './weather.js';
-import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostGambling, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
+import { claudeMemories, searchSessions, workerGet, workerGetWrites, workerPostMorning, workerInboxWrite, workerProvisions } from './knowledge.js';
 import { postSchoolNotices } from './school-watch.js';
 import { refreshSystemState, savedSystemState, renderSystemState } from './system-state.js';
 import { currentSelf, herSelfAction } from './oracle-self.js';
@@ -32,6 +32,19 @@ export function formatLocal(date, tz = userTimeZone()) {
 }
 
 /** `send(event)` broadcasts an event to every connected the Oracle screen. */
+// One casino writer (Horace 12/12): Persephone. The Oracle's casino tool used to log claims, 10+, play runs and email
+// bonuses itself; now those actions write nothing and say where the work goes instead.
+export const CASINO_WRITES = ['claim', 'ten_plus', 'play_run', 'add_offers'];
+/** The casino tool's answer to a write action: hand it to Persephone (nothing is written). */
+export function casinoHandoff({ action, site, on, results, offers } = {}) {
+  const what = action === 'claim' ? `he collected ${site || 'a site'}`
+    : action === 'ten_plus' ? `${site || 'a site'} ${on === false ? 'was played down below' : 'passed'} 10 SC`
+      : action === 'play_run' ? `a play run: ${(results || []).map((r) => `${r.site} won ${r.won} SC`).join(', ') || 'no results given'}`
+        : `${(offers || []).length || 'some'} free email bonus(es) to add`;
+  return `Not logged: Persephone is the only casino writer (Horace 12/12). Hand it to her with crew_handoff (to Persephone: ${what}), `
+    + 'or tell Horace "that\'s Persephone\'s table; tap Persephone at the top". Nothing was changed in the Bonus Run.';
+}
+
 export function createWatsonTools(send, currentSessionId = () => null) {
   return createSdkMcpServer({
     name: 'watson',
@@ -347,14 +360,12 @@ export function createWatsonTools(send, currentSessionId = () => null) {
       ),
       tool(
         'casino',
-        'Update Horace\'s casino Bonus Run in the Wolf Hall app (Gambling screen). Actions: '
-          + 'claim {site} = he collected that site\'s daily bonus; '
-          + 'ten_plus {site, on} = the site\'s balance passed 10 SC (on:true) or was played down (on:false); '
-          + 'play_run {results:[{site, won}]} = he did 10 spins at 1 SC on each listed site and won that many SC (this also takes them off 10+); '
-          + 'add_offers {offers:[{site, what, expires?, link?, emailId, claimLink?, notes?}]} = truly free (no purchase, no wager) SC or free spins found in his casino emails, only for active Casino Sites; never standing features (login streaks, wheels, check-ins); keep "up to" in what when the email gives only a maximum; the reply lists any it rejected and why; expires is ISO 8601 with offset if the email gives an end time; link is the email\'s Gmail viewUrl; emailId is the Gmail message id (always give it: repeats are skipped and the app uses it to open that exact email); claimLink is the https URL behind the email\'s own claim button, if any. '
-          + 'Site names are matched loosely ("chumba" finds Chumba Casino). This never touches the Pool or any money data.',
+        'Horace\'s casino Bonus Run in the Wolf Hall app (Gambling screen). Persephone is the only casino writer (Horace 12/12), so this tool only reads: '
+          + 'view = the Bonus Run as it is now (sites ready to collect, streaks, 10+ balances, SC collected, email bonuses). '
+          + 'The old write actions (claim, ten_plus, play_run, add_offers) no longer write anything: they answer with a hand-off to Persephone. '
+          + 'When he collected a site, played a run or has a bonus to add, hand it to Persephone with crew_handoff, or tell him "that\'s Persephone\'s table; tap Persephone at the top".',
         {
-          action: z.enum(['claim', 'ten_plus', 'play_run', 'add_offers']),
+          action: z.enum(['view', ...CASINO_WRITES]),
           site: z.string().optional(),
           on: z.boolean().optional(),
           results: z.array(z.object({ site: z.string(), won: z.number().min(0) })).optional(),
@@ -363,32 +374,12 @@ export function createWatsonTools(send, currentSessionId = () => null) {
             emailId: z.string().optional(), claimLink: z.string().optional(), notes: z.string().optional(),
           })).optional(),
         },
-        async ({ action, site, on, results, offers }) => {
+        async (args) => {
+          if (args.action !== 'view') return text(casinoHandoff(args));
           try {
-            const post = async (p, b) => {
-              const r = await workerPostGambling(p, b);
-              return { ...text(`HTTP ${r.status}\n${r.body.slice(0, 4000)}`), ...(r.status >= 400 || (r.json && r.json.ok === false) ? { isError: true } : {}) };
-            };
-            if (action === 'add_offers') {
-              if (!offers?.length) return { ...text('Give offers.'), isError: true };
-              return post('/gambling/offers', { offers });
-            }
-            const run = JSON.parse((await workerGet('/gambling/bonus-run')).body);
-            const all = [...(run.sites || []), ...(run.paused || [])];
-            const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            const find = (name) => all.find((x) => norm(x.name) === norm(name))
-              || all.find((x) => norm(x.name).startsWith(norm(name)) || norm(x.name).includes(norm(name)));
-            if (action === 'play_run') {
-              if (!results?.length) return { ...text('Give results.'), isError: true };
-              const mapped = results.map((r) => ({ hit: find(r.site), r }));
-              const missing = mapped.filter((m) => !m.hit).map((m) => m.r.site);
-              if (missing.length) return { ...text(`No site matched: ${missing.join(', ')}. Sites: ${all.map((x) => x.name).join(', ')}`), isError: true };
-              return post('/gambling/play-run', { results: mapped.map((m) => ({ siteId: m.hit.id, won: m.r.won })) });
-            }
-            const hit = find(site);
-            if (!hit) return { ...text(`No site matched "${site}". Sites: ${all.map((x) => x.name).join(', ')}`), isError: true };
-            if (action === 'claim') return post('/gambling/claim', { siteId: hit.id });
-            return post('/gambling/site', { siteId: hit.id, tenPlus: on !== false });
+            const r = await workerGet('/gambling/bonus-run');
+            if (r.status >= 400) return { ...text(`HTTP ${r.status}\n${r.body.slice(0, 500)}`), isError: true };
+            return text(`HTTP ${r.status}\n${r.body.slice(0, 6000)}`);
           } catch (e) {
             return { ...text(`Could not reach the app: ${e.message}`), isError: true };
           }
