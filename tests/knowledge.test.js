@@ -74,3 +74,17 @@ test('knowledge folder: small text in full, other files by name, README skipped'
   assert.doesNotMatch(text, /about the folder/);
   assert.equal(knowledgeForPrompt(15000, path.join(dir, 'nope')), '(empty)');
 });
+
+test('memoriesForPrompt: newest in full, every other memory still listed in one line (12/12 audit)', async () => {
+  const { memoriesForPrompt } = await import('../server/knowledge.js');
+  const mems = [
+    { name: 'newest', description: 'd1', body: 'x'.repeat(50), modified: '2026-12-12' },
+    { name: 'big', description: 'd2', body: 'y'.repeat(500), modified: '2026-12-11' },
+    { name: 'old-code-words', description: 'red pill = yes', body: 'z', modified: '2026-10-26' },
+  ];
+  const t = memoriesForPrompt(200, mems);
+  assert.match(t, /### newest/);
+  assert.doesNotMatch(t, /y{100}/);
+  assert.match(t, /- big: d2/);
+  assert.match(t, /- old-code-words: red pill = yes/);
+});

@@ -44,13 +44,19 @@ export function claudeMemories(roots = CLAUDE_PROJECT_ROOTS) {
   return [...seen.values()].sort((a, b) => (b.modified || '').localeCompare(a.modified || ''));
 }
 
-/** Memories as prompt text, newest first, capped so the prompt stays small. */
-export function memoriesForPrompt(maxChars = 20000) {
+/** Memories as prompt text: the newest in full up to maxChars, then one line (name: description) for every other one,
+ *  so none is silently dropped (12/12 audit: only 7 of 88 fit and code words, deploy rules and more were cut). */
+export function memoriesForPrompt(maxChars = 20000, mems = claudeMemories()) {
   let out = '';
-  for (const m of claudeMemories()) {
+  const rest = [];
+  for (const m of mems) {
     const block = `### ${m.name}${m.modified ? ` (saved ${m.modified.slice(0, 10)})` : ''}\n${m.description ? `${m.description}\n` : ''}${m.body}\n\n`;
-    if (out.length + block.length > maxChars) { out += `(More memory files exist; read them under ${CLAUDE_PROJECT_ROOTS[0]}/*/memory.)\n`; break; }
+    if (rest.length || out.length + block.length > maxChars) { rest.push(m); continue; }
     out += block;
+  }
+  if (rest.length) {
+    out += `### The other memory files (one line each; read the full note with Read under ${CLAUDE_PROJECT_ROOTS[0]}/*/memory, or list_claude_memories)\n`;
+    out += rest.map((m) => `- ${m.name}: ${(m.description || m.body.split('\n')[0]).slice(0, 220)}`).join('\n') + '\n';
   }
   return out.trim() || '(none)';
 }
