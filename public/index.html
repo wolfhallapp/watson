@@ -16,6 +16,7 @@
   <script type="module" src="app.js"></script>
   <script type="module" src="oracle-desk.js"></script>
   <script type="module" src="crew-board.js"></script>
+  <script type="module" src="ticker.js"></script>
   <script src="morning.js" defer></script>
 </head>
 <body class="oracle-page">
@@ -211,6 +212,9 @@
       </div>
     </section>
   </main>
+
+  <!-- The news ticker (12/12): Spend Today, next bill, casino, crew, reminders, weather, Night Shift, phone backup (GET /desk/ticker) -->
+  <div id="ticker" class="ticker" role="marquee" aria-label="News ticker" hidden><div id="ticker-track" class="tk-track"></div></div>
 
   <div id="approval" class="approval-wrap" hidden>
     <div class="approval" role="alertdialog" aria-labelledby="approval-title">

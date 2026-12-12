@@ -54,7 +54,7 @@ export function herState({ busy = false, approvals = [], live = null } = {}) {
 
 let weatherCache = { at: 0, value: null };
 const WEATHER_MS = 15 * 60 * 1000;
-async function weatherNow(get, nowMs) {
+export async function weatherNow(get, nowMs) {
   if (weatherCache.value && nowMs - weatherCache.at < WEATHER_MS) return weatherCache.value;
   try {
     const w = await get();

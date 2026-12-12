@@ -131,7 +131,7 @@ body.is-speaking .orb { box-shadow: 0 0 0 3px rgba(217, 176, 91, .3), 0 0 22px 6
   grid-template-columns: minmax(290px, 23%) minmax(0, 1fr) minmax(360px, 31%);
   grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-areas: "notes desk chat" "ideas desk chat" "side desk chat";
-  height: calc(100vh - 64px); /* the header is 64 px with the bigger emblem (12/12) */
+  height: calc(100vh - 64px - var(--ticker-h, 0px)); /* the header is 64 px with the bigger emblem (12/12) */
 }
 .col.notes { grid-area: notes; background: none; border: 0; box-shadow: none; overflow: visible; }
 .col.side { grid-area: side; min-height: 150px; }
@@ -363,7 +363,7 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
   .views button { flex: 1; background: transparent; color: var(--muted); border-radius: 10px; padding: 8px 6px; font-size: 14px; }
   .views button.active { background: var(--card2); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
   .views .count.ping { animation: breathe 1.4s ease-in-out 3; }
-  .desk-layout { display: flex; flex-direction: column; padding: 10px 12px 12px; height: calc(100dvh - 104px); }
+  .desk-layout { display: flex; flex-direction: column; padding: 10px 12px 12px; height: calc(100dvh - 104px - var(--ticker-h, 0px)); }
   .col { flex: 1; }
   .col.notes, .col.ideas { flex: none; order: -1; }
   body[data-view="chat"] .col:not(.chat), body[data-view="desk"] .col:not(.desk):not(.notes):not(.ideas), body[data-view="side"] .col:not(.side) { display: none; }
@@ -382,7 +382,7 @@ body:has(.orb[data-state="listening"]) .mic-toggle, body:has(.orb[data-state="aw
   .top-actions { margin-left: auto; gap: 6px; }
   #btn-new { padding: 6px 9px; font-size: 13px; }
   .navlink { padding: 6px 9px; font-size: 13px; }
-  .desk-layout { height: calc(100dvh - 96px); }
+  .desk-layout { height: calc(100dvh - 96px - var(--ticker-h, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
@@ -543,3 +543,20 @@ body.is-speaking .wall-she, body:has(.orb[data-state="thinking"]) .wall-she { an
 .idea-btns .link:disabled { opacity: .25; }
 .idea-btns [data-idea="adopt"] { font-size: 12px; }
 .notepad.drop-ok { box-shadow: 0 0 0 3px var(--accent), 0 0 24px rgba(240, 200, 110, .55); }
+
+/* The news ticker (12/12): fixed along the bottom, gold on black, a smooth crawl that pauses on hover */
+body.oracle-page:has(#ticker:not([hidden])) { --ticker-h: 30px; }
+.ticker { position: fixed; left: 0; right: 0; bottom: 0; height: 30px; z-index: 40; overflow: hidden; display: flex; align-items: center;
+  background: linear-gradient(180deg, #0d0b06, #000); border-top: 1px solid rgba(217, 176, 91, .55); box-shadow: 0 -4px 18px rgba(0, 0, 0, .6);
+  color: #f3dfa6; font: 500 13.5px/1 var(--sans); letter-spacing: .2px; white-space: nowrap;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
+.tk-track { display: inline-flex; width: max-content; animation: tk-crawl var(--tk-dur, 40s) linear infinite; will-change: transform; }
+.ticker:hover .tk-track { animation-play-state: paused; }
+.tk-run { display: inline-flex; align-items: center; }
+.tk-item { display: inline-flex; align-items: center; gap: 7px; padding: 0 4px; }
+.tk-item b { color: #f6dc93; font-weight: 700; filter: drop-shadow(0 0 4px rgba(240, 200, 110, .5)); }
+.tk-spend, .tk-bill { color: #fff8e6; }
+.tk-sep { color: rgba(217, 176, 91, .6); padding: 0 16px; font-size: 10px; }
+@keyframes tk-crawl { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ticker.still .tk-track { animation: none; padding-left: 16px; }
+@media (prefers-reduced-motion: reduce) { .tk-track { animation: none; } }

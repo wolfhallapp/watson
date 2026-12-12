@@ -15,7 +15,7 @@ import { history, reminders, state, screens, SCREEN_LIMIT } from './store.js';
 import { desk, screenId, MOCK_HEADERS } from './desk.js';
 import { listVoices, synthesize, ttsEnabled, KOKORO_VOICES, synthesizeKokoro, warmKokoro, DESIGNED_VOICES, synthesizeDesigned } from './tts.js';
 import { windowsNotify } from './notify.js';
-import { startRoutines } from './routines.js';
+import { startRoutines, nightPace } from './routines.js';
 import { ARCHITECT, construct, noteScreenEdit } from './architect.js';
 import { workerGet, workerPostMorning } from './knowledge.js';
 import { TRINITY } from './trinity.js';
@@ -44,6 +44,8 @@ import { handleSelf } from './oracle-self-http.js';
 import { createFaceLink } from './face-link.js';
 import { wallState } from './wall.js';
 import { LiveLine } from './live-line.js';
+import { makeTicker } from './ticker.js';
+import { houseWeather } from './weather.js';
 import { getCrewDir } from './crew.js';
 import { handleCrewBoard } from './crew-board.js';
 import { handleBooth } from './voice-booth.js';
@@ -287,6 +289,13 @@ const server = http.createServer((req, res) => {
       .then((w) => json(res, 200, w), (e) => json(res, 500, { error: e.message }));
     return;
   }
+  // The news ticker along the bottom of her page (12/12): GET /desk/ticker (Bearer token), read-only, cached (server/ticker.js).
+  if (url.pathname === '/desk/ticker') {
+    const ip = clientIp(req);
+    if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'ticker request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
+    ticker.get().then((t) => json(res, 200, t), (e) => json(res, 500, { error: e.message }));
+    return;
+  }
   // The full Crew Board (12/3, Horace's yes): GET /crew/board (Bearer token), read-only replay of crew\board-outbox.jsonl.
   if (url.pathname === '/crew/board') {
     const ip = clientIp(req);
@@ -419,6 +428,13 @@ const face = process.env.ORACLE_FACE === '0' ? null : createFaceLink({ onEvent: 
 // Her live line and stuck watchdog (12/12, notepad items 10 and 14): the wall's "The Oracle is" tile says what she is
 // doing in plain words and for how long. Only cheap bookkeeping here; the 'live' push to her page is throttled.
 const live = new LiveLine();
+// The ticker's sources (12/12). Worker reads are read-only GETs, cached 5 min inside makeTicker.
+const ticker = makeTicker({
+  workerGet, crewDir: getCrewDir, reminders: () => reminders.all(), getWeather: houseWeather,
+  nightRunning: () => !!nightAgent?.busy,
+  nightWindow: () => nightPace()?.window || { start: 21 * 60 + 15, end: 6 * 60 },
+  uploadLog: path.join(DATA_DIR, 'audit-2026-12-12', 'phone-upload.log'),
+});
 const liveWaiting = () => pendingApprovals().some((a) => !a.who || a.who === 'The Oracle');
 let liveSentAt = 0, liveTimer = null;
 function pushLive(now = false) {
