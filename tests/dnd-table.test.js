@@ -286,3 +286,89 @@ test('only a real dnd-act run wakes the narrator, not a grep or read that names 
   assert.equal(isDndRelay('Run: git status  # ?? scripts/dnd-act.sh'), false);
   assert.equal(isDndRelay(undefined), false);
 });
+
+// 12/13: on 12/12 the game went on from the TV chat box and mic, and the narrator stopped 20 minutes after her last relay.
+function clockedTable(state, extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dnd-'));
+  let t0 = Date.parse('2026-12-12T19:00:00Z');
+  const clock = { now: () => t0, add: (ms) => { t0 += ms; } };
+  const timers = [];
+  const calls = [];
+  const fetchImpl = async (url) => { calls.push(url); return { ok: true, status: 200, json: async () => ({ ok: true, state: JSON.parse(JSON.stringify(state)) }) }; };
+  const sent = [];
+  const t = createDndTable({ fetchImpl, key: () => 'k', file: path.join(dir, 'n.json'), now: clock.now,
+    setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; }, clearTimer: () => {}, ...extra });
+  t.attach((e) => sent.push(e));
+  return { t, clock, timers, calls, sent, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('narrator: when nothing is going on, a sentinel looks every 2 minutes; a move from the TV wakes it (12/13)', async () => {
+  const state = { ...STATE, log: [{ id: 'old', k: 'dm', text: 'Last night, the bell tower.', at: Date.parse('2026-12-12T02:00:00Z') }] };
+  const { t, clock, timers, sent, done } = clockedTable(state);
+  assert.equal(t.status().watching, false);
+  assert.equal(timers.at(-1).ms, 2 * 60 * 1000, 'the sentinel is scheduled on attach');
+  await t.look(); // first look: remembers what's there, reads nothing
+  assert.equal(sent.filter((e) => e.type === 'dnd_say').length, 0);
+  assert.equal(t.status().watching, false, 'an old log does not wake it');
+
+  clock.add(60 * 1000);
+  state.log.push({ id: 'p1', k: 'player', who: 'Rumble', text: 'I knock on the tower door', at: clock.now() });
+  state.log.push({ id: 'd1', k: 'dm', text: 'The door creaks open.', at: clock.now() + 2000 });
+  clock.add(60 * 1000);
+  await t.look();
+  assert.deepEqual(sent.filter((e) => e.type === 'dnd_say').map((e) => [e.kind, e.text]), [['dm', 'The door creaks open.']]);
+  assert.equal(t.status().watching, true, 'a move typed on the TV wakes the narrator');
+  t.stop(); done();
+});
+
+test('narrator: the sentinel never reads a line from before its previous look', async () => {
+  const state = { ...STATE, log: [] };
+  const { t, clock, sent, done } = clockedTable(state);
+  await t.look(); // primes, empty log
+  clock.add(2 * 60 * 1000);
+  await t.look(); // nothing new
+  // A line that lands in the log stamped before that look (a slow turn saved late) stays unread.
+  state.log.push({ id: 'late', k: 'dm', text: 'An answer from before.', at: clock.now() - 3 * 60 * 1000 });
+  clock.add(2 * 60 * 1000);
+  await t.look();
+  assert.equal(sent.filter((e) => e.type === 'dnd_say').length, 0);
+  assert.equal(t.status().watching, false);
+  t.stop(); done();
+});
+
+test('narrator: every new line, from any source, keeps it watching another 20 minutes (12/12 session 2)', async () => {
+  const state = { ...STATE, log: [] };
+  const { t, clock, sent, done } = clockedTable(state);
+  await t.poll(); // primes
+  t.nudge(); // she relayed a move
+  for (let i = 1; i <= 4; i++) { // 4 TV moves, 15 minutes apart: well past the 20 minutes after her relay
+    clock.add(15 * 60 * 1000);
+    state.log.push({ id: 'dm' + i, k: 'dm', text: `Answer ${i}.`, at: clock.now() });
+    assert.equal(t.status().watching, true, `still watching at move ${i}`);
+    await t.poll();
+  }
+  assert.deepEqual(sent.filter((e) => e.kind === 'dm').map((e) => e.text), ['Answer 1.', 'Answer 2.', 'Answer 3.', 'Answer 4.']);
+  clock.add(19 * 60 * 1000);
+  assert.equal(t.status().watching, true);
+  clock.add(2 * 60 * 1000);
+  assert.equal(t.status().watching, false, 'and it stops 20 quiet minutes after the last line');
+  t.stop(); done();
+});
+
+test('narrator: the sentinel gap is set by DND_SENTINEL_MS (0 = off, never under 30 s); stop() ends it', async () => {
+  const { sentinelMs, SENTINEL_MS } = await import('../server/dnd-table.js');
+  assert.equal(sentinelMs({}), SENTINEL_MS);
+  assert.equal(sentinelMs({ DND_SENTINEL_MS: '0' }), 0);
+  assert.equal(sentinelMs({ DND_SENTINEL_MS: '5000' }), 30000);
+  assert.equal(sentinelMs({ DND_SENTINEL_MS: '300000' }), 300000);
+  assert.equal(sentinelMs({ DND_SENTINEL_MS: 'soon' }), SENTINEL_MS);
+  const off = clockedTable({ ...STATE, log: [] }, { sentinel: 0 });
+  assert.equal(off.timers.length, 0, 'no sentinel when it is off');
+  off.done();
+  const on = clockedTable({ ...STATE, log: [] });
+  const n = on.timers.length;
+  on.t.stop();
+  await on.timers.at(-1).fn(); // a look already queued runs once and schedules nothing more
+  assert.equal(on.timers.length, n);
+  on.done();
+});

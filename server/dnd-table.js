@@ -10,7 +10,11 @@
 // her something that isn't the game ("what's the weather"), ends it. It ends by itself after 45 quiet minutes.
 //
 // The worker key is read here, from the git-ignored .worker-key, for each request. It is never logged and never sent
-// to a page. Polling runs only while it's needed: table mode on, or the Oracle just ran dnd-act (a 20-minute window).
+// to a page. Polling runs fast only while it's needed: table mode on, or the Oracle just ran dnd-act (a 20-minute
+// window). Every new line in the game log, from any source, stretches that window (12/13: on 12/12 the game went on
+// from the TV chat box and mic and the narrator stopped 20 minutes after her last relay). When nothing is going on, a
+// sentinel looks once every 2 minutes (DND_SENTINEL_MS, 0 = off; ~720 requests a day) so a game started from the TV
+// wakes the narrator too. It reads only lines newer than its previous look, never older ones.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +28,15 @@ export const SLOW_MS = 5000;            // at the table but quiet (GET /dnd/stat
 export const FAST_FOR_MS = 3 * 60 * 1000;
 export const NUDGE_FOR_MS = 20 * 60 * 1000;
 export const TABLE_IDLE_MS = 45 * 60 * 1000;
+export const SENTINEL_MS = 2 * 60 * 1000; // the quiet-time look for a game started from the TV
+/** DND_SENTINEL_MS overrides the sentinel's gap; 0 turns it off. Never faster than 30 s (Cloudflare request budget). */
+export function sentinelMs(env = process.env) {
+  const raw = env.DND_SENTINEL_MS;
+  if (raw == null || raw === '') return SENTINEL_MS;
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v < 0) return SENTINEL_MS;
+  return v === 0 ? 0 : Math.max(30000, v);
+}
 const SEEN_KEEP = 400;                  // the log keeps 200 lines; twice that is plenty
 
 /** Where the key may live: the D&D worktree first, then the app repo. WOLF_HALL_WORKER_KEY overrides both. */
@@ -97,7 +110,8 @@ export function toSpeech(fresh, { maxRolls = 3 } = {}) {
 export const dmVoice = () => process.env.DND_DM_VOICE || DM_VOICE;
 
 export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => readKey(), file = path.join(DATA_DIR, 'dnd', 'narrator.json'),
-  now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms).unref?.() ?? null, clearTimer = (t) => clearTimeout(t), log = console } = {}) {
+  now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms).unref?.() ?? null, clearTimer = (t) => clearTimeout(t), log = console,
+  sentinel = sentinelMs() } = {}) {
   let broadcast = () => {};
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run */ }
@@ -105,7 +119,8 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
   let on = !!saved.table?.on && now() - (Number(saved.table.at) || 0) < TABLE_IDLE_MS;
   let lastActivity = on ? Number(saved.table.at) || now() : 0;
   let watchFrom = on ? now() - 2 * 60 * 1000 : 0;
-  let fastUntil = 0, nudgedUntil = 0, timer = null, polling = false, failures = 0, started = false;
+  let fastUntil = 0, nudgedUntil = 0, timer = null, polling = false, failures = 0, started = false, stopped = false;
+  let lastLook = 0; // when the sentinel last looked (its next look reads only lines newer than this)
   let heroes = [];
   let chain = Promise.resolve(), pending = 0, busy = false;
 
@@ -133,9 +148,25 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
   function schedule(ms) {
     if (timer) clearTimer(timer);
     timer = null;
-    if (!active()) return;
+    if (stopped) return;
+    if (!active()) {
+      if (!started || !sentinel) return;
+      timer = setTimer(() => { timer = null; look().finally(() => schedule()); }, sentinel * (failures >= 3 ? 3 : 1));
+      return;
+    }
+    lastLook = 0;
     const wait = ms ?? (now() < fastUntil ? FAST_MS : SLOW_MS) * (failures >= 3 ? 3 : 1);
     timer = setTimer(() => { timer = null; poll().finally(() => schedule()); }, wait);
+  }
+
+  /** The sentinel's quiet-time look: anything new since its previous look (a move from the TV) wakes the narrator and
+   *  is spoken; anything older stays unread. Returns the speech items sent (for tests). */
+  async function look() {
+    if (active()) return poll();
+    const t = now();
+    watchFrom = lastLook || t - (sentinel || SENTINEL_MS);
+    lastLook = t;
+    return poll();
   }
 
   /** Speak the new lines in a game state (from GET /dnd/state or a POST /dnd/act reply). Returns the speech items sent. */
@@ -144,7 +175,8 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
     if (h.length) heroes = h;
     const r = takeNew(state?.log, mem, { since: watchFrom });
     mem = r.mem;
-    if (r.fresh.length) { lastActivity = now(); fastUntil = Math.max(fastUntil, now() + FAST_FOR_MS); }
+    // Any new line (a move typed or said on the TV, a roll, the DM) keeps the narrator watching for another 20 minutes.
+    if (r.fresh.length) { lastActivity = now(); fastUntil = Math.max(fastUntil, now() + FAST_FOR_MS); nudgedUntil = Math.max(nudgedUntil, now() + NUDGE_FOR_MS); }
     const items = toSpeech(r.fresh);
     for (const it of items) {
       broadcast(it.kind === 'dm' ? { type: 'dnd_say', kind: 'dm', id: it.id, text: it.text, voice: dmVoice(), speed: DM_SPEED } : { type: 'dnd_say', kind: 'roll', text: it.text });
@@ -221,12 +253,13 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
 
   return {
     /** Give it the Oracle page's broadcast and start (polls only while table mode is on or after a nudge). */
-    attach(fn) { broadcast = fn || (() => {}); if (!started) { started = true; if (on) { fastUntil = now() + FAST_FOR_MS; schedule(0); } } },
+    attach(fn) { broadcast = fn || (() => {}); if (!started) { started = true; if (on) { fastUntil = now() + FAST_FOR_MS; schedule(0); } else schedule(); } },
     /** The Oracle just ran dnd-act: watch the game for a while so the DM's answer is spoken. */
-    nudge() { if (!active()) watchFrom = now() - 60 * 1000; nudgedUntil = now() + NUDGE_FOR_MS; fastUntil = now() + FAST_FOR_MS; if (!timer && !polling) schedule(FAST_MS); },
+    nudge() { const was = active(); if (!was) watchFrom = now() - 60 * 1000; nudgedUntil = now() + NUDGE_FOR_MS; fastUntil = now() + FAST_FOR_MS; if ((!timer || !was) && !polling) schedule(FAST_MS); },
     status() { return { on, busy, heroes: heroNames(), watching: active(), lastSeen: mem.lastId || null }; },
     setTable,
     poll,
+    look,
     /**
      * Horace's words, before Claude sees them. Returns:
      *   { handled: true }               table mode took it (turned on or off, or sent to the DM)
@@ -252,7 +285,7 @@ export function createDndTable({ fetchImpl = (...a) => fetch(...a), key = () => 
     },
     /** For tests: wait until queued moves are done. */
     idle() { return chain; },
-    stop() { if (timer) clearTimer(timer); timer = null; nudgedUntil = 0; },
+    stop() { stopped = true; if (timer) clearTimer(timer); timer = null; nudgedUntil = 0; },
   };
 }
 
