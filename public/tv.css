@@ -84,3 +84,23 @@
   body.full .date, body.full .wx, body.full footer { display: none; }
   .login form { font-size: 1.4vw; color: var(--g); display: grid; gap: 1.5vh; width: 40vw; }
   .login input, .login button { font: inherit; padding: 1vh 1vw; background: #001a0c; color: #fff; border: 1px solid var(--g2); border-radius: .5vw; }
+
+/* 12/13 Christmas mode (body.festive, only while Girls are here is on in December): a string of lights along the top,
+   gentle snow and a warmer card. CSS only, no assets. Still for anyone who prefers reduced motion. */
+#snow, #lights { display: none; pointer-events: none; }
+body.festive #rain { opacity: .12; }
+body.festive #snow { display: block; position: fixed; inset: 0; z-index: 1; opacity: .7;
+  background-image: radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 51%), radial-gradient(3px 3px at 120px 80px, #fff 50%, transparent 51%),
+    radial-gradient(2px 2px at 200px 160px, #eef 50%, transparent 51%), radial-gradient(4px 4px at 60px 210px, #fff 50%, transparent 51%);
+  background-size: 260px 260px; animation: tvsnow 22s linear infinite; }
+@keyframes tvsnow { from { background-position: 0 0; } to { background-position: 60px 260px; } }
+body.festive #lights { display: block; position: fixed; top: 0; left: 0; right: 0; height: 2.2vh; z-index: 2;
+  background: radial-gradient(circle at 50% 70%, #ff4d4d 0 32%, transparent 36%) 0 0 / 6vw 100%,
+    radial-gradient(circle at 50% 70%, #3dff7a 0 32%, transparent 36%) 2vw 0 / 6vw 100%,
+    radial-gradient(circle at 50% 70%, #ffd36b 0 32%, transparent 36%) 4vw 0 / 6vw 100%;
+  background-repeat: repeat-x; filter: drop-shadow(0 0 .6vw rgba(255,211,107,.8)); animation: tvtwinkle 2.4s ease-in-out infinite alternate; }
+@keyframes tvtwinkle { from { opacity: .65; } to { opacity: 1; } }
+body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.10) inset; }
+.xmas .names { font-size: 5vw; color: var(--gold); font-weight: 300; letter-spacing: .04em; margin-bottom: 2vh; }
+.xmas .orn { font-size: 3.4vw; margin-top: 3vh; letter-spacing: .6vw; }
+@media (prefers-reduced-motion: reduce) { body.festive #snow, body.festive #lights { animation: none; } }

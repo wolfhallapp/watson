@@ -158,7 +158,7 @@ test('card order: his order is kept, unknown keys dropped, cards he never placed
   const L = library();
   setOrder({ file: L.file, order: ['info:verse3', 'sports', ...DEFAULT_ORDER.filter((k) => k !== 'verse3' && k !== 'sports')], inv: inventory(L.dirs), now: NOW });
   const saved = readControl(L.file).data.cardOrder;
-  assert.deepEqual(saved.slice(0, 3), ['verse3', 'sports', 'house']);
+  assert.deepEqual(saved.slice(0, 3), ['verse3', 'sports', 'christmas']); // 12/13: Christmas mode's card is first by default
   assert.throws(() => setOrder({ file: L.file, order: 'x', inv: inventory(L.dirs) }), /order/);
 });
 

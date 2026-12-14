@@ -114,6 +114,7 @@ import { buildDeck, mixIn, esc, withBackdrop } from './tv-deck.js';
   window.__tvMixIn = mixIn;
   function render(s) {
     last = s;
+    document.body.classList.toggle('festive', !!s.christmas); // 12/13 Christmas mode: lights and snow (tv.css)
     $('wx').textContent = s.weather || '';
     $('wk').textContent = (s.week || '').replace(/^Weather:\s*/i, '');
     deck = buildDeck(s, { token, pass, now: simNow() });

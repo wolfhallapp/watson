@@ -44,6 +44,18 @@ export function countdowns(now = new Date(), n = 5) {
     .sort((a, b) => a.days - b.days).slice(0, n);
 }
 
+// Christmas mode (Horace 12/13): while "Girls are here" is on in December, the deck opens with a Christmas card for
+// Tatiyana and Katana and the page puts on its lights and snow. Family-friendly only: their names and a countdown, never
+// money, gifts or anything private. `here` is GET /kid/here's { on }. Off, or not December: null (today's TV).
+export const GIRLS = ['Tatiyana', 'Katana'];
+export function christmasMode(now = new Date(), here = null) {
+  if (!here || here.on !== true || now.getMonth() !== 11) return null;
+  const today = new Date(now.getFullYear(), 11, now.getDate()), xmas = new Date(now.getFullYear(), 11, 25);
+  const days = Math.round((xmas - today) / 86400000);
+  const line = days > 1 ? days + ' sleeps until Christmas' : days === 1 ? 'Christmas is tomorrow!' : days === 0 ? 'Merry Christmas!' : 'Happy holidays! New Year\'s is almost here';
+  return { names: GIRLS.slice(), days: Math.max(0, days), line, after: days < 0 };
+}
+
 // The church week (Horace 11/23). day: 0 = Sunday.
 export const CHURCH_WEEK = [
   { day: 0, time: '9:30 AM', what: 'Bible study' }, { day: 0, time: '10:30 AM', what: 'Sunday service (leave by 8:30)' },
@@ -302,7 +314,7 @@ const INFO_FIELDS = {
   forecast: (s) => { s.forecast = null; }, sky: (s) => { s.sky = null; }, school: (s) => { s.school = null; }, space: (s) => { s.space = null; },
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
-  kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; },
+  kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -311,12 +323,14 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space] = await Promise.all([
+  const [wx, day, away, school, space, here] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
     cached('school', 60 * 60000, async () => { const r = await get('/school'); const d = JSON.parse(r.body); return schoolCard(d, now); }),
     sources === false ? null : cached('space', 6 * 3600000, async () => spacePicture()),
+    // Girls are here (12/13): only asked in December, and a failed read just leaves Christmas mode off.
+    now.getMonth() === 11 ? cached('girlshere', 5 * 60000, async () => { const r = await get('/kid/here'); const d = JSON.parse(r.body); return d.ok ? d.here : null; }) : null,
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -332,6 +346,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     today: publicLines(day?.today?.lines).filter((t) => !/^weather/i.test(t)).filter((t) => !/^care jobs/i.test(t)),
     weekLines,
     trip: tripPanel(away),
+    christmas: christmasMode(now, here),
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),

@@ -7,6 +7,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&am
 
 // The information cards, in the TV's own order (the default). Verses and facts are separate cards spread through the deck.
 export const INFO_CARDS = [
+  { key: 'christmas', label: 'Christmas with the girls' },
   { key: 'house', label: 'Around the house' },
   { key: 'trip', label: 'Road trip countdown' },
   { key: 'verse1', label: 'A word for today (verse 1)' },
@@ -66,6 +67,14 @@ export function take(list, start, n) { return list.length ? Array.from({ length:
 export function infoCards(s, { token = '', now = new Date() } = {}) {
   const by = {};
   const add = (key, html) => { (by[key] = by[key] || []).push(html); };
+  // 12/13 Christmas mode: only while Girls are here is on in December (GET /tv/state leaves s.christmas out otherwise).
+  if (s.christmas) {
+    const x = s.christmas;
+    add('christmas', '<h2>Christmas at Wolf Hall</h2><div class="xmas"><div class="names">' + (x.names || []).map(esc).join(' &amp; ') + '</div>'
+      + (x.after || x.days === 0 ? '<div class="big">🎄 ' + esc(x.line) + '</div>'
+        : '<div class="trip"><span class="n">' + esc(x.days) + '</span> <span class="big">' + (x.days === 1 ? 'sleep until Christmas' : 'sleeps until Christmas') + '</span></div>')
+      + '<div class="orn" aria-hidden="true">🎄 ⭐ 🎁 ❄️ 🦌 ⛄</div></div>');
+  }
   const today = (s.today || []).concat(s.weekLines || []).slice(0, 6);
   if (today.length) add('house', '<h2>Around the house</h2><ul class="lines">' + today.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
   if (s.trip) {
