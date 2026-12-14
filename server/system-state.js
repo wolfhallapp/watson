@@ -6,6 +6,7 @@
 // one "🧭 System" line of the briefing. Nothing here writes anywhere except those two files.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR, ROOT, config } from './config.js';
@@ -29,6 +30,20 @@ export const AGENTS = [
   ['routine-history.jsonl', 'the morning routines'],
   ['appwalk-history.jsonl', 'the app walk'],
 ];
+
+/** The two Claude memory folders that must stay identical (Horace 12/13): the Wolf Hall sessions' and the Windows ones'. */
+export const MEMORY_DIRS = [
+  path.join(os.homedir(), '.claude/projects/-home-horacehall-projects-wolf-hall-app/memory'),
+  path.join(os.homedir(), '.claude/projects/-mnt-c-Windows/memory'),
+];
+
+/** Compare the two memory folders (top-level .md files): files only in one, and files whose text differs. Read-only. */
+export function memoryDrift([a, b] = MEMORY_DIRS) {
+  const list = (d) => fs.readdirSync(d).filter((f) => f.endsWith('.md')).sort();
+  const fa = list(a), fb = list(b), sb = new Set(fb), sa = new Set(fa);
+  const differ = fa.filter((f) => sb.has(f) && fs.readFileSync(path.join(a, f), 'utf8') !== fs.readFileSync(path.join(b, f), 'utf8'));
+  return { files: fa.length, onlyA: fa.filter((f) => !sb.has(f)), onlyB: fb.filter((f) => !sa.has(f)), differ };
+}
 
 /** The last lines of a jsonl file, parsed (bad lines skipped). Reads only the tail, so big files stay cheap. */
 export function tailJsonl(file, n = 40, bytes = 64 * 1024) {
@@ -96,7 +111,7 @@ export async function wolfHallTests(dir = config.projectDir, { perTest = 90000 }
 }
 
 /** Everything, gathered. A source that fails is noted, never fatal. `tests` false skips the slow test run. */
-export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR } = {}) {
+export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR, memoryDirs = MEMORY_DIRS } = {}) {
   const out = { at: now.toISOString(), day: centralDay(now), agents: [], problems: [] };
   for (const [file, name] of AGENTS) {
     const p = path.join(dataDir, file);
@@ -124,6 +139,7 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   if (tests) { try { wh.tests = await wolfHallTests(); } catch (e) { out.problems.push(`tests: ${e.message}`); } }
   out.wolfHall = wh;
   out.oracle = { repo: await repoState(ROOT) };
+  try { out.memory = memoryDrift(memoryDirs); } catch (e) { out.problems.push(`memory folders: ${e.message}`); }
   return out;
 }
 
@@ -146,6 +162,11 @@ export function attention(s) {
     if (!r || r.error) continue;
     if (r.changed) out.push(`The ${label} repo has ${r.changed} uncommitted file${r.changed === 1 ? '' : 's'} on ${r.branch}.`);
     if (r.ahead) out.push(`The ${label} repo is ${r.ahead} commit${r.ahead === 1 ? '' : 's'} ahead of GitHub (waiting for "free your mind").`);
+  }
+  const m = s.memory;
+  if (m) {
+    const n = m.onlyA.length + m.onlyB.length + m.differ.length;
+    if (n) out.push(`The two Claude memory folders have drifted (${n} file${n === 1 ? '' : 's'}: ${[...m.differ, ...m.onlyA, ...m.onlyB].slice(0, 5).join(', ')}${n > 5 ? ' …' : ''}); every session should see the same notes.`);
   }
   for (const p of s.problems || []) out.push(`Couldn't check: ${p}.`);
   return out;
@@ -176,6 +197,8 @@ export function renderSystemState(s) {
   L.push('', '## Wolf Hall', `- Live ${wh.liveVersion || '?'} · repo ${wh.repoVersion || '?'}`, `- Repo: ${rr(wh.repo)}`,
     `- Tests: ${wh.tests ? `${wh.tests.ran - wh.tests.failed.length} of ${wh.tests.ran} pass` : 'not run this time'}`);
   L.push('', '## The Oracle', `- Repo: ${rr(s.oracle?.repo)}`);
+  const m = s.memory;
+  if (m) L.push(`- Memory folders: ${m.onlyA.length + m.onlyB.length + m.differ.length ? `drifted (differ: ${m.differ.join(', ') || 'none'}; only Wolf Hall side: ${m.onlyA.join(', ') || 'none'}; only Windows side: ${m.onlyB.join(', ') || 'none'})` : `in sync (${m.files} files)`}`);
   return L.join('\n');
 }
 

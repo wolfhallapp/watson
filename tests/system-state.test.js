@@ -50,3 +50,20 @@ test('live newer than the repo is called out as a hazard', () => {
   assert.match(a[0], /NEWER than the repo/);
   assert.equal(systemLine({ agents: [], wolfHall: {}, oracle: {}, problems: [] }), '🧭 System: all quiet, nothing waiting on you.');
 });
+
+test('memoryDrift and attention: flags files that differ or exist on one side only', async () => {
+  const { memoryDrift, renderSystemState } = await import('../server/system-state.js');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memdrift-'));
+  const a = path.join(root, 'a'), b = path.join(root, 'b'); fs.mkdirSync(a); fs.mkdirSync(b);
+  for (const d of [a, b]) { fs.writeFileSync(path.join(d, 'MEMORY.md'), '- x\n'); fs.writeFileSync(path.join(d, 'same.md'), 'same'); }
+  assert.deepEqual(memoryDrift([a, b]), { files: 2, onlyA: [], onlyB: [], differ: [] });
+  fs.writeFileSync(path.join(b, 'MEMORY.md'), '- x\n- y\n'); fs.writeFileSync(path.join(a, 'new.md'), 'n'); fs.writeFileSync(path.join(b, 'notes.txt'), 'ignored');
+  const m = memoryDrift([a, b]);
+  assert.deepEqual(m, { files: 3, onlyA: ['new.md'], onlyB: [], differ: ['MEMORY.md'] });
+  const s = { at: '2026-12-14T08:00:00Z', agents: [], memory: m, problems: [] };
+  assert.match(attention(s)[0], /memory folders have drifted \(2 files: MEMORY\.md, new\.md\)/);
+  assert.match(renderSystemState(s), /Memory folders: drifted/);
+  assert.equal(attention({ agents: [], memory: { files: 3, onlyA: [], onlyB: [], differ: [] }, problems: [] }).length, 0);
+  fs.rmSync(root, { recursive: true, force: true });
+});
