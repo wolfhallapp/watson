@@ -195,7 +195,7 @@ export function lineDelay(now, lastActivityMs) {
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(now));
   // 11/24: slower than first shipped; Notion rate-limited the whole app (sign-in included) when every helper polled fast.
   // 12/14 (Horace: "fix the timing"): a question waited up to 45 s just to be seen. Since v531 a poll is ONE Notion
-  // query, so 10 s idle is about 0.1 a second against Notion's 3; a 429 still backs off 2 minutes (startLine).
+  // query, so 10 s idle is about 0.1 a second against Notion's 3; a 429 backs off 20 s (startLine; 2 minutes made his phone wait, 12/14).
   if (now.getTime() - lastActivityMs < 15 * 60000) return 4000;
   if (h >= 4 && h < 9) return 6000;
   return 10000;
@@ -209,7 +209,7 @@ export function startLine({ agents } = {}) {
     let wait = null;
     try { if (await processLine({ agents })) last = Date.now(); } // an answer just went out: stay quick for the next question
     catch (e) {
-      if (/429|rate.?limit/i.test(e.message)) { wait = 120000; console.warn('[line] Notion is rate-limiting: waiting 2 minutes'); }
+      if (/429|rate.?limit/i.test(e.message)) { wait = 20000; console.warn('[line] Notion is rate-limiting: waiting 20 seconds'); }
       else if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[line]', e.message);
     }
     setTimeout(tick, wait || lineDelay(new Date(), last));
