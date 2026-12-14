@@ -471,6 +471,9 @@ export class WatsonAgent {
     this.q = q;
     this.#consume(q).catch((err) => {
       console.error(`[${this.p.key}] agent error:`, err);
+      // A saved conversation that no longer exists on this PC (12/14: Morpheus failed Horace's phone question after a
+      // restart): forget it, so the next question starts a fresh conversation instead of failing the same way forever.
+      if (/No conversation found/i.test(String(err?.message || err))) this.#forgetLostSession();
       this.send({ type: 'error', message: `${this.p.label}'s agent stopped: ${err.message}` });
       if (this.p.helperWatch?.sessionGone('my conversation crashed, which ends every helper it started')) this.send({ type: 'helpers' });
     }).finally(() => {
@@ -533,6 +536,7 @@ export class WatsonAgent {
           const why = m.subtype === 'error_max_budget_usd' ? 'it hit the spending limit' : (m.errors?.join('; ') || m.result || m.subtype);
           this.send({ type: 'error', message: `That request didn't finish: ${why}`, origin: this.origin });
           if (CONNECTION_ERROR.test(String(why))) this.#explainConnection();
+          if (/No conversation found/i.test(String(why))) this.#forgetLostSession();
         }
         this.send({ type: 'done', ok, costUsd: m.total_cost_usd, ms: m.duration_ms, turns: m.num_turns });
         const timing = this.first.finished();
@@ -655,6 +659,13 @@ export class WatsonAgent {
     return '[Oracle system note, not from Horace: your previous conversation grew too long, so this is a fresh one. '
       + 'Your memory files are unchanged. The last few exchanges were:\n' + (recent.join('\n') || '(none)')
       + '\nAnything older is not in this conversation; if Horace refers to it, ask him or check the files.]';
+  }
+
+  #forgetLostSession() {
+    if (!this.sessionId) return;
+    console.log(`  ${this.p.label}: saved conversation ${this.sessionId} is gone; the next question starts fresh.`);
+    this.sessionId = null;
+    state.set({ [this.p.sessionKey]: null, [tokensKey(this.p)]: 0 });
   }
 
   /** Stop whatever the Oracle is doing right now (the session stays). */

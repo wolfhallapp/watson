@@ -170,7 +170,11 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
       if (chat.person === 'Horace') {
         const a = agents?.[chat.agent];
         if (!a) throw new Error(`no ${chat.agent} on this PC`);
-        answer = await live(a, horaceAsk(chat));
+        // A lost saved conversation clears itself (agent.js), so one retry starts fresh instead of failing him (12/14).
+        answer = await live(a, horaceAsk(chat)).catch((e) => {
+          if (/No conversation found/i.test(e.message)) return live(a, horaceAsk(chat));
+          throw e;
+        });
       } else answer = await taylor(chat, ctx);
       await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
       done++;
