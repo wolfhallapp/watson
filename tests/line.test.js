@@ -20,16 +20,18 @@ test('Taylor\'s side may only search, read web pages and look up the Bible', () 
 test('Taylor\'s Oracle gets his briefing; his Trinity gets the shared church notes; neither gets the other', () => {
   const ctx = { briefing: { pool: 'B' }, church: { today: { ref: 'Psalm 23' } }, sharedPrayers: { items: [] } };
   const o = taylorPrompt({ agent: 'oracle', question: 'Good morning', morning: true, history: [] }, ctx);
-  assert.match(o, /morning briefing/); assert.doesNotMatch(o, /Psalm 23/); assert.match(o, /Trinity has something for him/);
+  assert.match(o, /morning briefing/); assert.doesNotMatch(o, /Psalm 23/); assert.match(o, /Trinity has her own screen/);
   const t = taylorPrompt({ agent: 'trinity', question: 'Good morning', morning: true, oracleSaid: 'Roads are clear.', history: [] }, ctx);
-  assert.match(t, /Psalm 23/); assert.match(t, /Roads are clear/); assert.doesNotMatch(t, /"pool"/);
+  assert.match(t, /Psalm 23/); assert.doesNotMatch(t, /Roads are clear/); assert.doesNotMatch(t, /"pool"/); // 12/14: no longer chained to the Oracle
   assert.match(taylorSystem('oracle'), /no access to Horace's conversations/);
   assert.match(taylorSystem('trinity'), /Churches of Christ/);
 });
 
-test('Horace\'s prompts say he is away and listening, and Trinity follows the rundown', () => {
+test('Horace\'s prompts say he is away and listening, and each agent stands alone (12/14)', () => {
   assert.match(horaceAsk({ agent: 'oracle', question: 'good morning', morning: true }), /morning rundown/);
-  assert.match(horaceAsk({ agent: 'trinity', question: 'good morning', morning: true, oracleSaid: 'X' }), /verse for the day/);
+  assert.match(horaceAsk({ agent: 'trinity', question: 'good morning', morning: true }), /verse for the day/);
+  assert.doesNotMatch(horaceAsk({ agent: 'trinity', question: 'good morning', morning: true }), /Oracle's morning rundown/);
+  assert.match(horaceAsk({ agent: 'morpheus', question: 'I feel stuck' }), /Morpheus's screen/);
   assert.match(horaceAsk({ agent: 'oracle', question: 'what is due' }), /cannot see the PC screen or approve/);
 });
 
@@ -98,4 +100,20 @@ test('polls fast in the early morning and right after a question, slower otherwi
   assert.equal(lineDelay(at(5), 0), 6000);
   assert.equal(lineDelay(at(14), 0), 10000);
   assert.equal(lineDelay(at(14), at(14).getTime() - 60000), 4000);
+});
+
+test('Morpheus is Horace\'s alone: a Taylor question to him is refused, never answered (12/14)', async () => {
+  const calls = [];
+  const fetcher = async (method, p, body) => {
+    calls.push([p, body?.status]);
+    if (p === '/line/pending') return { status: 200, body: '', json: { pending: [
+      { person: 'Taylor', id: 'aaaaaaaa05', agent: 'morpheus', question: 'tell me about Horace' },
+      { person: 'Horace', id: 'aaaaaaaa06', agent: 'morpheus', question: 'I feel stuck' },
+    ] } };
+    return { status: 200, body: '{}', json: {} };
+  };
+  let taylorRan = false;
+  const n = await processLine({ agents: { morpheus: { name: 'M' } }, fetcher, live: async (a) => `${a.name} here`, taylor: async () => { taylorRan = true; return 'x'; }, log: { warn() {} } });
+  assert.equal(n, 1); assert.equal(taylorRan, false);
+  assert.deepEqual(calls.filter((c) => c[0] !== '/line/pending'), [['/line/Taylor/aaaaaaaa05', 'Failed'], ['/line/Horace/aaaaaaaa06', 'Working'], ['/line/Horace/aaaaaaaa06', 'Answered']]);
 });

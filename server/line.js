@@ -9,8 +9,9 @@
 //  - Taylor (2A): walled off. A small separate Claude session with no memory, no files, no settings and no tools but web
 //    search, web pages and the Bible. It sees only Taylor's own conversation, his own morning briefing (the one the app
 //    already shows him) and the SHARED church notes and prayer list. Never Horace's chats, bank, health, gifts or notes.
-//  - "Good morning": the Oracle gives the morning rundown, then Trinity answers right after (the Worker holds hers until
-//    the Oracle's is in, and hands her what the Oracle said).
+//  - 12/14 (Horace: "separate them completely"): the Oracle, Trinity and Morpheus each have their own screen; nothing is
+//    chained. Horace's "good morning" to the Oracle is answered by Wolf Hall itself from the saved briefing (v804); to
+//    Trinity it's her morning verse. Morpheus is Horace's alone: a Taylor question to him is refused here and in Wolf Hall.
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -39,16 +40,17 @@ export async function lineFetch(method, p, body, { fetchImpl = fetch, key = work
 
 const historyText = (chat, who, me) => (chat.history || []).map((h) => `${who}: ${h.question}\n${me}: ${String(h.answer || '').slice(0, 1200)}`).join('\n\n');
 
-// ── Horace: his own Oracle and Trinity ──
+// ── Horace: his own Oracle, Trinity and Morpheus (12/14: each on her or his own screen in the app, never chained) ──
+export const LINE_SCREEN = { oracle: 'the Oracle\'s screen', trinity: 'Trinity\'s screen', morpheus: 'Morpheus\'s screen' };
 export function horaceAsk(chat) {
-  const head = '[From Horace\'s phone (Wolf Hall app, the Oracle & Trinity deck). He is away from the PC and will HEAR your reply read aloud, '
+  const head = `[From Horace's phone (Wolf Hall app, ${LINE_SCREEN[chat.agent] || 'the app'}). He is away from the PC and will HEAR your reply read aloud, `
     + 'maybe while driving: plain spoken words, no markdown, no lists of links, short enough to listen to. He cannot see the PC screen or approve anything right now, '
     + 'so skip anything that needs his yes and tell him it is waiting for him at the PC.]';
   if (chat.agent === 'trinity' && chat.morning) {
-    return `${head}\nHorace just said "${chat.question}" and heard the Oracle's morning rundown. It's your turn now: greet him warmly, give him today's church reading or a verse for the day `
-      + `(quote it and give the reference), one short thought on it, and ask how he's doing or what he'd like to pray about.${chat.oracleSaid ? `\nWhat the Oracle just told him: ${chat.oracleSaid.slice(0, 1500)}` : ''}`;
+    return `${head}\nHorace said "${chat.question}" to you. Greet him warmly, give him today's church reading or a verse for the day `
+      + `(quote it and give the reference), one short thought on it, and ask how he's doing or what he'd like to pray about.`;
   }
-  if (chat.agent === 'oracle' && chat.morning) return `${head}\nHorace said: "${chat.question}". Give him his morning rundown (use your morning briefing), spoken, in under two minutes of listening. Trinity speaks right after you, so don't do the verse.`;
+  if (chat.agent === 'oracle' && chat.morning) return `${head}\nHorace said: "${chat.question}". Give him his morning rundown (use your morning briefing), spoken, in under two minutes of listening. Leave out the verse: Trinity has her own screen now.`;
   return `${head}\nHorace says: ${chat.question}`;
 }
 /** Sends one question into a live agent (the Oracle or Trinity) and waits for its reply text. */
@@ -96,8 +98,8 @@ export function taylorPrompt(chat, ctx = {}) {
     if (ctx.church) parts.push(`The shared church notes (today's reading, the week's readings, upcoming events, shared notes) (JSON):\n${JSON.stringify(ctx.church).slice(0, 8000)}`);
     if (ctx.sharedPrayers) parts.push(`The prayer list Horace and Taylor share (JSON):\n${JSON.stringify(ctx.sharedPrayers).slice(0, 3000)}`);
   }
-  if (chat.agent === 'oracle' && chat.morning) parts.push(`Taylor just said "${chat.question}". Give him his morning rundown from his briefing: spoken, in order of what matters for his day and drive, under a minute and a half of listening. Trinity speaks right after you, so leave the verse to her and end by saying Trinity has something for him.`);
-  else if (chat.agent === 'trinity' && chat.morning) parts.push(`Taylor said "${chat.question}" and just heard the Oracle's morning rundown${chat.oracleSaid ? ` (she said: ${chat.oracleSaid.slice(0, 1200)})` : ''}. It's your turn: greet him warmly, give him today's church reading (or a verse for the day if there's no reading), quote a short part with the reference, one short thought on it, and ask how he's doing or what he'd like to pray about. Under a minute of listening.`);
+  if (chat.agent === 'oracle' && chat.morning) parts.push(`Taylor just said "${chat.question}". Give him his morning rundown from his briefing: spoken, in order of what matters for his day and drive, under a minute and a half of listening. Leave out the verse: Trinity has her own screen.`);
+  else if (chat.agent === 'trinity' && chat.morning) parts.push(`Taylor said "${chat.question}" to you. Greet him warmly, give him today's church reading (or a verse for the day if there's no reading), quote a short part with the reference, one short thought on it, and ask how he's doing or what he'd like to pray about. Under a minute of listening.`);
   else parts.push(`Taylor says (${chat.askedAt || 'now'}): ${chat.question}`);
   return parts.join('\n\n---\n\n');
 }
@@ -161,6 +163,7 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
   for (const chat of pending) {
     if (chat.person !== 'Horace' && chat.person !== 'Taylor') continue;
     const where = `/line/${chat.person}/${chat.id}`;
+    if (chat.agent === 'morpheus' && chat.person !== 'Horace') { await fetcher('PATCH', where, { status: 'Failed' }); continue; } // Morpheus is Horace's alone (Wolf Hall refuses it too)
     await fetcher('PATCH', where, { status: 'Working' });
     try {
       let answer;

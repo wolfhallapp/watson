@@ -813,7 +813,7 @@ startCameraCard(); // 12/2: the Wolf Hall Cameras card (Horace only): status, ar
 startBlinkPrune(); // 12/1: Blink pictures older than 7 days go, on start and daily
 startWorkshopHelper(); // Wolf Hall v248: answers House Projects questions from the app (its own locked-down session)
 startPersephoneBooks(); // Wolf Hall v378: Persephone's books on the Gambling screen, every 6 hours (code only, no AI)
-startLine({ agents: { oracle: agent, trinity } }); // Wolf Hall v376: the Oracle & Trinity deck (Horace: the real ones; Taylor: walled off)
+startLine({ agents: { oracle: agent, trinity, morpheus } }); // Wolf Hall v376: the Line (Horace: the real ones; Taylor: walled off); 12/14 + Morpheus (Horace only)
 startNightBoard(); // Wolf Hall v310: night branches + questions to the Red Pill board, Horace's taps back to night-answers.md (every 15 min, no AI)
 startCookVoice(); // Wolf Hall v274: Cook mode lines in the Southern cook's voice (Chatterbox on the GPU)
 startPhotoWatcher(); // imports his Google Photos Takeout from Drive once it lands (for Morpheus)
