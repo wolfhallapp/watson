@@ -84,6 +84,8 @@ export async function voiceFile(voice, { fetcher = ttsFetch, dir = VOICE_DIR } =
 }
 
 const isDv = (job) => String(job.voice || '').startsWith('dv:');
+/** Wolf Hall voices read straight with Kokoro instead of a cloned clip: Morpheus keeps his page's voice (public/app.js). */
+export const KOKORO_DESIGNED = { morpheus: 'am_onyx~0.9' };
 /** One pass: make every pending clip. Returns how many were made / failed. */
 export async function processTts({ fetcher = ttsFetch, getReader = sharedReader, dir = VOICE_DIR, refDir, log = console } = {}) {
   const r = await fetcher('GET', '/tts/pending');
@@ -95,14 +97,18 @@ export async function processTts({ fetcher = ttsFetch, getReader = sharedReader,
   if (!jobs.length) return { made: 0, failed: 0 };
   const sample = d.voice && jobs.some((job) => !isDv(job)) ? await voiceFile(d.voice, { fetcher, dir }) : null;
   fs.mkdirSync(dir, { recursive: true });
-  const rd = await getReader();
+  let rd0 = null; const rd = { say: async (...a) => (rd0 || (rd0 = await getReader())).say(...a) }; // 12/14 loaded only when a line needs it (Morpheus's Kokoro lines never load Chatterbox)
   let made = 0, failed = 0;
   for (const job of jobs) {
     const out = path.join(dir, `line-${job.id}.wav`);
     let res;
     if (isDv(job)) {
       const id = String(job.voice).slice(3), ref = designedRef(id, refDir);
-      if (!isDesignedVoice(id)) res = { ok: false, error: 'unknown designed voice' };
+      if (KOKORO_DESIGNED[id]) { // 12/14 Morpheus on Horace's phone: his own page's Kokoro voice, no cloning (fast, no GPU)
+        const { synthesizeKokoro } = await import('./tts.js');
+        const d = await synthesizeKokoro(job.text, KOKORO_DESIGNED[id]);
+        if (d.ok) { fs.writeFileSync(out, d.audio); res = { ok: true }; } else res = { ok: false, error: d.error };
+      } else if (!isDesignedVoice(id)) res = { ok: false, error: 'unknown designed voice' };
       else if (fs.existsSync(ref.replace(/\.wav$/, '.qwen.wav')) && !refDir) {
         // Wolf Hall v376: a voice with a Qwen clone clip (Trinity, take 1) reads through Qwen, same as on the PC, not Chatterbox.
         const { synthesizeDesigned } = await import('./tts.js');

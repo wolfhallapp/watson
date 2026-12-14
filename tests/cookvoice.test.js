@@ -89,3 +89,15 @@ test('nothing pending, or no voice yet: nothing happens', async () => {
   const fetcher = async () => resp(200, { voice: null, jobs: [{ id: 'x', text: 'hi' }] });
   assert.deepEqual(await processTts({ fetcher, getReader: async () => { throw new Error('should not start'); } }), { made: 0, failed: 0 });
 });
+
+test('Morpheus lines are read with Kokoro and never load the cloning model (12/14)', async () => {
+  const posted = [];
+  const fetcher = async (method, p, body) => {
+    if (p === '/tts/pending') return { ok: true, json: async () => ({ jobs: [{ id: 'm1', text: 'Hello, Neo.', voice: 'dv:morpheus' }] }) };
+    posted.push([p, body?.failed ? 'failed' : 'audio']); return { ok: true };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-m-'));
+  const r = await processTts({ fetcher, getReader: async () => { throw new Error('should not load Chatterbox'); }, dir, log: { warn() {} } });
+  assert.equal(r.made + r.failed, 1);
+  assert.deepEqual(posted.map((x) => x[0]), ['/tts/m1/done']);
+});
