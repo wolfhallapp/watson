@@ -301,6 +301,40 @@ export function sayParts() {
   };
 }
 
+/**
+ * First word fast (Night Shift 12/14, Horace: slowness bugs him most). Measured over 12/7-12/13: when her reply
+ * started with a tool call instead of words, his first spoken word came ~16 s after he spoke (p50; p90 ~54 s) against
+ * ~5 s when she spoke first, and that was over half her replies. So when a turn Horace started opens with a tool call
+ * and she hasn't said anything yet, a short line goes out at once. Fed the same stream events as sayParts; asked() when
+ * one of his messages goes in, finished() at each result. It also times each turn for data/latency-log.jsonl.
+ */
+export const QUICK_ACKS = ['On it, Neo.', 'One moment, Neo.', 'Let me look, Neo.'];
+export function firstWord(now = Date.now) {
+  let waiting = 0, said = false, n = 0, t = null;
+  return {
+    asked() { if (!waiting && !said) t = { askedAt: now() }; waiting++; },
+    /** Returns the line to speak right now, or null. */
+    event(ev) {
+      if (!waiting || said || ev?.type !== 'content_block_start') return null;
+      const kind = ev.content_block?.type;
+      if (kind === 'text') { said = true; if (t) t.textMs = now() - t.askedAt; return null; }
+      if (kind !== 'tool_use' && kind !== 'server_tool_use') return null; // thinking: keep waiting
+      said = true;
+      if (t) { t.ackMs = now() - t.askedAt; t.toolFirst = true; }
+      return QUICK_ACKS[n++ % QUICK_ACKS.length];
+    },
+    /** The turn ended; returns its timing (or null when it wasn't one of his). */
+    finished() {
+      const out = waiting && t ? { ...t, doneMs: now() - t.askedAt } : null;
+      waiting = Math.max(0, waiting - 1); said = false;
+      t = waiting ? { askedAt: now() } : null; // a message queued during this turn starts now
+      return out;
+    },
+    reset() { waiting = 0; said = false; t = null; },
+  };
+}
+const latencyLog = path.join(ROOT, 'data', 'latency-log.jsonl');
+
 /** How big a conversation is: everything the model read for its latest reply. */
 const contextSize = (u) => (u?.input_tokens || 0) + (u?.cache_read_input_tokens || 0) + (u?.cache_creation_input_tokens || 0);
 
@@ -342,6 +376,7 @@ export class WatsonAgent {
     this.input = null;
     this.busy = false;
     this.origin = null; // client that sent the latest request; only it speaks the reply
+    this.first = firstWord(); // quick "On it, Neo." when a reply starts with a tool (12/14)
     this.sessionId = state.get()[persona.sessionKey] || null;
     this.tools = persona.tools(send, () => this.sessionId);
     // Size of the conversation as of its last reply; a saved oversized one isn't resumed after a restart.
@@ -445,6 +480,8 @@ export class WatsonAgent {
     for await (const m of q) {
       if (m.type === 'stream_event') {
         if (m.parent_tool_use_id != null) continue;
+        const ack = this.first.event(m.event);
+        if (ack) this.send({ type: 'say_part', text: ack, origin: this.origin, ack: true });
         for (const text of parts.event(m.event)) this.send({ type: 'say_part', text, origin: this.origin });
       } else if (m.type === 'system' && m.subtype === 'init') {
         this.sessionId = m.session_id;
@@ -477,6 +514,8 @@ export class WatsonAgent {
           if (CONNECTION_ERROR.test(String(why))) this.#explainConnection();
         }
         this.send({ type: 'done', ok, costUsd: m.total_cost_usd, ms: m.duration_ms, turns: m.num_turns });
+        const timing = this.first.finished();
+        if (timing) try { fs.appendFileSync(latencyLog, JSON.stringify({ at: new Date(timing.askedAt).toISOString(), agent: this.p.key, ...timing, askedAt: undefined }) + '\n'); } catch {}
         // A routine can ask to hear how its job ended (the casino check retries a failed run, 11/12).
         const after = this.onceDone; this.onceDone = null;
         // The third argument is the run's last words (the Night Shift checks them for helpers left working, 11/23).
@@ -524,7 +563,8 @@ export class WatsonAgent {
     this.history.append({ role: 'you', text: clean });
     this.send({ type: 'heard', text: clean, origin });
     if (!this.q) this.#start();
-    if (!this.busy) { this.usageStart = readPlanUsage(this.q); this.jobText = clean; }
+    if (!this.busy) { this.usageStart = readPlanUsage(this.q); this.jobText = clean; this.first.reset(); }
+    if (this.p.key === 'oracle' && this.origin !== 'routine') this.first.asked();
     this.#setBusy(true);
     let content = clean;
     if (this.p.knowledgeNotes) try {
@@ -613,6 +653,7 @@ export class WatsonAgent {
     this.sessionId = null;
     this.contextTokens = 0;
     this.needsFresh = false;
+    this.first.reset();
     state.set({ [this.p.sessionKey]: null, [tokensKey(this.p)]: 0 });
     this.history.append({ role: 'system', text: 'New conversation started.' });
     this.send({ type: 'reset' });
