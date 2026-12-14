@@ -12,6 +12,8 @@
 //  - 🏗️ The Architect's moves (#92): the next open step on each live Construct strategy, minus the ones Horace
 //    took off his briefing (briefing:false, e.g. the unclaimed-property search, Prolific and Respondent, which went to Jake).
 //  - 🔴 Red pill: night branches still waiting to be merged in both repos, and the oldest one.
+//  - 📌 Notes (Night Shift 12/14): one-off lines a night task leaves for the briefing in data/briefing-notes.json,
+//    [{ "line": "...", "from": "YYYY-MM-DD", "until": "YYYY-MM-DD" }], each said only between its dates (both optional).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -156,13 +158,25 @@ export function waitingBranches(repos = [{ repo: 'wolf-hall', dir: config.projec
   return out;
 }
 
+// ── Notes left by night tasks (12/14) ──
+/** The note lines due today: 'from' and 'until' are inclusive Central days; a note without a line is skipped. */
+export function noteLines(notes, today) {
+  if (!Array.isArray(notes)) return [];
+  return notes.filter(x => x && typeof x.line === 'string' && x.line.trim()
+    && (!x.from || x.from <= today) && (!x.until || today <= x.until)).map(x => x.line.trim());
+}
+/** Reads briefing-notes.json next to the extras state; a missing or broken file is just no notes. */
+export function readNotes(statePath = EXTRAS_STATE) {
+  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(statePath), 'briefing-notes.json'), 'utf8')); } catch { return []; }
+}
+
 // ── Gather (never throws: a source that fails is just left out, and logged) ──
 async function getJson(get, p) {
   const r = await get(p);
   if (r.status !== 200) throw new Error(`${p} answered ${r.status}`);
   return JSON.parse(r.body);
 }
-export async function prepareBriefingExtras({ get = workerGet, branches = waitingBranches, statePath = EXTRAS_STATE, now = new Date(), log = console.log, construct = constructSummary, place = placeWeather } = {}) {
+export async function prepareBriefingExtras({ get = workerGet, branches = waitingBranches, statePath = EXTRAS_STATE, now = new Date(), log = console.log, construct = constructSummary, place = placeWeather, notes = readNotes } = {}) {
   const today = centralDay(now), lines = [];
   let st = {}; try { st = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { st = {}; }
   const tryIt = async (name, fn) => { try { const l = await fn(); if (l) lines.push(l); } catch (e) { log(`  Briefing extras: ${name} skipped (${e.message})`); } };
@@ -185,6 +199,7 @@ export async function prepareBriefingExtras({ get = workerGet, branches = waitin
   });
   await tryIt('moves', async () => movesLine(construct()));
   await tryIt('red pill', async () => redPillLine(branches(), today));
+  try { lines.push(...noteLines(notes(statePath), today)); } catch (e) { log(`  Briefing extras: notes skipped (${e.message})`); }
   return lines;
 }
 /** The text added to the briefing prompt, or '' when there's nothing to say. */
