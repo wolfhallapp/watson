@@ -187,9 +187,11 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
 export function lineDelay(now, lastActivityMs) {
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(now));
   // 11/24: slower than first shipped; Notion rate-limited the whole app (sign-in included) when every helper polled fast.
-  if (now.getTime() - lastActivityMs < 15 * 60000) return 8000;
-  if (h >= 4 && h < 9) return 12000;
-  return 45000;
+  // 12/14 (Horace: "fix the timing"): a question waited up to 45 s just to be seen. Since v531 a poll is ONE Notion
+  // query, so 10 s idle is about 0.1 a second against Notion's 3; a 429 still backs off 2 minutes (startLine).
+  if (now.getTime() - lastActivityMs < 15 * 60000) return 4000;
+  if (h >= 4 && h < 9) return 6000;
+  return 10000;
 }
 let started = false;
 export function startLine({ agents } = {}) {
