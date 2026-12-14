@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { DATA_DIR, ROOT, config } from './config.js';
-import { WatsonAgent, NIGHT, ROUTINE, APP_WALK } from './agent.js';
+import { WatsonAgent, NIGHT, ROUTINE, APP_WALK, helperWatch } from './agent.js';
 import { answerApproval, onApprovalEvent, pendingApprovals } from './approvals.js';
 import { isPcRequest } from './devices.js';
 import { recordUtterance } from './utterances.js';
@@ -286,7 +286,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/desk/wall') {
     const ip = clientIp(req);
     if (lockedOut(ip) || !tokenOk(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) { noteFailure(ip, 'wall request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
-    wallState({ crewDir: getCrewDir(), reminders: reminders.all(), busy: !!agent.busy, approvals: pendingApprovals(), live: live.snapshot({ waiting: liveWaiting() }) })
+    wallState({ crewDir: getCrewDir(), reminders: reminders.all(), busy: !!agent.busy, approvals: pendingApprovals(), live: live.snapshot({ waiting: liveWaiting() }), helpers: helperWatch.snapshot() })
       .then((w) => json(res, 200, w), (e) => json(res, 500, { error: e.message }));
     return;
   }
@@ -451,7 +451,17 @@ function pushLive(now = false) {
   if (now || Date.now() - liveSentAt >= 1000) { clearTimeout(liveTimer); go(); }
   else if (!liveTimer) liveTimer = setTimeout(go, 1000);
 }
+// Helper watch (12/14): helpers that were running when the Oracle last stopped died with it; say so in her next turn.
+{ const lost = helperWatch.load(); if (lost) console.log(`  Helper watch: ${lost} helper(s) were still running when the Oracle stopped; she'll be told.`); }
+function helperTick() {
+  helperWatch.check();
+  if (!helperWatch.hasNote()) return;
+  oracleSend({ type: 'helpers' });
+  // In her running turn now; otherwise ORACLE.pendingNote puts it in front of her next one.
+  if (agent.busy && !liveWaiting()) agent.note(helperWatch.takeNote(), 'Helper watch: a helper stopped or went quiet; asked her to tell you.');
+}
 setInterval(() => {
+  try { helperTick(); } catch (e) { console.warn('  Helper watch tick failed:', e.message); }
   const t = live.tick({ waiting: liveWaiting() });
   if (t.nudge && agent.note(t.nudge, `Status wall: the Oracle might be stuck (${t.stall.reason === 'eta' ? 'past her estimate' : `no new step for ${t.stall.minutes} min`}); asked her to tell you.`)) console.log(`  The Oracle might be stuck (${t.stall.reason}); nudged her.`);
   if (t.changed) pushLive(true);

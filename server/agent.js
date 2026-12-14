@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { ROOT, config } from './config.js';
+import { ROOT, DATA_DIR, config } from './config.js';
 import { classify, deployAuthorized, describe, prettyTool, requestApproval, denyAllPending, trustAllows } from './approvals.js';
 import { createWatsonTools, formatLocal, userTimeZone } from './tools.js';
 import { history, makeHistory, memory, state, HISTORY_MAX } from './store.js';
@@ -14,6 +14,7 @@ import { morpheusForOracle } from './morpheus.js';
 import { describeConnection } from './starlink.js';
 import { appWalkBlock } from './appwalk.js';
 import { plainWords } from './live-line.js';
+import { HelperWatch } from './helper-watch.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 // Claude's engine reports a dropped or stalled connection with text like these.
@@ -205,11 +206,16 @@ export const ORACLE = {
   history,
   sessionKey: 'sessionId',
   knowledgeNotes: true,
-  pendingNote: takeSandboxNote, // what Horace changed on the Budget Construct page since her last turn
+  // what Horace changed on the Budget Construct page since her last turn, and any helper that stopped (12/14)
+  pendingNote: () => [helperWatch.takeNote(), takeSandboxNote()].filter(Boolean).join('\n'),
+  helperWatch: null, // set just below (her conversation only; the Night Shift and routines keep their helpers to themselves)
   // Horace 12/7: "you can open up a browser... you're going to take over from there" (his LinkedIn). Claude in
   // Chrome in her own conversation only; the Night Shift and routines turn it back off below.
   chrome: true,
 };
+/** Every helper she starts, with a heartbeat (12/14; server/helper-watch.js). index.js loads it at startup. */
+export const helperWatch = new HelperWatch({ file: path.join(DATA_DIR, 'helpers.json') });
+ORACLE.helperWatch = helperWatch;
 
 /**
  * Horace 12/4/2026: "I want you to always have the authority to deploy and push." With trust mode on, the Oracle's own
@@ -249,10 +255,10 @@ export function unattendedBlock(toolName, input = {}) {
 }
 
 // The Night Shift (2026-10-28): the Oracle's rules and tools in a separate session that starts fresh each night.
-export const NIGHT = { ...ORACLE, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl', { maxBytes: HISTORY_MAX }), /* rotates to .1 past 5 MB (12/12) */ knowledgeNotes: false, pendingNote: null, chrome: false };
+export const NIGHT = { ...ORACLE, helperWatch: null, key: 'night', label: 'The Night Shift', sessionKey: 'nightSessionId', history: makeHistory('night-history.jsonl', { maxBytes: HISTORY_MAX }), /* rotates to .1 past 5 MB (12/12) */ knowledgeNotes: false, pendingNote: null, chrome: false };
 // Daytime routines (morning briefing, casino emails): the Oracle's rules and tools, in a session that starts
 // fresh each run, so their Gmail reading never piles up in the Oracle's own conversation (2026-10-30).
-export const ROUTINE = { ...ORACLE, key: 'routine', label: 'The Oracle (routine)', sessionKey: 'routineSessionId', history: makeHistory('routine-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };
+export const ROUTINE = { ...ORACLE, helperWatch: null, key: 'routine', label: 'The Oracle (routine)', sessionKey: 'routineSessionId', history: makeHistory('routine-history.jsonl'), knowledgeNotes: false, pendingNote: null, chrome: false };
 
 // The weekly app walk (11/24): the routine session plus Claude in Chrome, held to appWalkBlock's allowlist
 // (look, scroll and tap on the Wolf Hall site only; writes only its own notes) in every path, hook and permission.
@@ -466,6 +472,7 @@ export class WatsonAgent {
     this.#consume(q).catch((err) => {
       console.error(`[${this.p.key}] agent error:`, err);
       this.send({ type: 'error', message: `${this.p.label}'s agent stopped: ${err.message}` });
+      if (this.p.helperWatch?.sessionGone('my conversation crashed, which ends every helper it started')) this.send({ type: 'helpers' });
     }).finally(() => {
       if (this.q !== q) return; // a reset already replaced this session
       this.q = null;
@@ -502,8 +509,22 @@ export class WatsonAgent {
           } else if (block.type === 'tool_use') {
             // plain: the same step in plain words for her status wall (12/12); parent: which helper a sub-step belongs to
             this.send({ type: 'activity', text: describe(block.name, block.input), plain: plainWords(block.name, block.input), sub, ...(sub ? { parent: m.parent_tool_use_id } : {}) });
+            const hw = this.p.helperWatch; // helper heartbeat (12/14): a helper starting, or a step inside one
+            if (hw) {
+              if (sub) hw.step(m.parent_tool_use_id, block.name, block.input);
+              else if (hw.toolUse(block.id, block.name, block.input)) this.send({ type: 'helpers' });
+              else if (block.name === 'mcp__watson__working_on') hw.eta(block.input?.etaMinutes);
+            }
           }
         }
+      } else if (m.type === 'user' && this.p.helperWatch) {
+        // A helper's tool call returned (a foreground helper is done; a background one only just launched).
+        if (m.parent_tool_use_id == null) for (const b of Array.isArray(m.message?.content) ? m.message.content : []) {
+          if (b?.type === 'tool_result') this.p.helperWatch.toolResult(b.tool_use_id, !!b.is_error);
+        }
+      } else if (m.type === 'system' && /^task_/.test(m.subtype || '') && this.p.helperWatch) {
+        this.p.helperWatch.system(m); // the SDK's own start / progress / end for background helpers
+        this.send({ type: 'helpers' });
       } else if (m.type === 'rate_limit_event') {
         this.send({ type: 'usage', info: m.rate_limit_info });
       } else if (m.type === 'result') {
@@ -620,6 +641,7 @@ export class WatsonAgent {
       .map((h) => `${h.role === 'you' ? 'Horace' : 'You'}: ${String(h.text).replace(/\s+/g, ' ').slice(0, 300)}`);
     this.input?.close();
     try { this.q?.close?.(); } catch {}
+    this.p.helperWatch?.sessionGone('I started a fresh conversation, which ends every helper the old one started');
     this.q = null;
     this.input = null;
     this.sessionId = null;
@@ -655,6 +677,7 @@ export class WatsonAgent {
     this.needsFresh = false;
     this.first.reset();
     state.set({ [this.p.sessionKey]: null, [tokensKey(this.p)]: 0 });
+    this.p.helperWatch?.sessionGone('a new conversation was started, which ends every helper the old one started');
     this.history.append({ role: 'system', text: 'New conversation started.' });
     this.send({ type: 'reset' });
   }

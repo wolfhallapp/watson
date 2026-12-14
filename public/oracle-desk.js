@@ -465,8 +465,11 @@ async function wallLoad() {
     else { $('wall-temp').textContent = '--'; $('wall-sky').textContent = "The weather service didn't answer"; }
     skyIcon(w.weather?.ok ? w.weather.text : '');
     renderShe(w.she || {});
-    $('wall-crew').innerHTML = (w.crew || []).length
-      ? w.crew.map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.title)}</span></li>`).join('')
+    // 12/14: her own helpers sit with the crew; a stopped or quiet one says so (never "still working")
+    const helperRows = (w.helpers || []).map((h) => `<li title="${esc(h.text)}"><span class="wall-dot ${h.state === 'running' ? 'running' : 'stuck'}"></span><span>Helper: ${esc(h.text)}</span></li>`);
+    const crewRows = (w.crew || []).map((c) => `<li title="${esc(c.title)}"><span class="wall-dot ${esc(c.status)}"></span><span>${esc(c.owner)}: ${esc(c.title)}</span></li>`);
+    $('wall-crew').innerHTML = helperRows.length + crewRows.length
+      ? [...helperRows, ...crewRows].join('')
       : '<li class="wall-sub">Nobody\'s on a job right now</li>';
     $('wall-next').innerHTML = (w.next || []).length
       ? w.next.map((n) => `<li title="${esc(n.text)}"><span>${esc(whenText(n.due))}: ${esc(n.text)}</span></li>`).join('')
@@ -514,6 +517,7 @@ if ($('wall')) {
   window.addEventListener('agent:event', (e) => {
     const ev = e.detail;
     if (ev?.type === 'live') onLive(ev.live);
+    else if (ev?.type === 'helpers') wallLoad(); // a helper started, ended or went quiet (12/14)
     else if (ev?.type === 'welcome' && ev.live?.busy) onLive(ev.live);
   });
 }

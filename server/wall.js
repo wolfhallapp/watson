@@ -66,7 +66,7 @@ export async function weatherNow(get, nowMs) {
 /** Tests reset the weather cache. */
 export function resetWallCache() { weatherCache = { at: 0, value: null }; }
 
-export async function wallState({ crewDir, reminders = [], busy = false, approvals = [], live = null, now = new Date(), getWeather = houseWeather } = {}) {
+export async function wallState({ crewDir, reminders = [], busy = false, approvals = [], live = null, helpers = [], now = new Date(), getWeather = houseWeather } = {}) {
   return {
     at: now.toISOString(),
     weather: await weatherNow(getWeather, now.getTime()),
@@ -74,5 +74,7 @@ export async function wallState({ crewDir, reminders = [], busy = false, approva
     // Horace 12/12: the wall shows only what the crew is working on right now, not finished jobs
     crew: crewDir ? crewCards(path.join(crewDir, 'board-outbox.jsonl'), 6, 256 * 1024, { active: true }) : [],
     next: nextReminders(reminders, now),
+    // 12/14 helper watch: her helpers (running, gone quiet, or stopped in the last hour) with what they finished
+    helpers: Array.isArray(helpers) ? helpers.slice(0, 6) : [],
   };
 }
