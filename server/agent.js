@@ -394,6 +394,19 @@ export class WatsonAgent {
     return { busy: this.busy, sessionId: this.sessionId, model: config.model, cwd: this.p.cwd(), agent: this.p.key };
   }
 
+  /** 12/14 line-fast: the next turn only, at a lower effort (a phone answer: less thinking before the first word).
+   *  Only between turns, on a running conversation; put back to the usual effort at that turn's result. */
+  async setTurnEffort(level) {
+    if (!level || this.busy || !this.q?.applyFlagSettings) return false;
+    try { await this.q.applyFlagSettings({ effortLevel: level }); this.turnEffort = level; return true; } catch { return false; }
+  }
+
+  /** 12/14 line-fast: each sentence of a phone-line answer as it is written (askLiveAgent sets onPart beside onceDone). */
+  #part(text) {
+    if (!this.onPart || !String(text || '').trim()) return;
+    try { this.onPart(String(text).trim()); } catch (e) { console.warn('  onPart failed:', e.message); }
+  }
+
   #setBusy(busy) {
     this.busy = busy;
     this.send({ type: 'busy', busy });
@@ -491,8 +504,8 @@ export class WatsonAgent {
       if (m.type === 'stream_event') {
         if (m.parent_tool_use_id != null) continue;
         const ack = this.first.event(m.event);
-        if (ack) this.send({ type: 'say_part', text: ack, origin: this.origin, ack: true });
-        for (const text of parts.event(m.event)) this.send({ type: 'say_part', text, origin: this.origin });
+        if (ack) { this.send({ type: 'say_part', text: ack, origin: this.origin, ack: true }); this.#part(ack); }
+        for (const text of parts.event(m.event)) { this.send({ type: 'say_part', text, origin: this.origin }); this.#part(text); }
       } else if (m.type === 'system' && m.subtype === 'init') {
         this.sessionId = m.session_id;
         state.set({ [this.p.sessionKey]: m.session_id });
@@ -508,6 +521,7 @@ export class WatsonAgent {
           if (block.type === 'text' && block.text.trim() && !sub) {
             this.history.append({ role: 'watson', text: block.text });
             const spoken = parts.done(block.text); // sentences already sent as say_part: the page speaks only the rest
+            this.#part(block.text.slice(spoken)); // the phone line (12/14 line-fast): whatever wasn't streamed as a sentence
             this.send({ type: 'say', text: block.text, origin: this.origin, at: new Date().toISOString(), ...(spoken ? { spoken, rest: block.text.slice(spoken) } : {}) });
           } else if (block.type === 'tool_use') {
             // plain: the same step in plain words for her status wall (12/12); parent: which helper a sub-step belongs to
@@ -542,7 +556,8 @@ export class WatsonAgent {
         const timing = this.first.finished();
         if (timing) try { fs.appendFileSync(latencyLog, JSON.stringify({ at: new Date(timing.askedAt).toISOString(), agent: this.p.key, ...timing, askedAt: undefined }) + '\n'); } catch {}
         // A routine can ask to hear how its job ended (the casino check retries a failed run, 11/12).
-        const after = this.onceDone; this.onceDone = null;
+        const after = this.onceDone; this.onceDone = null; this.onPart = null;
+        if (this.turnEffort) { this.turnEffort = null; q.applyFlagSettings?.({ effortLevel: config.effort }).catch(() => {}); } // a phone turn's lower effort ends with it
         // The third argument is the run's last words (the Night Shift checks them for helpers left working, 11/23).
         if (after) try { after(ok, ok ? '' : (m.errors?.join('; ') || m.result || m.subtype), typeof m.result === 'string' ? m.result : ''); } catch (e) { console.warn('  onceDone failed:', e.message); }
         this.#reportUsage(q, m);
@@ -589,7 +604,8 @@ export class WatsonAgent {
     this.send({ type: 'heard', text: clean, origin });
     if (!this.q) this.#start();
     if (!this.busy) { this.usageStart = readPlanUsage(this.q); this.jobText = clean; this.first.reset(); }
-    if (this.p.key === 'oracle' && this.origin !== 'routine') this.first.asked();
+    // 12/14 line-fast: Morpheus's phone answers get the quick first line too (it is spoken on the phone at once).
+    if ((this.p.key === 'oracle' || (this.p.key === 'morpheus' && this.origin === 'app')) && this.origin !== 'routine') this.first.asked();
     this.#setBusy(true);
     let content = clean;
     if (this.p.knowledgeNotes) try {

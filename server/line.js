@@ -19,6 +19,7 @@ import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { DATA_DIR, config } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { plainAnswer, retryLater } from './workshop.js';
+import { connectHub, liveClip } from './line-hub.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
@@ -45,7 +46,8 @@ export const LINE_SCREEN = { oracle: 'the Oracle\'s screen', trinity: 'Trinity\'
 export function horaceAsk(chat) {
   const head = `[From Horace's phone (Wolf Hall app, ${LINE_SCREEN[chat.agent] || 'the app'}). He is away from the PC and will HEAR your reply read aloud, `
     + 'maybe while driving: plain spoken words, no markdown, no lists of links, short enough to listen to. He cannot see the PC screen or approve anything right now, '
-    + 'so skip anything that needs his yes and tell him it is waiting for him at the PC.]';
+    + 'so skip anything that needs his yes and tell him it is waiting for him at the PC. '
+    + 'Open with one short sentence of under ten words that answers or acknowledges him: each sentence is spoken on his phone the moment it is written.]';
   if (chat.agent === 'trinity' && chat.morning) {
     return `${head}\nHorace said "${chat.question}" to you. Greet him warmly, give him today's church reading or a verse for the day `
       + `(quote it and give the reference), one short thought on it, and ask how he's doing or what he'd like to pray about.`;
@@ -53,23 +55,85 @@ export function horaceAsk(chat) {
   if (chat.agent === 'oracle' && chat.morning) return `${head}\nHorace said: "${chat.question}". Give him his morning rundown (use your morning briefing), spoken, in under two minutes of listening. Leave out the verse: Trinity has her own screen now.`;
   return `${head}\nHorace says: ${chat.question}`;
 }
-/** Sends one question into a live agent (the Oracle or Trinity) and waits for its reply text. */
-export function askLiveAgent(agent, prompt, { timeoutMs = 6 * 60000, waitMs = 3 * 60000 } = {}) {
+/** Sends one question into a live agent (the Oracle, Trinity or Morpheus) and waits for its reply text.
+ *  onPart (12/14 line-fast): called with each sentence as it is written. effort: that one turn's effort (agent.js
+ *  setTurnEffort; the usual effort comes back at its result). */
+export function askLiveAgent(agent, prompt, { timeoutMs = 6 * 60000, waitMs = 3 * 60000, onPart = null, effort = null } = {}) {
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
-    const go = () => {
+    let lowered = false;
+    const go = async () => {
       if (agent.busy || agent.onceDone) { // Horace is talking to it at the PC, or a routine is using it: wait our turn
         if (Date.now() - t0 > waitMs) return reject(new Error('busy at the PC'));
         return setTimeout(go, 3000);
       }
-      const timer = setTimeout(() => { if (agent.onceDone === done) agent.onceDone = null; reject(new Error('took too long')); }, timeoutMs);
+      if (effort && !lowered && agent.setTurnEffort) {
+        lowered = true;
+        const hold = () => {}; agent.onceDone = hold; // keeps the turn ours while the effort changes
+        await agent.setTurnEffort(effort).catch(() => false);
+        if (agent.onceDone === hold) agent.onceDone = null;
+        if (agent.busy || agent.onceDone) return go();
+      }
+      const timer = setTimeout(() => { if (agent.onceDone === done) { agent.onceDone = null; agent.onPart = null; } reject(new Error('took too long')); }, timeoutMs);
       const done = (ok, err, result) => { clearTimeout(timer); if (ok && String(result || '').trim()) resolve(String(result).trim()); else reject(new Error(err || 'no answer')); };
       agent.onceDone = done;
+      agent.onPart = onPart;
       agent.ask(prompt, 'app');
     };
     go();
   });
 }
+
+// ── 12/14 line-fast: Horace's answer streamed to his phone, sentence by sentence (server/line-hub.js) ──
+/** Splits a piece of an answer into sentences (the hub and the phone's voice take one at a time). */
+export function splitSentences(t) {
+  return String(t || '').replace(/([.!?]+["')\]]*)\s+/g, '$1\n').split('\n').map((x) => x.trim()).filter(Boolean);
+}
+/** Answers one of Horace's questions with his live agent. With an open hub line, each sentence goes to his phone as it
+ *  is written, with its voice clip right behind it (clips are made one at a time, in order); then "done". Returns the
+ *  answer to save in Notion: everything he heard, or the agent's final reply if nothing streamed. */
+export const LINE_EFFORT = process.env.WATSON_LINE_EFFORT === 'off' ? null : (process.env.WATSON_LINE_EFFORT || 'low');
+export async function answerHorace(chat, { agents, live = askLiveAgent, hub = null, clip = liveClip, log = console, effort = LINE_EFFORT } = {}) {
+  const a = agents?.[chat.agent];
+  if (!a) throw new Error(`no ${chat.agent} on this PC`);
+  const said = [], t0 = Date.now(), id = chat.id;
+  let clips = Promise.resolve(), first = 0;
+  const onPart = (text) => {
+    for (const s of splitSentences(plainAnswer(text))) {
+      const n = said.length; said.push(s);
+      if (!hub?.open) continue;
+      if (!first) first = Date.now() - t0;
+      hub.send({ type: 'part', id, n, text: s });
+      if (clip) clips = clips.then(() => clip(chat.agent, s)).then((b64) => { if (b64) hub.send({ type: 'audio', id, n, b64 }); }).catch(() => {});
+    }
+  };
+  if (hub?.open) hub.send({ type: 'take', id });
+  const ask = () => live(a, horaceAsk(chat), { onPart, effort });
+  try {
+    // A lost saved conversation clears itself (agent.js), so one retry starts fresh instead of failing him (12/14).
+    const answer = await ask().catch((e) => { if (/No conversation found/i.test(e.message) && !said.length) return ask(); throw e; });
+    await clips;
+    if (hub?.open) hub.send({ type: 'done', id });
+    if (first) log.log?.(`[line] ${chat.agent}: first sentence to the phone after ${(first / 1000).toFixed(1)} s, done after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    return said.length ? said.join(' ') : answer;
+  } catch (e) {
+    await clips;
+    if (hub?.open) hub.send({ type: 'fail', id });
+    throw e;
+  }
+}
+/** Questions being (or just) answered, so the fast line and the Notion backstop never answer one twice.
+ *  id -> until when it stays taken: 15 minutes while it's being answered (askLiveAgent gives up well before), then
+ *  doneLine keeps a hub-answered one 2 more minutes (Notion's search can lag the answer's save) or frees it. */
+export const lineSeen = new Map();
+export const LINE_TAKEN_MS = 15 * 60000, LINE_DONE_MS = 2 * 60000;
+export function claimLine(id, now = Date.now()) {
+  for (const [k, until] of lineSeen) if (until <= now) lineSeen.delete(k);
+  if (lineSeen.has(id)) return false;
+  lineSeen.set(id, now + LINE_TAKEN_MS);
+  return true;
+}
+export function doneLine(id, keepMs = 0, now = Date.now()) { if (keepMs > 0) lineSeen.set(id, now + keepMs); else lineSeen.delete(id); }
 
 // ── Taylor: walled-off Oracle and Trinity ──
 export function taylorSystem(agent, self = currentSelf()) {
@@ -155,7 +219,7 @@ export async function runTaylor(chat, ctx = {}, { queryImpl = query } = {}) {
  *  11/26 (Night Shift): a lapsed Claude sign-in or the usage limit leaves the question Working, like the Workshop
  *  Helper's (retryLater): Wolf Hall hands a Working question back after 15 minutes (lnPending), so it's answered once the
  *  sign-in works; after RETRY_HOURS it's Failed as before. */
-export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, log = console, now = Date.now } = {}) {
+export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, hub = null, clip = liveClip, log = console, now = Date.now } = {}) {
   const r = await fetcher('GET', '/line/pending');
   if (r.status >= 400) throw new Error(`pending: HTTP ${r.status} ${r.body.slice(0, 200)}`);
   const pending = r.json?.pending || [], ctx = r.json?.taylor || {};
@@ -164,21 +228,17 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
     if (chat.person !== 'Horace' && chat.person !== 'Taylor') continue;
     const where = `/line/${chat.person}/${chat.id}`;
     if (chat.agent === 'morpheus' && chat.person !== 'Horace') { await fetcher('PATCH', where, { status: 'Failed' }); continue; } // Morpheus is Horace's alone (Wolf Hall refuses it too)
-    await fetcher('PATCH', where, { status: 'Working' });
+    if (!claimLine(chat.id, now())) continue; // 12/14: already taken by the fast line (or answered moments ago)
+    await fetcher('PATCH', where, { status: 'Working' }).catch((e) => { doneLine(chat.id); throw e; });
     try {
       let answer;
-      if (chat.person === 'Horace') {
-        const a = agents?.[chat.agent];
-        if (!a) throw new Error(`no ${chat.agent} on this PC`);
-        // A lost saved conversation clears itself (agent.js), so one retry starts fresh instead of failing him (12/14).
-        answer = await live(a, horaceAsk(chat)).catch((e) => {
-          if (/No conversation found/i.test(e.message)) return live(a, horaceAsk(chat));
-          throw e;
-        });
-      } else answer = await taylor(chat, ctx);
+      if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log });
+      else answer = await taylor(chat, ctx);
       await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
+      doneLine(chat.id);
       done++;
     } catch (e) {
+      doneLine(chat.id); // Failed, or offered again later
       if (retryLater(e, chat.askedAt, now())) {
         log.warn?.(`[line] ${chat.person}'s ${chat.agent} question waits: Claude isn't available on this PC (${e.message.slice(0, 120)}); trying again in about 15 minutes`);
         break; // the rest would fail the same way; they stay Waiting for the next pass
@@ -188,6 +248,38 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
     }
   }
   return done;
+}
+
+/** 12/14 line-fast: one of Horace's questions straight from the hub (no Notion read and no "Working" save first: the
+ *  phone sees it working on the hub). The answer is saved in Notion as before. */
+export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, live = askLiveAgent, clip = liveClip, log = console, now = Date.now, retryMs = 2000 } = {}) {
+  // The hub only ever carries Horace's questions; anything else is ignored here too.
+  if (chat?.person !== 'Horace' || !['oracle', 'trinity', 'morpheus'].includes(chat.agent) || !/^[a-z0-9]{8,32}$/.test(String(chat.id || ''))) return false;
+  if (!claimLine(chat.id, now())) return false;
+  const where = `/line/Horace/${chat.id}`;
+  let answer;
+  try { answer = await answerHorace(chat, { agents, live, hub, clip, log }); }
+  catch (e) {
+    doneLine(chat.id);
+    if (retryLater(e, chat.askedAt, now())) { log.warn?.(`[line] Horace's ${chat.agent} question waits: Claude isn't available on this PC (${e.message.slice(0, 120)})`); return false; }
+    log.warn?.(`[line] could not answer Horace's ${chat.agent} question: ${e.message}`);
+    await fetcher('PATCH', where, { status: 'Failed' }).catch(() => null);
+    return false;
+  }
+  // The question reached the PC while Wolf Hall was still saving it, so a very quick answer can find it not there yet
+  // (404): tried again after 2, 4 and 6 s (the save takes a few seconds).
+  doneLine(chat.id, LINE_DONE_MS, now());
+  let last = '';
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
+      if (r.status < 400) return true;
+      last = `HTTP ${r.status}`;
+    } catch (e) { last = e.message; }
+    if (i < 3) await new Promise((ok) => setTimeout(ok, retryMs * (i + 1)));
+  }
+  log.warn?.(`[line] Horace's ${chat.agent} answer reached his phone but couldn't be saved in Wolf Hall (${last})`);
+  return false;
 }
 
 // Polls fast in the early morning (Taylor's on the road by 5) and for 15 minutes after any question; slower otherwise.
@@ -200,21 +292,32 @@ export function lineDelay(now, lastActivityMs) {
   if (h >= 4 && h < 9) return 6000;
   return 10000;
 }
+// 12/14 line-fast: with the fast line open, questions arrive on it, so the Notion poll is only a backstop.
+export const BACKSTOP_MS = 60000;
 let started = false;
 export function startLine({ agents } = {}) {
   if (started || process.env.WATSON_LINE === 'off') return false;
   started = true;
-  let last = 0;
+  let last = 0, timer = null, running = false, again = false;
   const tick = async () => {
+    clearTimeout(timer); timer = null;
+    if (running) { again = true; return; }
+    running = true;
     let wait = null;
-    try { if (await processLine({ agents })) last = Date.now(); } // an answer just went out: stay quick for the next question
+    try { if (await processLine({ agents, hub })) last = Date.now(); } // an answer just went out: stay quick for the next question
     catch (e) {
       if (/429|rate.?limit/i.test(e.message)) { wait = 20000; console.warn('[line] Notion is rate-limiting: waiting 20 seconds'); }
       else if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[line]', e.message);
     }
-    setTimeout(tick, wait || lineDelay(new Date(), last));
+    running = false;
+    if (again) { again = false; return tick(); }
+    timer = setTimeout(tick, wait || (hub.open ? BACKSTOP_MS : lineDelay(new Date(), last)));
   };
-  setTimeout(tick, 4000);
+  const hub = process.env.WATSON_LINE_HUB === 'off' ? { open: false, send: () => false } : connectHub({
+    onAsk: (chat) => { processHubAsk(chat, { agents, hub }).catch((e) => console.warn('[line] fast line:', e.message)); },
+    onNudge: () => { setTimeout(tick, 300); }, // Taylor's question, just saved: answer it from /line/pending now
+  });
+  timer = setTimeout(tick, 4000);
   console.log(`  The Line (Oracle & Trinity deck): on (Taylor's side on ${MODEL}).`);
   return true;
 }

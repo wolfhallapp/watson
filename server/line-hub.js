@@ -1,0 +1,83 @@
+// The Line, fast (Horace 12/14: phone answers in 3-5 seconds, not 20-60). Wolf Hall's line hub (a Durable Object in
+// the worker) holds each of Horace's phone questions and the answer as it is written. This keeps one WebSocket open
+// to it (GET /line/connect, master key): a question arrives the moment he asks it ("ask"), Taylor's arrive as a
+// "nudge" (look at /line/pending now; his walled-off path is unchanged), and each sentence of the answer goes back as
+// it is written ("part"), with its voice clip ("audio", Kokoro, the agent's page voice) right behind it. The hub sleeps
+// between messages, so an idle line costs nothing; a "ping" every 30 s is answered by Cloudflare without waking it.
+// When the line is down (the worker isn't deployed yet, the PC is offline), the Line falls back to polling Notion as before.
+import WebSocket from 'ws';
+import { WORKER_URL, workerKey } from './knowledge.js';
+
+export const hubUrl = (base = WORKER_URL) => base.replace(/^http/, 'ws') + '/line/connect';
+
+/** Connects and keeps reconnecting (1 s, doubling to 60 s). Returns { open, send(obj), stop() }. */
+export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000 } = {}) {
+  let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false;
+  const go = () => {
+    if (stopped) return;
+    const k = key();
+    if (!k) { setTimeout(go, 60000); return; }
+    ws = new WS(url, { headers: { 'X-Worker-Key': k } });
+    ws.on('open', () => {
+      open = true; backoff = 1000; quiet = false;
+      log.log?.('  The Line: the fast line to Wolf Hall is open (questions arrive at once, answers stream).');
+      ping = setInterval(() => { try { ws.send('ping'); } catch { /* closing */ } }, pingMs);
+    });
+    ws.on('message', (data) => {
+      const s = String(data);
+      if (s === 'pong') return;
+      let m; try { m = JSON.parse(s); } catch { return; }
+      try {
+        if (m.type === 'ask') onAsk?.(m.chat);
+        else if (m.type === 'nudge') onNudge?.();
+        else if (m.type === 'cancel') onCancel?.(m.id);
+      } catch (e) { log.warn?.('[line] hub message:', e.message); }
+    });
+    ws.on('error', (e) => { if (!quiet) { log.warn?.(`[line] fast line: ${e.message} (polling Notion until it's back)`); quiet = true; } });
+    ws.on('close', () => {
+      const was = open; open = false; clearInterval(ping); ping = null;
+      if (was) log.warn?.('[line] the fast line closed; reconnecting');
+      if (!stopped) setTimeout(go, backoff);
+      backoff = Math.min(backoff * 2, 60000);
+    });
+  };
+  go();
+  return {
+    get open() { return open; },
+    send(obj) { if (!open) return false; try { ws.send(JSON.stringify(obj)); return true; } catch { return false; } },
+    stop() { stopped = true; clearInterval(ping); try { ws?.close(); } catch { /* */ } },
+  };
+}
+
+/** Kokoro's 32-bit float WAV as 16-bit PCM: half the bytes, and every phone plays it. Anything else is returned as is. */
+export function wavTo16(wav) {
+  const b = Buffer.from(wav);
+  if (b.length < 44 || b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(20) !== 3 || b.readUInt16LE(34) !== 32) return b;
+  const ch = b.readUInt16LE(22), rate = b.readUInt32LE(24);
+  let p = 12, data = -1, len = 0; // find the data chunk
+  while (p + 8 <= b.length) { const id = b.toString('ascii', p, p + 4), sz = b.readUInt32LE(p + 4); if (id === 'data') { data = p + 8; len = Math.min(sz, b.length - data); break; } p += 8 + sz + (sz & 1); }
+  if (data < 0) return b;
+  const n = Math.floor(len / 4), out = Buffer.alloc(44 + n * 2);
+  out.write('RIFF', 0, 'ascii'); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVE', 8, 'ascii');
+  out.write('fmt ', 12, 'ascii'); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(ch, 22);
+  out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * ch * 2, 28); out.writeUInt16LE(ch * 2, 32); out.writeUInt16LE(16, 34);
+  out.write('data', 36, 'ascii'); out.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, b.readFloatLE(data + i * 4))); out.writeInt16LE(Math.round(v * 32767), 44 + i * 2); }
+  return out;
+}
+
+// Each agent's phone voice while streaming: her or his own page's Kokoro voice (public/app.js). The full designed
+// voices (Trinity's Qwen clone) stay on the ▶ Listen replay; they take too long for sentence-by-sentence.
+export const LIVE_VOICES = { oracle: 'af_sarah~0.86', trinity: 'af_heart', morpheus: 'am_onyx~0.9' };
+export const MAX_CLIP_B64 = 900000; // the hub keeps clips up to 1.5 MB; WebSocket messages stay well under 1 MiB
+
+/** One sentence's clip as base64 16-bit WAV, or null (no voice, too long, or Kokoro failed). */
+export async function liveClip(agent, text, { synth } = {}) {
+  const voice = LIVE_VOICES[agent];
+  if (!voice) return null;
+  const say = synth || (await import('./tts.js')).synthesizeKokoro;
+  const r = await say(text, voice);
+  if (!r?.ok || !r.audio) return null;
+  const b64 = wavTo16(r.audio).toString('base64');
+  return b64.length <= MAX_CLIP_B64 ? b64 : null;
+}
