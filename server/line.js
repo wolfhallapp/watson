@@ -22,6 +22,7 @@ import { plainAnswer, retryLater } from './workshop.js';
 import { connectHub, liveClip } from './line-hub.js';
 import * as inflight from './inflight.js';
 import { emitNudge, setHello, setHubOpen } from './pc-nudges.js';
+import { morpheusJournal } from './morpheus.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
@@ -57,7 +58,24 @@ export function horaceAsk(chat) {
       + `(quote it and give the reference), one short thought on it, and ask how he's doing or what he'd like to pray about.`;
   }
   if (chat.agent === 'oracle' && chat.morning) return `${head}\nHorace said: "${chat.question}". Give him his morning rundown (use your morning briefing), spoken, in under two minutes of listening. Leave out the verse: Trinity has her own screen now.`;
+  if (chat.agent === 'morpheus') return `${head}\n[A phone talk belongs in the journal like a talk at the PC: after your spoken reply, save it with journal_add (tag phone).]\nHorace says: ${chat.question}`;
   return `${head}\nHorace says: ${chat.question}`;
+}
+
+// ── 12/15 Night Shift: a phone talk with Morpheus always lands in his journal (private, ~/.oracle-private) ──
+// Morpheus is asked to journal it himself. If a turn ends without a new entry, code saves it: a new entry tagged
+// #phone #auto, or more lines under the auto entry it wrote minutes ago. A turn right after Morpheus's own entry is left
+// to him (he's keeping the journal for this talk). The journal is the only place these words go.
+export const PHONE_TALK_MS = 20 * 60000;
+export function journalPhoneTalk(chat, answer, journal, { before, now = Date.now() } = {}) {
+  if (chat?.agent !== 'morpheus' || !journal || !String(answer || '').trim()) return null;
+  if (journal.count() > before) return null; // he journaled this turn himself
+  const q = String(chat.question || '').trim().slice(0, 1500), a = plainAnswer(answer).slice(0, 1500);
+  const recent = now - journal.lastAt() < PHONE_TALK_MS, last = journal.last();
+  if (recent && /#auto/.test(last.split('\n')[0])) { journal.append(`\nHe said: ${q}\nI said: ${a}`); return 'appended'; }
+  if (recent) return null;
+  journal.add({ entry: `A talk from his phone (saved by code: I didn't journal it myself).\nHe said: ${q}\nI said: ${a}`, tags: ['phone', 'auto'] });
+  return 'added';
 }
 /** Sends one question into a live agent (the Oracle, Trinity or Morpheus) and waits for its reply text.
  *  onPart (12/14 line-fast): called with each sentence as it is written. effort: that one turn's effort (agent.js
@@ -152,7 +170,7 @@ export function phoneTiming(chat, { t0, quick, first, clip, end, sentences, sour
   row.sentences = sentences;
   return row;
 }
-export async function answerHorace(chat, { agents, live = askLiveAgent, hub = null, clip = liveClip, log = console, effort = LINE_EFFORT, source = 'poll', record = recordLatency, now = Date.now } = {}) {
+export async function answerHorace(chat, { agents, live = askLiveAgent, hub = null, clip = liveClip, log = console, effort = LINE_EFFORT, source = 'poll', record = recordLatency, now = Date.now, journal = null } = {}) {
   const a = agents?.[chat.agent];
   if (!a) throw new Error(`no ${chat.agent} on this PC`);
   const said = [], t0 = now(), id = chat.id, stop = stopHandle(id);
@@ -170,6 +188,7 @@ export async function answerHorace(chat, { agents, live = askLiveAgent, hub = nu
   };
   const timed = (ok) => record(phoneTiming(chat, { t0, quick, first, clip: firstClip, end: now(), sentences: said.length, source, ok, hub: hub?.open }));
   if (hub?.open) hub.send({ type: 'take', id });
+  const before = chat.agent === 'morpheus' && journal ? journal.count() : 0;
   const ask = () => live(a, horaceAsk(chat), { onPart, effort, stop });
   // Stopped: what he heard is saved with a short note (the hub already shows it stopped, so nothing more is sent).
   const stopped = () => { log.log?.(`[line] ${chat.agent}: Horace stopped it after ${((Date.now() - t0) / 1000).toFixed(1)} s`); return said.length ? `${said.join(' ')} ${STOPPED_NOTE}` : STOPPED_NOTE; };
@@ -181,7 +200,9 @@ export async function answerHorace(chat, { agents, live = askLiveAgent, hub = nu
     if (hub?.open) hub.send({ type: 'done', id });
     if (firstAny) log.log?.(`[line] ${chat.agent}: first sentence to the phone after ${(firstAny / 1000).toFixed(1)} s, done after ${((now() - t0) / 1000).toFixed(1)} s`);
     timed(true);
-    return said.length ? said.join(' ') : answer;
+    const heard = said.length ? said.join(' ') : answer;
+    try { journalPhoneTalk(chat, heard, journal, { before }); } catch (e) { log.warn?.(`[line] Morpheus's phone talk didn't reach his journal: ${e.message}`); }
+    return heard;
   } catch (e) {
     if (stop.t.stopped) return stopped();
     await clips;
@@ -290,7 +311,7 @@ export async function runTaylor(chat, ctx = {}, { queryImpl = query } = {}) {
  *  12/15 (Night Shift): resume = questions a stopped server had taken (inflight.takeLeftovers). They are still Working
  *  in Wolf Hall, so /line/pending won't list them for 15 minutes: they're answered first, with their saved context.
  *  inflightFile: where taken questions are saved (startLine passes LINE_INFLIGHT; tests leave it off). */
-export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, hub = null, clip = liveClip, log = console, now = Date.now, resume = [], inflightFile = null } = {}) {
+export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, hub = null, clip = liveClip, log = console, now = Date.now, resume = [], inflightFile = null, journal = null } = {}) {
   const r = await fetcher('GET', '/line/pending');
   if (r.status >= 400) throw new Error(`pending: HTTP ${r.status} ${r.body.slice(0, 200)}`);
   const listed = r.json?.pending || [], ctx = r.json?.taylor || {};
@@ -313,7 +334,7 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
     if (took?.json?.skipped) { finish(); continue; } // a resumed one that was answered just before the restart
     try {
       let answer;
-      if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'poll' });
+      if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'poll', journal });
       else answer = await taylor(chat, myCtx);
       await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
       finish();
@@ -333,22 +354,22 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
 
 /** 12/14 line-fast: one of Horace's questions straight from the hub (no Notion read and no "Working" save first: the
  *  phone sees it working on the hub). The answer is saved in Notion as before. */
-export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, live = askLiveAgent, clip = liveClip, log = console, now = Date.now, retryMs = 2000, inflightFile = null } = {}) {
+export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, live = askLiveAgent, clip = liveClip, log = console, now = Date.now, retryMs = 2000, inflightFile = null, journal = null } = {}) {
   // The hub only ever carries Horace's questions; anything else is ignored here too.
   if (chat?.person !== 'Horace' || !['oracle', 'trinity', 'morpheus'].includes(chat.agent) || !/^[a-z0-9]{8,32}$/.test(String(chat.id || ''))) return false;
   if (!claimLine(chat.id, now())) return false;
   // 12/15: counted as busy (restarts wait) and saved, so a restart that comes anyway answers it again at once.
   inflight.begin('line', chat.id, now());
   if (inflightFile) inflight.saveTaken(inflightFile, chat, null, now());
-  try { return await hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs }); }
+  try { return await hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs, journal }); }
   finally { inflight.end('line', chat.id); if (inflightFile) inflight.dropTaken(inflightFile, chat.id); }
 }
-async function hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs }) {
+async function hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs, journal }) {
   const where = `/line/Horace/${chat.id}`;
   let answer;
   if (wasStopped(chat.id, now())) answer = STOPPED_NOTE; // 12/15 stopped before it started: saved as stopped, never answered
   else {
-    try { answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'hub' }); }
+    try { answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'hub', journal }); }
     catch (e) {
       doneLine(chat.id);
       if (retryLater(e, chat.askedAt, now())) { log.warn?.(`[line] Horace's ${chat.agent} question waits: Claude isn't available on this PC (${e.message.slice(0, 120)})`); return false; }
@@ -397,7 +418,7 @@ export function startLine({ agents } = {}) {
     running = true;
     let wait = null;
     const resume = leftovers; leftovers = [];
-    try { if (await processLine({ agents, hub, resume, inflightFile: LINE_INFLIGHT })) last = Date.now(); } // an answer just went out: stay quick for the next question
+    try { if (await processLine({ agents, hub, resume, inflightFile: LINE_INFLIGHT, journal: morpheusJournal })) last = Date.now(); } // an answer just went out: stay quick for the next question
     catch (e) {
       if (/429|rate.?limit/i.test(e.message)) { wait = 20000; console.warn('[line] Notion is rate-limiting: waiting 20 seconds'); }
       else if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[line]', e.message);
@@ -407,7 +428,7 @@ export function startLine({ agents } = {}) {
     timer = setTimeout(tick, wait || (hub.open ? BACKSTOP_MS : lineDelay(new Date(), last)));
   };
   const hub = process.env.WATSON_LINE_HUB === 'off' ? { open: false, send: () => false } : connectHub({
-    onAsk: (chat) => { processHubAsk(chat, { agents, hub, inflightFile: LINE_INFLIGHT }).catch((e) => console.warn('[line] fast line:', e.message)); },
+    onAsk: (chat) => { processHubAsk(chat, { agents, hub, inflightFile: LINE_INFLIGHT, journal: morpheusJournal }).catch((e) => console.warn('[line] fast line:', e.message)); },
     onNudge: (kind) => { if (kind) emitNudge(kind); else setTimeout(tick, 300); }, // no kind: Taylor's question, just saved: answer it from /line/pending now
     onHello: setHello, // 12/15: which helpers the worker nudges (server/pc-nudges.js)
     onStop: (id) => { stopLine(id); }, // 12/15 Horace tapped Stop: that turn ends now, so his next question starts at once

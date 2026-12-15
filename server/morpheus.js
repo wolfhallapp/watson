@@ -42,6 +42,15 @@ export function journalAdd({ entry, mood, tags = [], followUps = [] }, now = new
 export function journalEntries() {
   return read(JOURNAL).split(/\n(?=## )/).filter((s) => s.startsWith('## '));
 }
+// The journal as the Line's phone backstop sees it (12/15 Night Shift): how many entries, the newest one, when the file
+// was last written, a new entry, or more lines under the newest entry.
+export const morpheusJournal = {
+  count: () => journalEntries().length,
+  last: () => journalEntries().at(-1) || '',
+  lastAt: () => { try { return fs.statSync(JOURNAL).mtimeMs; } catch { return 0; } },
+  add: (e) => journalAdd(e),
+  append: (t) => { ensureDir(); fs.appendFileSync(JOURNAL, String(t).trim() + '\n'); },
+};
 export function journalRead({ query, last = 5 } = {}) {
   let e = journalEntries();
   if (query) { const q = query.toLowerCase().split(/\s+/).filter(Boolean); e = e.filter((s) => q.every((w) => s.toLowerCase().includes(w))); }
