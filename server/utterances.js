@@ -63,10 +63,14 @@ const usedIds = () => {
   try { return new Set(fs.readFileSync(usedFile(), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).id; } catch { return null; } })); } catch { return new Set(); }
 };
 
-/** His last few messages from the PC that can still back a handoff (newest first): what the Oracle may cite. */
+// 12/15 per Horace ("anything you can do, the Oracle on my phone can do"): his signed-in Oracle screen in the app counts
+// like the PC. Those are recorded with channel PHONE (signed, so it can't be changed later).
+export const PHONE = 'phone';
+const fromHorace = (u) => u.fromPc || u.channel === PHONE;
+/** His last few messages from the PC or his phone that can still back a handoff (newest first): what the Oracle may cite. */
 export function recentUtterances(n = 6, now = Date.now()) {
   const used = usedIds();
-  return readAll().filter((u) => verified(u) && u.fromPc && now - Date.parse(u.at) < APPROVAL_TTL_MS && !used.has(u.id)).slice(-n).reverse()
+  return readAll().filter((u) => verified(u) && fromHorace(u) && now - Date.parse(u.at) < APPROVAL_TTL_MS && !used.has(u.id)).slice(-n).reverse()
     .map(({ id, at, text }) => ({ id, at, text }));
 }
 
@@ -77,7 +81,7 @@ export function useUtterance(id, scope, now = Date.now()) {
   const u = readAll().find((x) => x.id === String(id || ''));
   if (!u) return { ok: false, why: 'no message of his has that id' };
   if (!verified(u)) return { ok: false, why: 'that record does not match its signature, so it was changed after he said it' };
-  if (!u.fromPc) return { ok: false, why: 'he said that on another device; approvals count only from the PC' };
+  if (!fromHorace(u)) return { ok: false, why: 'he said that on another device; approvals count only from the PC or his own Oracle screen' };
   if (now - Date.parse(u.at) >= APPROVAL_TTL_MS) return { ok: false, why: 'his words are more than 2 hours old; ask him again' };
   if (usedIds().has(u.id)) return { ok: false, why: 'those words already backed another handoff; each covers one action' };
   fs.appendFileSync(usedFile(), JSON.stringify({ id: u.id, scope: String(scope || '').slice(0, 200), at: new Date(now).toISOString() }) + '\n');

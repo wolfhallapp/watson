@@ -583,7 +583,7 @@ export function createWatsonTools(send, currentSessionId = () => null) {
       // The crew bridge (front-door step 3, 12/3): she is his only door and hands work to the specialists in code.
       tool(
         'his_words',
-        "List Horace's last few messages from his PC that can still back a handoff (under 2 hours old, not used yet), each with its id. Use the id as crew_handoff's approvalRef when he OK'd that exact action. Words he said on his phone don't count.",
+        "List Horace's last few messages from his PC or his own Oracle screen in the app that can still back a handoff (under 2 hours old, not used yet), each with its id. Use the id as crew_handoff's approvalRef when he OK'd that exact action. Since 12/15 his phone's Oracle screen counts like the PC.",
         {},
         async () => {
           const list = recentUtterances(6);

@@ -32,7 +32,7 @@ test('Horace\'s prompts say he is away and listening, and each agent stands alon
   assert.match(horaceAsk({ agent: 'trinity', question: 'good morning', morning: true }), /verse for the day/);
   assert.doesNotMatch(horaceAsk({ agent: 'trinity', question: 'good morning', morning: true }), /Oracle's morning rundown/);
   assert.match(horaceAsk({ agent: 'morpheus', question: 'I feel stuck' }), /Morpheus's screen/);
-  assert.match(horaceAsk({ agent: 'oracle', question: 'what is due' }), /cannot see the PC screen or approve/);
+  assert.match(horaceAsk({ agent: 'oracle', question: 'what is due' }), /cannot see the PC screen, but his words here count as his own/);
 });
 
 test('processLine routes Horace to his live agents and Taylor to the walled-off runner', async () => {
@@ -116,4 +116,17 @@ test('Morpheus is Horace\'s alone: a Taylor question to him is refused, never an
   const n = await processLine({ agents: { morpheus: { name: 'M' } }, fetcher, live: async (a) => `${a.name} here`, taylor: async () => { taylorRan = true; return 'x'; }, log: { warn() {} } });
   assert.equal(n, 1); assert.equal(taylorRan, false);
   assert.deepEqual(calls.filter((c) => c[0] !== '/line/pending'), [['/line/Taylor/aaaaaaaa05', 'Failed'], ['/line/Horace/aaaaaaaa06', 'Working'], ['/line/Horace/aaaaaaaa06', 'Answered']]);
+});
+
+test('12/15 per Horace: words from his phone Oracle screen back a handoff like the PC; other devices still don\'t', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const u = await import('../server/utterances.js');
+  u.setUtteranceDir(fs.mkdtempSync(path.join(os.tmpdir(), 'utt-')));
+  const phone = u.recordUtterance({ text: 'yes from my phone', channel: u.PHONE });
+  const other = u.recordUtterance({ text: 'yes from somewhere else', channel: 'oracle', fromPc: false });
+  const ids = u.recentUtterances(20).map((x) => x.id);
+  assert.ok(ids.includes(phone.id));
+  assert.ok(!ids.includes(other.id));
+  assert.equal(u.useUtterance(phone.id, 'test').ok, true);
+  assert.equal(u.useUtterance(other.id, 'test').ok, false);
 });
