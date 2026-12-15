@@ -8,7 +8,7 @@ import path from 'node:path';
 import { classify, alwaysAsks, requestApproval, answerApproval, pendingApprovals, denyAllPending } from '../server/approvals.js';
 import { isPcRequest } from '../server/devices.js';
 import { recordUtterance, recentUtterances, useUtterance, setUtteranceDir, APPROVAL_TTL_MS } from '../server/utterances.js';
-import { crewHandoff, setCrewDir, subRunBlock, subRunGate, validateHandoff, hardGate, neverRelayed, moneyAsk, weekPctFromState, SUBRUN_OK, subRunPrompt } from '../server/crew.js';
+import { lint, crewHandoff, setCrewDir, subRunBlock, subRunGate, validateHandoff, hardGate, neverRelayed, moneyAsk, weekPctFromState, SUBRUN_OK, subRunPrompt } from '../server/crew.js';
 import { unattendedBlock } from '../server/agent.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'crew-'));
@@ -415,4 +415,12 @@ test('routines may leave a crew card but never run a specialist or pass on his w
   assert.equal(unattendedBlock('mcp__watson__crew_handoff', { to: 'Ghost' }), null);
   assert.ok(unattendedBlock('mcp__watson__crew_handoff', { to: 'Ghost', run: true }));
   assert.ok(unattendedBlock('mcp__watson__crew_handoff', { to: 'Mifune', approvalRef: 'u-1' }));
+});
+
+test('our own all-digit ids are not account numbers; real card and account numbers are still refused (12/15)', () => {
+  assert.equal(lint({ ask: 'The draft spec is at /tmp/d/tvd-20261204-918418.json. Keep "draft": "tvd-20261204-013920".' }), null);
+  assert.equal(lint({ ask: 'Follow up on card o-20261215-123456' }), null);
+  assert.match(lint({ ask: 'card 4111 1111 1111 1111' }), /account or card numbers/);
+  assert.match(lint({ numbers: 'acct 20261204123456' }), /account or card numbers/);
+  assert.match(lint({ ask: 'routing 2026-1204-1234-56' }), /account or card numbers/);
 });

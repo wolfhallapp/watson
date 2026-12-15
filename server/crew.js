@@ -82,8 +82,11 @@ const NEVER_WRITE = [
   [/\b(password|passcode|pin code|\bPIN\b|one-time code|otp)\b/i, 'passwords, PINs and codes never go in a handoff'],
   [/\b\d(?:[ -]?\d){11,18}\b/, 'full account or card numbers never go in a handoff'],
 ];
+// Our own ids (a card o-20261204-123456, a TV draft tvd-...) are a date plus 6 random hex, all digits about 1 time in
+// 17, and then read as a 14-digit account number: about 1 Send to Sati in 17 was refused (Night Shift 12/15, a flaky test).
+const OWN_ID = /\b[a-z]{1,8}-\d{8}-[0-9a-f]{6}\b/g;
 export function lint(fields) {
-  const all = JSON.stringify(fields);
+  const all = JSON.stringify(fields).replace(OWN_ID, (id) => id.replace(/\d/g, '#'));
   for (const [re, why] of NEVER_WRITE) if (re.test(all)) return why;
   return null;
 }
