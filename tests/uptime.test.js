@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { step, queueNotices, noticeText, appendLog, runOnce, emptyState, minutesText, SITE_URL, CONTROL_URL } from '../server/uptime.js';
+import { step, queueNotices, noticeText, appendLog, runOnce, checkOnce, errorText, emptyState, minutesText, SITE_URL, CONTROL_URL, RECHECK_MS } from '../server/uptime.js';
 import { WORKER_URL } from '../server/knowledge.js';
 
 const UP = { ok: true }, DOWN = { ok: false };
+const noWait = async () => {};
 const t = (min) => new Date(Date.UTC(2026, 10, 23, 15, 0) + min * 60000).toISOString(); // 9:00 AM Central + min
 
 test('one miss is quiet; two in a row alerts once; recovery says so once', () => {
@@ -88,7 +89,7 @@ test('runOnce: reads /health with the key, pushes Horace only after the second m
   };
   const net = fakeNet(table);
   let min = 0;
-  const run = () => runOnce({ ...net, key: 'k-test', now: () => new Date(t(min)), toast: async (x) => toasts.push(x), ...files });
+  const run = () => runOnce({ ...net, wait: noWait, key: 'k-test', now: () => new Date(t(min)), toast: async (x) => toasts.push(x), ...files });
   let r = await run();
   assert.equal(r.sent.length, 0);
   assert.equal(net.calls.find((c) => c.url.endsWith('/health')).headers['X-Worker-Key'], 'k-test');
@@ -119,7 +120,7 @@ test('runOnce: worker down means the push waits, then one combined push when it 
   const table = { [WORKER_URL + '/health']: 'fail', [SITE_URL]: json(200, {}), [WORKER_URL + '/push/send']: json(200, { ok: true, sent: 2 }) };
   const net = fakeNet(table);
   let min = 0;
-  const run = () => runOnce({ ...net, key: 'k', now: () => new Date(t(min)), toast: async () => {}, ...files });
+  const run = () => runOnce({ ...net, wait: noWait, key: 'k', now: () => new Date(t(min)), toast: async () => {}, ...files });
   await run(); min = 15; let r = await run();
   assert.equal(r.sent.length, 0);
   assert.equal(r.state.pending.length, 1, 'the down notice waits for the worker');
@@ -138,7 +139,7 @@ test('runOnce: both fail and the control page fails too = offline, nothing count
   const files = { stateFile: path.join(dir, 's.json'), logFile: path.join(dir, 'l.jsonl') };
   const net = fakeNet({ [CONTROL_URL]: 'fail' });
   for (let i = 0; i < 3; i++) {
-    const r = await runOnce({ ...net, key: 'k', now: () => new Date(t(i * 15)), toast: async () => assert.fail('no toast'), ...files });
+    const r = await runOnce({ ...net, wait: noWait, key: 'k', now: () => new Date(t(i * 15)), toast: async () => assert.fail('no toast'), ...files });
     assert.equal(r.res.offline, true);
     assert.equal(r.notices.length, 0);
   }
@@ -148,8 +149,59 @@ test('runOnce: both fail and the control page fails too = offline, nothing count
 test('a /health that answers 200 but not ok:true counts as a miss', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   const net = fakeNet({ [WORKER_URL + '/health']: json(200, { error: 'boom' }), [SITE_URL]: json(200, {}) });
-  const r = await runOnce({ ...net, key: 'k', now: () => new Date(t(0)), toast: async () => {}, stateFile: path.join(dir, 's.json'), logFile: path.join(dir, 'l.jsonl') });
+  const r = await runOnce({ ...net, wait: noWait, key: 'k', now: () => new Date(t(0)), toast: async () => {}, stateFile: path.join(dir, 's.json'), logFile: path.join(dir, 'l.jsonl') });
   assert.equal(r.res.worker.ok, false);
   assert.equal(r.state.worker.misses, 1);
   fs.rmSync(dir, { recursive: true });
+});
+
+// 12/15: the 12/14 12:12 PM false alarm. A failure counts only when a second try a minute later fails too.
+test('a check that fails once and answers a minute later is not a miss (the 12/14 false alarm)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const files = { stateFile: path.join(dir, 's.json'), logFile: path.join(dir, 'l.jsonl') };
+  let siteTries = 0;
+  const waits = [];
+  const net = fakeNet({
+    [WORKER_URL + '/health']: json(200, { ok: true }),
+    [SITE_URL]: () => { siteTries += 1; if (siteTries % 2) { const e = new Error('fetch failed'); e.cause = { code: 'ECONNRESET' }; throw e; } return { ok: true, status: 200 }; },
+    [WORKER_URL + '/push/send']: json(200, { ok: true, sent: 1 }),
+  });
+  for (let i = 0; i < 3; i++) {
+    const r = await runOnce({ ...net, wait: async (ms) => waits.push(ms), key: 'k', now: () => new Date(t(i * 15)), toast: async () => assert.fail('no toast'), ...files });
+    assert.equal(r.res.site.ok, true);
+    assert.equal(r.res.site.firstTry.error, 'fetch failed (ECONNRESET)');
+    assert.equal(r.state.site.misses, 0);
+    assert.equal(r.notices.length, 0);
+  }
+  assert.deepEqual(waits, [RECHECK_MS, RECHECK_MS, RECHECK_MS]);
+  assert.equal(RECHECK_MS, 60000);
+  assert.equal(net.calls.filter((c) => c.url.endsWith('/push/send')).length, 0);
+  assert.match(fs.readFileSync(files.logFile, 'utf8'), /"firstTry":\{"ok":false,"status":0,"error":"fetch failed \(ECONNRESET\)"\}/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('only what failed is tried again, and nothing waits when all is well', async () => {
+  const waits = [];
+  let net = fakeNet({ [WORKER_URL + '/health']: json(200, { ok: true }), [SITE_URL]: json(200, {}) });
+  let r = await checkOnce({ ...net, key: 'k', wait: async (ms) => waits.push(ms) });
+  assert.equal(waits.length, 0);
+  assert.equal(net.calls.length, 2);
+  assert.equal(r.site.firstTry, undefined);
+  net = fakeNet({ [WORKER_URL + '/health']: json(200, { ok: true }), [SITE_URL]: json(503, {}) });
+  r = await checkOnce({ ...net, key: 'k', wait: async (ms) => waits.push(ms) });
+  assert.equal(waits.length, 1);
+  assert.equal(net.calls.filter((c) => c.url.endsWith('/health')).length, 1, 'the worker is not asked twice');
+  assert.equal(net.calls.filter((c) => c.url === SITE_URL).length, 2);
+  assert.equal(r.site.ok, false);
+  assert.equal(r.site.firstTry.status, 503);
+});
+
+test('errorText names the real cause, without repeating it', () => {
+  assert.equal(errorText(new Error('boom')), 'boom');
+  const e = new Error('fetch failed'); e.cause = { code: 'UND_ERR_CONNECT_TIMEOUT', address: '98.84.224.111' };
+  assert.equal(errorText(e), 'fetch failed (UND_ERR_CONNECT_TIMEOUT 98.84.224.111)');
+  const agg = new Error('fetch failed'); agg.cause = { errors: [{ code: 'ETIMEDOUT' }, { code: 'ENETUNREACH' }, { code: 'ETIMEDOUT' }] };
+  assert.equal(errorText(agg), 'fetch failed (ETIMEDOUT ENETUNREACH)');
+  const t2 = new Error('The operation was aborted due to timeout'); t2.cause = { message: 'x' };
+  assert.equal(errorText(t2), 'The operation was aborted due to timeout (x)');
 });

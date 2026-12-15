@@ -1,11 +1,15 @@
 // Uptime watch (11/23, Night Shift task #21): every 15 minutes, a cheap check (no AI call) of the Wolf Hall
-// worker's /health and the Netlify site. After 2 misses in a row Horace gets ONE push ("Wolf Hall is down: ...")
+// worker's /health and the Netlify site. After 2 misses in a row (each one a failure confirmed a minute later) Horace gets ONE push ("Wolf Hall is down: ...")
 // and one more when it's back. Quiet otherwise. If the PC itself can't reach the internet (Starlink out), that
 // is not Wolf Hall being down: those checks are logged as "offline" and never count as a miss.
 // The push goes through the worker's POST /push/send (master key, Horace only), so when the worker itself is the
 // thing that's down the push can't go yet: it waits and is retried each check (a Windows toast goes up right away),
 // and if the worker comes back first, Horace gets one "was down ... back now" push instead of two.
 // A 7-day log of every check is kept in data/uptime-log.jsonl; the state in data/uptime-state.json.
+// 12/15 (Night Shift, after the 12/14 12:12 PM "site is down" push while the site answered): a check that fails is
+// tried again a minute later in the same round, and only a second failure counts as a miss. The log keeps the
+// first try as `firstTry`, and an error now carries Node's real cause (ECONNRESET, UND_ERR_CONNECT_TIMEOUT, ...),
+// not just "fetch failed", so the next false alarm can be traced.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
@@ -17,6 +21,8 @@ export const SITE_URL = 'https://thriving-brigadeiros-fe0954.netlify.app/';
 export const CONTROL_URL = 'https://www.gstatic.com/generate_204';
 export const EVERY_MS = 15 * 60 * 1000;
 export const MISSES_TO_ALERT = 2;
+export const RECHECK_MS = 60 * 1000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const LOG_DAYS = 7;
 export const LOG_FILE = path.join(DATA_DIR, 'uptime-log.jsonl');
 export const STATE_FILE = path.join(DATA_DIR, 'uptime-state.json');
@@ -38,8 +44,20 @@ export function minutesText(ms) {
 }
 function join(list) { return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]; }
 
-/** One round of checks. Each result is {ok, status, ms, version?, notion?, error?}. Never throws. */
-export async function checkOnce({ fetchImpl = fetch, key = workerKey, timeout = 20000 } = {}) {
+/** "fetch failed (UND_ERR_CONNECT_TIMEOUT 98.84.224.111)": the message plus Node's underlying cause, when there is one. */
+export function errorText(e) {
+  const msg = String(e?.message || e);
+  const c = e?.cause;
+  const why = c ? [c.code, c.address, ...(Array.isArray(c.errors) ? c.errors.map((x) => x.code) : [])].filter(Boolean)
+    .filter((x, i, a) => a.indexOf(x) === i).join(' ') || String(c.message || '').slice(0, 60) : '';
+  return (why && !msg.includes(why) ? `${msg} (${why})` : msg).slice(0, 160);
+}
+
+/**
+ * One round of checks. Each result is {ok, status, ms, version?, notion?, error?, firstTry?}. Never throws.
+ * Whatever fails is tried once more after `recheckMs`; it counts as down only if that fails too.
+ */
+export async function checkOnce({ fetchImpl = fetch, key = workerKey, timeout = 20000, recheckMs = RECHECK_MS, wait = sleep } = {}) {
   const probe = async (url, opts, judge) => {
     const t0 = Date.now();
     try {
@@ -47,21 +65,31 @@ export async function checkOnce({ fetchImpl = fetch, key = workerKey, timeout = 
       const out = { status: r.status, ms: Date.now() - t0 };
       return { ...out, ...(await judge(r)) };
     } catch (e) {
-      return { ok: false, status: 0, ms: Date.now() - t0, error: String(e?.message || e).slice(0, 120) };
+      return { ok: false, status: 0, ms: Date.now() - t0, error: errorText(e) };
     }
   };
   let k = '';
   try { k = typeof key === 'function' ? key() : key; } catch { k = ''; }
-  const [worker, site] = await Promise.all([
-    probe(WORKER_URL + '/health', { headers: k ? { 'X-Worker-Key': k } : {} }, async (r) => {
+  const probes = {
+    worker: () => probe(WORKER_URL + '/health', { headers: k ? { 'X-Worker-Key': k } : {} }, async (r) => {
       if (!r.ok) return { ok: false };
       let j = null; try { j = await r.json(); } catch { return { ok: false, error: 'not JSON' }; }
       // Notion being slow is logged but isn't "Wolf Hall is down": the worker answered.
       return { ok: j?.ok === true, version: j?.version || null, notion: j?.notion ?? null };
     }),
-    probe(SITE_URL, { method: 'GET' }, async (r) => ({ ok: r.ok })),
-  ]);
+    site: () => probe(SITE_URL, { method: 'GET' }, async (r) => ({ ok: r.ok })),
+  };
+  const [worker, site] = await Promise.all([probes.worker(), probes.site()]);
   const res = { worker, site };
+  const failed = TARGETS.filter((t) => !res[t].ok);
+  if (failed.length && recheckMs >= 0) {
+    await wait(recheckMs);
+    const again = await Promise.all(failed.map((t) => probes[t]()));
+    failed.forEach((t, i) => {
+      const { ok, status, error } = res[t];
+      res[t] = { ...again[i], firstTry: { ok, status, ...(error ? { error } : {}) } };
+    });
+  }
   // Only when both fail: is it the house internet? Then nothing counts.
   if (!worker.ok && !site.ok) {
     const c = await probe(CONTROL_URL, {}, async (r) => ({ ok: r.status === 204 || r.ok }));
@@ -152,8 +180,8 @@ export function appendLog(entry, { file = LOG_FILE, now = new Date() } = {}) {
 
 /** One full round: check, log, update state, send what's waiting. Returns what happened (for tests and the console). */
 export async function runOnce({ fetchImpl = fetch, key = workerKey, now = () => new Date(), push = pushHorace, toast = windowsNotify,
-  stateFile = STATE_FILE, logFile = LOG_FILE } = {}) {
-  const res = await checkOnce({ fetchImpl, key });
+  stateFile = STATE_FILE, logFile = LOG_FILE, recheckMs = RECHECK_MS, wait = sleep } = {}) {
+  const res = await checkOnce({ fetchImpl, key, recheckMs, wait });
   const at = now().toISOString();
   const { state: s, notices } = step(readState(stateFile), res, at);
   appendLog({ at, ...res, ...(notices.length ? { notices: notices.map((n) => `${n.kind}:${n.targets.join('+')}`) } : {}) }, { file: logFile, now: now() });
