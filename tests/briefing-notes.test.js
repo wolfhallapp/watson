@@ -35,7 +35,7 @@ test('readNotes: file next to the state file; missing or broken file = no notes'
 
 test('prepareBriefingExtras adds due notes at the end, and a failing notes reader is only logged', async () => {
   const statePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'notes-')), 'briefing-extras.json');
-  const base = { construct: () => null, get: async () => { throw new Error('offline'); }, branches: () => [], statePath, now: new Date('2026-12-14T12:40:00Z'), log: () => {} };
+  const base = { construct: () => null, nightStuck: async () => null, get: async () => { throw new Error('offline'); }, branches: () => [], statePath, now: new Date('2026-12-14T12:40:00Z'), log: () => {} };
   assert.deepEqual(await prepareBriefingExtras({ ...base, notes: () => [{ line: 'note A', until: '2026-12-20' }, { line: 'old', until: '2026-12-01' }] }), [WEATHER_UNAVAILABLE, 'note A']);
   const logs = [];
   assert.deepEqual(await prepareBriefingExtras({ ...base, log: (m) => logs.push(m), notes: () => { throw new Error('boom'); } }), [WEATHER_UNAVAILABLE]);

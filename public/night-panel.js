@@ -13,6 +13,7 @@ function render(d) {
   if (!box) return;
   const head = [
     d.window ? `<div class="ns-window">☾ ${esc(d.window)}</div>` : '',
+    d.stuck ? `<div class="ns-stuck" role="alert">⚠ ${esc(d.stuck)}</div>` : '',
     d.report ? `<div class="ns-report"><b>Last report ${esc(md(d.report.date))}</b>${d.report.summary ? ' · ' + esc(d.report.summary) : ''}</div>` : '',
   ].join('');
   let body;

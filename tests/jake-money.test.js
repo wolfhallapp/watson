@@ -53,14 +53,14 @@ test('the moves line: the remaining moves, capped, and nothing when there are no
 test('the prepared briefing carries the moves line, and the prompt says to use only it', async () => {
   const c = fresh();
   c.apply('update', { strategy: 'prolific', fields: { briefing: false } });
-  const lines = await prepareBriefingExtras({ construct: () => c.summary(), get: async () => ({ status: 502, body: '' }), branches: () => [], statePath: path.join(tmp(), 'x.json'), log: () => {} });
+  const lines = await prepareBriefingExtras({ construct: () => c.summary(), nightStuck: async () => null, get: async () => ({ status: 502, body: '' }), branches: () => [], statePath: path.join(tmp(), 'x.json'), log: () => {} });
   const mv = lines.find((l) => l.startsWith('🏗️'));
   assert.ok(mv && !/Prolific/.test(mv) && /Respondent/.test(mv));
   const brief = ROUTINES.find((r) => /morning briefing/i.test(r.prompt));
   assert.match(brief.prompt, /use only the "🏗️" line/);
   assert.match(brief.prompt, /Never list the unclaimed-property search, Prolific or Respondent/);
   // A broken tree never holds the briefing up.
-  const safe = await prepareBriefingExtras({ construct: () => { throw new Error('bad json'); }, get: async () => ({ status: 502, body: '' }), branches: () => [], statePath: path.join(tmp(), 'y.json'), log: () => {} });
+  const safe = await prepareBriefingExtras({ construct: () => { throw new Error('bad json'); },  nightStuck: async () => null, get: async () => ({ status: 502, body: '' }), branches: () => [], statePath: path.join(tmp(), 'y.json'), log: () => {} });
   assert.ok(!safe.some((l) => l.startsWith('🏗️')));
 });
 

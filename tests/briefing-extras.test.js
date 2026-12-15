@@ -95,7 +95,7 @@ test('prepareBriefingExtras: read-only GETs only, a failed source is skipped, st
     throw new Error('unexpected ' + p);
   };
   const now = new Date('2026-11-23T12:40:00Z');
-  const lines = await prepareBriefingExtras({ construct: () => null, get, branches: () => [{ repo: 'oracle', branch: 'b', date: '2026-11-20' }], statePath, now, log: (m) => logs.push(m) });
+  const lines = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get, branches: () => [{ repo: 'oracle', branch: 'b', date: '2026-11-20' }], statePath, now, log: (m) => logs.push(m) });
   assert.deepEqual(asked, ['/property', '/away', '/vehicles', '/accountant']);
   // #63: the weather line is always first; with /property down it says NWS didn't answer instead of leaving a gap.
   assert.equal(lines.length, 4);
@@ -104,10 +104,10 @@ test('prepareBriefingExtras: read-only GETs only, a failed source is skipped, st
   assert.match(logs.join('\n'), /\/property skipped/);
   assert.deepEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).accountant, { level: 10, finished: true, count: 34, earned: 0, on: '2026-11-23' });
   // The next morning: the Accountant has nothing new to say.
-  const next = await prepareBriefingExtras({ construct: () => null, get, branches: () => [], statePath, now: new Date('2026-11-24T12:40:00Z'), log: () => {} });
+  const next = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get, branches: () => [], statePath, now: new Date('2026-11-24T12:40:00Z'), log: () => {} });
   assert.deepEqual(next.slice(1).map((l) => l.slice(0, 2)), ['🛻']);
   // Everything failing still never throws.
-  assert.deepEqual(await prepareBriefingExtras({ construct: () => null, get: async () => { throw new Error('offline'); }, branches: () => { throw new Error('no git'); }, statePath, now, log: () => {} }), [WEATHER_UNAVAILABLE]);
+  assert.deepEqual(await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get: async () => { throw new Error('offline'); }, branches: () => { throw new Error('no git'); }, statePath, now, log: () => {} }), [WEATHER_UNAVAILABLE]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -139,7 +139,7 @@ test('prepareBriefingExtras: the trip town line sits under the house line, and a
   const place = async (town, o) => { towns.push(town); assert.equal(o.now, now); return { line: `🌤️ Weather in ${town} (National Weather Service): Today high 49, sunny.` }; };
   // Away: house line first, then the town, both before everything else; only GETs were asked.
   const a = mk({ ok: true, on: true, phase: 'away', leave: '2026-11-25T12:00' });
-  const lines = await prepareBriefingExtras({ construct: () => null, get: a.get, branches: () => [], statePath, now, log: () => {}, place });
+  const lines = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get: a.get, branches: () => [], statePath, now, log: () => {}, place });
   assert.match(lines[0], /^\S+ Weather at the house/);
   assert.equal(lines[1], `🌤️ Weather in ${TRIP_TOWN} (National Weather Service): Today high 49, sunny.`);
   assert.equal(lines.length, 2);
@@ -147,16 +147,16 @@ test('prepareBriefingExtras: the trip town line sits under the house line, and a
   assert.ok(a.asked.includes('/away'));
   // Away mode off: no town line and the town isn't looked up at all.
   towns.length = 0;
-  const off = await prepareBriefingExtras({ construct: () => null, get: mk({ ok: true, on: false, phase: 'off' }).get, branches: () => [], statePath, now, log: () => {}, place });
+  const off = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get: mk({ ok: true, on: false, phase: 'off' }).get, branches: () => [], statePath, now, log: () => {}, place });
   assert.equal(off.length, 1); assert.deepEqual(towns, []);
   // Due, but NWS (or the geocoder) failed: a plain line, never a gap.
   const logs = [];
-  const miss = await prepareBriefingExtras({ construct: () => null, get: mk({ ok: true, on: true, phase: 'away' }).get, branches: () => [], statePath, now, log: (m) => logs.push(m),
+  const miss = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get: mk({ ok: true, on: true, phase: 'away' }).get, branches: () => [], statePath, now, log: (m) => logs.push(m),
     place: async () => { throw new Error('api.weather.gov HTTP 503'); } });
   assert.equal(miss[1], tripWeatherUnavailable(TRIP_TOWN));
   assert.match(logs.join('\n'), /trip weather \(api\.weather\.gov HTTP 503\)/);
   // /away itself down: just skipped, like any other extra.
-  const down = await prepareBriefingExtras({ construct: () => null, get: async (p) => { if (p === '/property') return { status: 200, body: JSON.stringify(prop) }; return { status: 500, body: '{}' }; },
+  const down = await prepareBriefingExtras({ construct: () => null, nightStuck: async () => null, get: async (p) => { if (p === '/property') return { status: 200, body: JSON.stringify(prop) }; return { status: 500, body: '{}' }; },
     branches: () => [], statePath, now, log: () => {}, place });
   assert.equal(down.length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
