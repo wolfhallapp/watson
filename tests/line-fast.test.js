@@ -145,6 +145,12 @@ test('liveClip uses each agent\'s page voice and drops clips too big for the lin
   assert.equal(await liveClip('keymaster', 'x', { synth: async () => ({ ok: true, audio: Buffer.from('x') }) }), null);
 });
 
+test('every streaming voice is a real Kokoro voice (an unknown id would quietly become Heart)', async () => {
+  const { KOKORO_VOICES } = await import('../server/tts.js');
+  const ids = new Set(KOKORO_VOICES.map((v) => v.id));
+  for (const [agent, voice] of Object.entries(LIVE_VOICES)) assert.ok(ids.has(voice), `${agent}: ${voice}`);
+});
+
 test('connectHub: master key header, asks and nudges handed on, pings, reconnects after a close', async () => {
   const made = [];
   class FakeWS extends EventEmitter { constructor(url, opts) { super(); this.url = url; this.opts = opts; this.out = []; made.push(this); } send(s) { this.out.push(s); } close() { this.emit('close'); } }

@@ -68,6 +68,10 @@ export function wavTo16(wav) {
 
 // Each agent's phone voice while streaming: her or his own page's Kokoro voice (public/app.js). The full designed
 // voices (Trinity's Qwen clone) stay on the ▶ Listen replay; they take too long for sentence-by-sentence.
+// Night Shift 12/15: the warm Qwen clone took 2.9 s for a 5-word line and 4.5-7.7 s for 12-13 words (budget ~1.5 s).
+// Against her clip, Heart is the nearest Kokoro voice (speaker match 0.82, pitch 210 Hz vs her 222; Bella 0.77,
+// Isabella 0.72, Jessica 0.71, Sarah 0.68; the slowed "~0.86" variants 0.59-0.62 sit too low). Every voice here must
+// be in KOKORO_VOICES (server/tts.js) or Kokoro quietly swaps in Heart.
 export const LIVE_VOICES = { oracle: 'af_sarah~0.86', trinity: 'af_heart', morpheus: 'am_onyx~0.9' };
 export const MAX_CLIP_B64 = 900000; // the hub keeps clips up to 1.5 MB; WebSocket messages stay well under 1 MiB
 
