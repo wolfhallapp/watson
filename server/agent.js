@@ -480,7 +480,7 @@ export class WatsonAgent {
       stderr: (d) => { if (process.env.WATSON_DEBUG) process.stderr.write(d); },
     };
 
-    const q = query({ prompt: this.input, options });
+    const q = (this.p.queryImpl || query)({ prompt: this.input, options }); // queryImpl: tests only (lost-session.test.js)
     this.q = q;
     this.#consume(q).catch((err) => {
       console.error(`[${this.p.key}] agent error:`, err);
@@ -488,6 +488,12 @@ export class WatsonAgent {
       // restart): forget it, so the next question starts a fresh conversation instead of failing the same way forever.
       if (/No conversation found/i.test(String(err?.message || err))) this.#forgetLostSession();
       this.send({ type: 'error', message: `${this.p.label}'s agent stopped: ${err.message}` });
+      // Whoever waits on this turn hears it failed (12/15): the phone line retries a lost conversation at once instead of
+      // waiting 6 minutes for "took too long", and a routine's handler can't fire later on someone else's turn.
+      if (this.q === q) {
+        const after = this.onceDone; this.onceDone = null; this.onPart = null;
+        if (after) try { after(false, String(err?.message || err), ''); } catch (e) { console.warn('  onceDone failed:', e.message); }
+      }
       if (this.p.helperWatch?.sessionGone('my conversation crashed, which ends every helper it started')) this.send({ type: 'helpers' });
     }).finally(() => {
       if (this.q !== q) return; // a reset already replaced this session
