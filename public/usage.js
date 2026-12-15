@@ -35,7 +35,7 @@ async function load() {
   } catch (e) { if (e.message !== 'auth') sync('could not read: ' + e.message, true); }
 }
 
-function draw() { kpis(); chart(); kinds(); biggest(); }
+function draw() { kpis(); chart(); kinds(); biggest(); speed(); }
 
 function kpis() {
   const n = rep.now || {};
@@ -114,6 +114,18 @@ function kinds() {
 function biggest() {
   const rows = rep.biggest.map((j) => `<tr><td>${esc(new Date(j.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(j.kind)}</td><td class="ask" title="${esc(j.ask)}">${esc(j.ask)}</td><td class="r">${money(j.usd)}</td><td class="r">${pct(j.week)}</td></tr>`).join('');
   $('biggest').innerHTML = `<tr><th>When</th><th>Job</th><th class="ask">What</th><th class="r">$</th><th class="r">Week</th></tr>${rows || '<tr><td colspan="5" class="mini">Nothing yet.</td></tr>'}`;
+}
+
+// 12/15 Speed card: first-word p50/p90 per agent, at the PC and on the phone (GET /usage/report's `speed`).
+const NAMES = { oracle: 'Oracle', architect: 'Architect', morpheus: 'Morpheus', trinity: 'Trinity', keymaster: 'Keymaster', persephone: 'Persephone', merovingian: 'Merovingian' };
+const secs = (ms) => (ms == null ? '–' : `${(ms / 1000).toFixed(1)} s`);
+function speed() {
+  const sp = rep.speed;
+  if (!sp) { $('speed').innerHTML = '<tr><td class="mini">No speed data from the Oracle yet.</td></tr>'; return; }
+  const cell = (ms) => `<td class="r ${ms == null ? '' : ms <= sp.fastMs ? 'fast' : 'slow'}">${secs(ms)}</td>`;
+  const row = (where, a) => `<tr><td>${esc(NAMES[a.agent] || a.agent)}</td><td>${where}</td><td class="r">${a.turns}</td>${cell(a.p50)}${cell(a.p90)}<td class="r">${Math.round((a.fast / a.turns) * 100)}%</td></tr>`;
+  const rows = [...sp.pc.map((a) => row('PC', a)), ...sp.phone.map((a) => row('Phone', a))].join('');
+  $('speed').innerHTML = `<tr><th>Who</th><th>Where</th><th class="r">Turns</th><th class="r">p50</th><th class="r">p90</th><th class="r">Under 5 s</th></tr>${rows || '<tr><td colspan="6" class="mini">No timed turns in the last 7 days.</td></tr>'}`;
 }
 
 document.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {

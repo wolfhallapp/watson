@@ -12,3 +12,4 @@ table.t td.ask{color:var(--mut);max-width:0;width:45%;overflow:hidden;text-overf
 table.t td.r,table.t th.r{text-align:right}
 #dchart rect.bar{transition:opacity .15s}#dchart rect.bar:hover{opacity:.75}
 @media (max-width:560px){table.t td.ask{display:none}.chart{height:240px}}
+#speed td.fast{color:var(--g)}#speed td.slow{color:var(--amber)}

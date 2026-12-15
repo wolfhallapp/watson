@@ -27,6 +27,7 @@ import { PERSEPHONE, PERSEPHONE_ROUTINE, startPersephoneBooks, screenAction as c
 import { hubState, logMessage, tickerExtras, funMoneyOver } from './hub.js';
 import * as sandbox from './sandbox.js';
 import { readUsageReport } from './usage.js';
+import { readSpeedReport } from './speed.js';
 import { startWorkshopHelper } from './workshop.js';
 import { startLine } from './line.js';
 import { busyLanes } from './inflight.js';
@@ -144,7 +145,8 @@ function handleUsage(req, res, url) {
   if (lockedOut(ip) || !tokenOk(auth)) { noteFailure(ip, 'usage request with a bad token'); json(res, 401, { error: 'bad token' }); return; }
   if (req.method !== 'GET') { json(res, 404, { error: 'not found' }); return; }
   const days = Math.min(60, Math.max(1, parseInt(url.searchParams.get('days'), 10) || 14));
-  json(res, 200, readUsageReport({ days }));
+  // 12/15: plus the Speed card (first words, last 7 days, from data/latency-log.jsonl).
+  json(res, 200, { ...readUsageReport({ days }), speed: readSpeedReport({ days: 7 }) });
 }
 
 // The Budget Construct (2026-11-05): a what-if sandbox. GET /sandbox/live (read-only /spend-today),
