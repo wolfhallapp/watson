@@ -11,21 +11,29 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 export const hubUrl = (base = WORKER_URL) => base.replace(/^http/, 'ws') + '/line/connect';
 
 /** Connects and keeps reconnecting (1 s, doubling to 60 s). Returns { open, send(obj), stop() }. */
-export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000 } = {}) {
-  let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false;
+export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
+  let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false, upAt = 0, heard = 0, ponged = false;
   const go = () => {
     if (stopped) return;
     const k = key();
     if (!k) { setTimeout(go, 60000); return; }
     ws = new WS(url, { headers: { 'X-Worker-Key': k } });
     ws.on('open', () => {
-      open = true; backoff = 1000; quiet = false;
+      open = true; backoff = 1000; quiet = false; upAt = heard = now(); ponged = false;
       log.log?.('  The Line: the fast line to Wolf Hall is open (questions arrive at once, answers stream).');
-      ping = setInterval(() => { try { ws.send('ping'); } catch { /* closing */ } }, pingMs);
+      // 12/15: a line that stops answering pings (a dropped Starlink route can leave it half-open, never "closed") is
+      // dropped after three silent pings, so it reconnects instead of quietly missing questions. Armed only once a pong
+      // has come back, so a hub that never answers pings is left as it was.
+      const me = ws;
+      ping = setInterval(() => {
+        if (ponged && now() - heard > pingMs * 3) { log.warn?.('[line] the fast line went silent; dropping it'); try { me.terminate ? me.terminate() : me.close(); } catch { /* */ } return; }
+        try { me.send('ping'); } catch { /* closing */ }
+      }, pingMs);
     });
     ws.on('message', (data) => {
+      heard = now();
       const s = String(data);
-      if (s === 'pong') return;
+      if (s === 'pong') { ponged = true; return; }
       let m; try { m = JSON.parse(s); } catch { return; }
       try {
         if (m.type === 'ask') onAsk?.(m.chat);
@@ -34,9 +42,10 @@ export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hu
       } catch (e) { log.warn?.('[line] hub message:', e.message); }
     });
     ws.on('error', (e) => { if (!quiet) { log.warn?.(`[line] fast line: ${e.message} (polling Notion until it's back)`); quiet = true; } });
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
       const was = open; open = false; clearInterval(ping); ping = null;
-      if (was) log.warn?.('[line] the fast line closed; reconnecting');
+      // 12/15 sweep: it closed every 10-20 min with no clue why, so say the close code, reason and how long it was up.
+      if (was) log.warn?.(`[line] the fast line closed (${closeWhy(code, reason, now() - upAt)}); reconnecting`);
       if (!stopped) setTimeout(go, backoff);
       backoff = Math.min(backoff * 2, 60000);
     });
@@ -47,6 +56,13 @@ export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hu
     send(obj) { if (!open) return false; try { ws.send(JSON.stringify(obj)); return true; } catch { return false; } },
     stop() { stopped = true; clearInterval(ping); try { ws?.close(); } catch { /* */ } },
   };
+}
+
+/** One short clue for a closed line: "code 1006, up 14 min" (plus the reason when the other side gave one). */
+export function closeWhy(code, reason, upMs) {
+  const r = String(reason || '').trim().slice(0, 60);
+  const up = upMs >= 120000 ? `${Math.round(upMs / 60000)} min` : `${Math.max(0, Math.round(upMs / 1000))} s`;
+  return `code ${code ?? '?'}${r ? `, "${r}"` : ''}, up ${up}`;
 }
 
 /** Kokoro's 32-bit float WAV as 16-bit PCM: half the bytes, and every phone plays it. Anything else is returned as is. */

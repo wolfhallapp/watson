@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { splitSentences, answerHorace, processHubAsk, processLine, askLiveAgent, claimLine, horaceAsk, lineSeen } from '../server/line.js';
-import { connectHub, hubUrl, wavTo16, liveClip, LIVE_VOICES, MAX_CLIP_B64 } from '../server/line-hub.js';
+import { connectHub, hubUrl, wavTo16, liveClip, LIVE_VOICES, MAX_CLIP_B64, closeWhy } from '../server/line-hub.js';
 
 const fakeHub = () => { const sent = []; return { open: true, sent, send: (m) => { sent.push(m); return true; } }; };
 // A live agent that "writes" its answer in pieces through onPart, like agent.js does from stream events.
@@ -188,4 +188,34 @@ test('a phone turn runs at a lower effort, set before the question goes in; the 
   const src = fs.readFileSync(new URL('../server/agent.js', import.meta.url), 'utf8');
   assert.match(src, /if \(this\.turnEffort\) \{ this\.turnEffort = null; q\.applyFlagSettings\?\.\(\{ effortLevel: config\.effort \}\)/);
   assert.match(src, /if \(!level \|\| this\.busy \|\| !this\.q\?\.applyFlagSettings\) return false;/);
+});
+
+test('a closed line says why: close code, reason and how long it was up (12/15 sweep)', () => {
+  assert.equal(closeWhy(1006, Buffer.from(''), 14 * 60000), 'code 1006, up 14 min');
+  assert.equal(closeWhy(1000, 'bye', 45000), 'code 1000, "bye", up 45 s');
+  assert.equal(closeWhy(undefined, '', -5), 'code ?, up 0 s');
+  const made = [], warns = [];
+  let t = 0;
+  class FakeWS extends EventEmitter { constructor() { super(); made.push(this); } send() {} close() { this.emit('close', 1006, Buffer.from('')); } }
+  const h = connectHub({ key: () => 'K', url: 'wss://x', WS: FakeWS, log: { log() {}, warn: (m) => warns.push(m) }, pingMs: 1e6, now: () => t });
+  made[0].emit('open'); t = 3 * 60000; made[0].emit('close', 1006, Buffer.from(''));
+  h.stop();
+  assert.match(warns[0], /closed \(code 1006, up 3 min\); reconnecting/);
+});
+
+test('a line that stops answering pings is dropped after three silent pings; never before the first pong', async () => {
+  const made = [], warns = [];
+  let t = 0;
+  class FakeWS extends EventEmitter { constructor() { super(); this.out = []; this.killed = 0; made.push(this); } send(s) { this.out.push(s); } terminate() { this.killed++; this.emit('close', 1006, ''); } }
+  const h = connectHub({ key: () => 'K', url: 'wss://x', WS: FakeWS, log: { log() {}, warn: (m) => warns.push(m) }, pingMs: 5, now: () => t });
+  made[0].emit('open');
+  t = 1000; await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(made[0].killed, 0, 'no pong yet: watchdog not armed');
+  made[0].emit('message', Buffer.from('pong'));
+  t = 1010; await new Promise((ok) => setTimeout(ok, 15));
+  assert.equal(made[0].killed, 0, 'heard 10 ms ago: kept');
+  t = 1100; await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(made[0].killed, 1, 'silent past 3 pings: dropped');
+  assert.ok(warns.some((w) => /went silent/.test(w)));
+  h.stop();
 });
