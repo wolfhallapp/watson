@@ -68,3 +68,19 @@ test('late, seen before or a kept answer: never passed off as done', async () =>
   await processCard({ fetcher: w.fetcher, cams: c, wait, log: quiet }); assert.equal(w.sent.length, 3);
   const r = await doJob('status', cams({ ok: true, cached: true, systems: [], hubs: [], cameras: [] })); assert.equal(r.status, 'Failed'); assert.equal(r.snapshot, undefined);
 });
+
+test('12/15: a Notion rate limit wrapped as a 500 backs off 2 minutes and is logged once, plainly', async () => {
+  const limited = { status: 500, json: { ok: false, error: 'Notion API error (/pages/x): 429 rate_limited You have been rate limited.' } };
+  await assert.rejects(processCard({ fetcher: async () => limited, cams: cams({ ok: true }) }), /HTTP 500 .*429 rate_limited/);
+  await assert.rejects(processCard({ fetcher: async () => ({ status: 500, json: null }) }), /^Error: HTTP 500$/);
+  const { startCameraCard } = await import('../server/camera-card.js');
+  const delays = [], ticks = [], warned = [], real = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms) => { delays.push(ms); ticks.push(fn); return { unref() {} }; };
+  try {
+    const run = async () => { throw new Error(`HTTP 500 ${limited.json.error}`); };
+    assert.equal(startCameraCard({ run, log: { warn: (...a) => warned.push(a.join(' ')) } }), true);
+    await ticks[0](); await ticks[1]();
+  } finally { globalThis.setTimeout = real; }
+  assert.deepEqual(delays.slice(1), [120000, 120000]);
+  assert.deepEqual(warned, ['[cameras] Notion is rate-limiting: checking again in 2 minutes']);
+});

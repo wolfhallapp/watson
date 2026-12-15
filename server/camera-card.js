@@ -39,7 +39,9 @@ const seen = new Set(); // requests this PC already took, so a stale read can't 
 export const MAX_AGE_MS = 2 * 60000;
 export async function processCard({ fetcher = cardFetch, cams = blink, now = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
   const p = await fetcher('GET', '/cameras/pending');
-  if (p.status >= 400) throw new Error(`HTTP ${p.status}`);
+  // 12/15 (Night Shift): the worker answers a Notion rate limit (429) as a 500 with the reason in the body, so the
+  // reason goes into the error: the tick then backs off 2 minutes instead of retrying (and logging) every 30 s.
+  if (p.status >= 400) throw new Error(`HTTP ${p.status}${p.json?.error ? ' ' + String(p.json.error).slice(0, 160) : ''}`);
   const job = p.json?.pending;
   if (!job || seen.has(job.id) || !['status', 'arm', 'disarm'].includes(job.kind)) return false;
   const took = await fetcher('POST', '/cameras/job', { id: job.id, status: 'Working' });
@@ -66,10 +68,12 @@ export function startCameraCard({ run = processCard, now = Date.now, log = conso
   const tick = async () => {
     let wait = null;
     try { if (await run()) last = now(); said = ''; } catch (e) {
-      if (/429/.test(e.message)) wait = 120000;
+      const limited = /429|rate.?limit/i.test(e.message);
+      if (limited) wait = 120000;
       else if (/HTTP 404/.test(e.message)) wait = 600000; // Wolf Hall v751 isn't live yet
-      if (said !== e.message && !/fetch failed|aborted|timeout/i.test(e.message)) log.warn?.('[cameras]', e.message);
-      said = e.message;
+      const say = limited ? 'Notion is rate-limiting: checking again in 2 minutes' : e.message;
+      if (said !== say && !/fetch failed|aborted|timeout/i.test(e.message)) log.warn?.('[cameras]', say);
+      said = say;
     }
     setTimeout(tick, wait || cardDelay(now(), last)).unref?.();
   };
