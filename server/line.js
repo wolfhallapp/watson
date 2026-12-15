@@ -20,9 +20,12 @@ import { DATA_DIR, config } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { plainAnswer, retryLater } from './workshop.js';
 import { connectHub, liveClip } from './line-hub.js';
+import * as inflight from './inflight.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
+// 12/15 (Night Shift): the questions the PC has taken, so a restart answers them at once (server/inflight.js).
+export const LINE_INFLIGHT = path.join(LINE_DIR, 'inflight.json');
 const MODEL = process.env.WATSON_LINE_MODEL || 'claude-sonnet-5-5';
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
@@ -218,27 +221,39 @@ export async function runTaylor(chat, ctx = {}, { queryImpl = query } = {}) {
 /** One pass over waiting questions. agents = { oracle, trinity } (Horace's live ones).
  *  11/26 (Night Shift): a lapsed Claude sign-in or the usage limit leaves the question Working, like the Workshop
  *  Helper's (retryLater): Wolf Hall hands a Working question back after 15 minutes (lnPending), so it's answered once the
- *  sign-in works; after RETRY_HOURS it's Failed as before. */
-export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, hub = null, clip = liveClip, log = console, now = Date.now } = {}) {
+ *  sign-in works; after RETRY_HOURS it's Failed as before.
+ *  12/15 (Night Shift): resume = questions a stopped server had taken (inflight.takeLeftovers). They are still Working
+ *  in Wolf Hall, so /line/pending won't list them for 15 minutes: they're answered first, with their saved context.
+ *  inflightFile: where taken questions are saved (startLine passes LINE_INFLIGHT; tests leave it off). */
+export async function processLine({ agents, fetcher = lineFetch, taylor = runTaylor, live = askLiveAgent, hub = null, clip = liveClip, log = console, now = Date.now, resume = [], inflightFile = null } = {}) {
   const r = await fetcher('GET', '/line/pending');
   if (r.status >= 400) throw new Error(`pending: HTTP ${r.status} ${r.body.slice(0, 200)}`);
-  const pending = r.json?.pending || [], ctx = r.json?.taylor || {};
+  const listed = r.json?.pending || [], ctx = r.json?.taylor || {};
+  const ids = new Set(listed.map((c) => c.id)), savedCtx = {};
+  const back = resume.filter((x) => x?.chat && !ids.has(x.chat.id)).map((x) => { if (x.ctx) savedCtx[x.chat.id] = x.ctx; return x.chat; });
+  if (back.length) log.log?.(`[line] answering ${back.length} question(s) a restart cut off`);
+  const pending = [...back, ...listed];
   let done = 0;
   for (const chat of pending) {
     if (chat.person !== 'Horace' && chat.person !== 'Taylor') continue;
     const where = `/line/${chat.person}/${chat.id}`;
     if (chat.agent === 'morpheus' && chat.person !== 'Horace') { await fetcher('PATCH', where, { status: 'Failed' }); continue; } // Morpheus is Horace's alone (Wolf Hall refuses it too)
     if (!claimLine(chat.id, now())) continue; // 12/14: already taken by the fast line (or answered moments ago)
-    await fetcher('PATCH', where, { status: 'Working' }).catch((e) => { doneLine(chat.id); throw e; });
+    const myCtx = savedCtx[chat.id] || ctx;
+    const finish = () => { doneLine(chat.id); inflight.end('line', chat.id); if (inflightFile) inflight.dropTaken(inflightFile, chat.id); };
+    inflight.begin('line', chat.id, now());
+    if (inflightFile) inflight.saveTaken(inflightFile, chat, chat.person === 'Taylor' ? myCtx : null, now());
+    const took = await fetcher('PATCH', where, { status: 'Working' }).catch((e) => { finish(); throw e; });
+    if (took?.json?.skipped) { finish(); continue; } // a resumed one that was answered just before the restart
     try {
       let answer;
       if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log });
-      else answer = await taylor(chat, ctx);
+      else answer = await taylor(chat, myCtx);
       await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
-      doneLine(chat.id);
+      finish();
       done++;
     } catch (e) {
-      doneLine(chat.id); // Failed, or offered again later
+      finish(); // Failed, or offered again later
       if (retryLater(e, chat.askedAt, now())) {
         log.warn?.(`[line] ${chat.person}'s ${chat.agent} question waits: Claude isn't available on this PC (${e.message.slice(0, 120)}); trying again in about 15 minutes`);
         break; // the rest would fail the same way; they stay Waiting for the next pass
@@ -252,10 +267,17 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
 
 /** 12/14 line-fast: one of Horace's questions straight from the hub (no Notion read and no "Working" save first: the
  *  phone sees it working on the hub). The answer is saved in Notion as before. */
-export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, live = askLiveAgent, clip = liveClip, log = console, now = Date.now, retryMs = 2000 } = {}) {
+export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, live = askLiveAgent, clip = liveClip, log = console, now = Date.now, retryMs = 2000, inflightFile = null } = {}) {
   // The hub only ever carries Horace's questions; anything else is ignored here too.
   if (chat?.person !== 'Horace' || !['oracle', 'trinity', 'morpheus'].includes(chat.agent) || !/^[a-z0-9]{8,32}$/.test(String(chat.id || ''))) return false;
   if (!claimLine(chat.id, now())) return false;
+  // 12/15: counted as busy (restarts wait) and saved, so a restart that comes anyway answers it again at once.
+  inflight.begin('line', chat.id, now());
+  if (inflightFile) inflight.saveTaken(inflightFile, chat, null, now());
+  try { return await hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs }); }
+  finally { inflight.end('line', chat.id); if (inflightFile) inflight.dropTaken(inflightFile, chat.id); }
+}
+async function hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs }) {
   const where = `/line/Horace/${chat.id}`;
   let answer;
   try { answer = await answerHorace(chat, { agents, live, hub, clip, log }); }
@@ -299,12 +321,14 @@ export function startLine({ agents } = {}) {
   if (started || process.env.WATSON_LINE === 'off') return false;
   started = true;
   let last = 0, timer = null, running = false, again = false;
+  let leftovers = inflight.takeLeftovers(LINE_INFLIGHT); // 12/15: questions the last server took and didn't finish
   const tick = async () => {
     clearTimeout(timer); timer = null;
     if (running) { again = true; return; }
     running = true;
     let wait = null;
-    try { if (await processLine({ agents, hub })) last = Date.now(); } // an answer just went out: stay quick for the next question
+    const resume = leftovers; leftovers = [];
+    try { if (await processLine({ agents, hub, resume, inflightFile: LINE_INFLIGHT })) last = Date.now(); } // an answer just went out: stay quick for the next question
     catch (e) {
       if (/429|rate.?limit/i.test(e.message)) { wait = 20000; console.warn('[line] Notion is rate-limiting: waiting 20 seconds'); }
       else if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[line]', e.message);
@@ -314,10 +338,11 @@ export function startLine({ agents } = {}) {
     timer = setTimeout(tick, wait || (hub.open ? BACKSTOP_MS : lineDelay(new Date(), last)));
   };
   const hub = process.env.WATSON_LINE_HUB === 'off' ? { open: false, send: () => false } : connectHub({
-    onAsk: (chat) => { processHubAsk(chat, { agents, hub }).catch((e) => console.warn('[line] fast line:', e.message)); },
+    onAsk: (chat) => { processHubAsk(chat, { agents, hub, inflightFile: LINE_INFLIGHT }).catch((e) => console.warn('[line] fast line:', e.message)); },
     onNudge: () => { setTimeout(tick, 300); }, // Taylor's question, just saved: answer it from /line/pending now
   });
-  timer = setTimeout(tick, 4000);
+  timer = setTimeout(tick, leftovers.length ? 300 : 4000);
+  if (leftovers.length) console.log(`  The Line: ${leftovers.length} question(s) cut off by the restart, answering now.`);
   console.log(`  The Line (Oracle & Trinity deck): on (Taylor's side on ${MODEL}).`);
   return true;
 }

@@ -12,6 +12,7 @@ import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { config, ROOT } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 import { plainAnswer } from './workshop.js';
+import * as inflight from './inflight.js';
 
 const MODEL = process.env.WATSON_TAYLOR_TRINITY_MODEL || 'claude-sonnet-5-5';
 const EVERY_MS = 30000; // the Workshop Helper ticks every 15 s; Taylor's queue is checked every 30 s
@@ -204,6 +205,7 @@ export async function processTaylorTrinity({ fetcher = trinityFetch, run = runTa
   let done = 0;
   for (const req of r.json?.pending || []) {
     await fetcher('PATCH', `/trinity/chat/${req.id}`, { status: 'Working' });
+    inflight.begin('taylor-trinity', req.id); // 12/15: restarts wait while one is being answered (server/inflight.js)
     try {
       const answer = await run(req, r.json.church, r.json.history || []);
       await fetcher('PATCH', `/trinity/chat/${req.id}`, { status: 'Answered', answer: plainAnswer(answer).slice(0, 6000) });
@@ -211,7 +213,7 @@ export async function processTaylorTrinity({ fetcher = trinityFetch, run = runTa
     } catch (e) {
       log.warn?.(`[taylor-trinity] could not answer ${req.id}: ${e.message}`);
       await fetcher('PATCH', `/trinity/chat/${req.id}`, { status: 'Failed', answer: '' });
-    }
+    } finally { inflight.end('taylor-trinity', req.id); }
   }
   return done;
 }

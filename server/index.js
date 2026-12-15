@@ -29,6 +29,7 @@ import * as sandbox from './sandbox.js';
 import { readUsageReport } from './usage.js';
 import { startWorkshopHelper } from './workshop.js';
 import { startLine } from './line.js';
+import { busyLanes } from './inflight.js';
 import { startNightBoard } from './nightboard.js';
 import { startCookVoice } from './cookvoice.js';
 import { commercialFile, spaceImage, slideFile, photoFile } from './tv.js';
@@ -635,6 +636,7 @@ wss.on('connection', (ws, req) => {
         type: 'welcome',
         agent: ch.key,
         status: ch.agent.status(),
+        helpers: busyLanes(), // 12/15: app questions being answered right now (the Line, the Workshop Helper...): restarts wait
         history: ch.agent.history.recent(),
         approvals: pendingApprovals(),
         canApprove: fromPc,

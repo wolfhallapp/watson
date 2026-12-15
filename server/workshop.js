@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR, config } from './config.js';
 import { WORKER_URL } from './knowledge.js';
+import * as inflight from './inflight.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 export const WORK_DIR = path.join(DATA_DIR, 'workshop');
@@ -380,6 +381,7 @@ export async function processPending({ fetcher = helperFetch, run = runHelper, l
   let done = 0;
   for (const chat of r.json?.pending || []) {
     await fetcher('PATCH', `/workshop/${chat.id}`, { status: 'Working' });
+    inflight.begin('workshop', chat.id); // 12/15: restarts wait while one is being answered (server/inflight.js)
     try {
       const out = await run(chat, { fetcher });
       await fetcher('PATCH', `/workshop/${chat.id}`, { status: 'Answered', answer: plainAnswer(out.answer), changes: out.changes.join('\n') });
@@ -391,7 +393,7 @@ export async function processPending({ fetcher = helperFetch, run = runHelper, l
       }
       log.warn?.(`[workshop] could not answer ${chat.id}: ${e.message}`);
       await fetcher('PATCH', `/workshop/${chat.id}`, { status: 'Failed', answer: '', changes: `Error: ${e.message}`.slice(0, 500) });
-    }
+    } finally { inflight.end('workshop', chat.id); }
   }
   return done;
 }

@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { config } from './config.js';
 import { WORK_DIR, helperKey, plainAnswer, retryLater } from './workshop.js';
+import * as inflight from './inflight.js';
 
 const WORKER_URL = process.env.WOLF_HALL_WORKER_URL || 'https://wolf-hall.hall-horace.workers.dev';
 const MODEL = process.env.WATSON_ACCOUNTANT_MODEL || 'claude-sonnet-5-5';
@@ -232,6 +233,7 @@ export async function processAccountant({ fetcher = accountantFetch, run = runAc
   let done = 0;
   for (const req of r.json?.pending || []) {
     await fetcher('PATCH', `/accountant/chat/${req.id}`, { status: 'Working' });
+    inflight.begin('accountant', req.id); // 12/15: restarts wait while one is being answered (server/inflight.js)
     try {
       const out = await run(req, r.json.profile, { fetcher });
       await fetcher('PATCH', `/accountant/chat/${req.id}`, { status: 'Answered', answer: plainAnswer(out.answer), changes: out.changes.join('\n') });
@@ -243,7 +245,7 @@ export async function processAccountant({ fetcher = accountantFetch, run = runAc
       }
       log.warn?.(`[accountant] could not answer ${req.id}: ${e.message}`);
       await fetcher('PATCH', `/accountant/chat/${req.id}`, { status: 'Failed', answer: '', changes: `Error: ${e.message}`.slice(0, 500) });
-    }
+    } finally { inflight.end('accountant', req.id); }
   }
   return done;
 }

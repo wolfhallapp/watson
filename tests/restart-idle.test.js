@@ -88,7 +88,7 @@ test('the restart only ever kills the server running from its own folder', async
 test('restart-when-idle.sh uses the same own-folder check', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(path.join(ROOT, 'scripts', 'restart-when-idle.sh'), 'utf8');
-  assert.match(src, /\. scripts\/server-pid\.sh/);
+  assert.match(src, /\. scripts\/restart-when-all-idle\.sh/); // 12/15: sources server_pid (and all_idle) from there
   assert.match(src, /pid=\$\(server_pid\)/);
   assert.doesNotMatch(src, /pid=\$\(pgrep/);
 });
