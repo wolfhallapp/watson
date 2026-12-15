@@ -118,7 +118,7 @@ test('askLiveAgent hands onPart to the agent beside onceDone, and clears it on a
 
 test('agent.js passes each streamed sentence, the quick first line and the unstreamed rest to onPart, and clears it at the result', () => {
   const src = fs.readFileSync(new URL('../server/agent.js', import.meta.url), 'utf8');
-  assert.match(src, /this\.send\(\{ type: 'say_part', text: ack, origin: this\.origin, ack: true \}\); this\.#part\(ack\);/);
+  assert.match(src, /this\.send\(\{ type: 'say_part', text: ack, origin: this\.origin, ack: true \}\); this\.#part\(ack, \{ ack: true \}\);/);
   assert.match(src, /this\.send\(\{ type: 'say_part', text, origin: this\.origin \}\); this\.#part\(text\);/);
   assert.match(src, /this\.#part\(block\.text\.slice\(spoken\)\)/);
   assert.match(src, /this\.onceDone = null; this\.onPart = null;/);

@@ -401,10 +401,11 @@ export class WatsonAgent {
     try { await this.q.applyFlagSettings({ effortLevel: level }); this.turnEffort = level; return true; } catch { return false; }
   }
 
-  /** 12/14 line-fast: each sentence of a phone-line answer as it is written (askLiveAgent sets onPart beside onceDone). */
-  #part(text) {
+  /** 12/14 line-fast: each sentence of a phone-line answer as it is written (askLiveAgent sets onPart beside onceDone).
+   *  meta.ack marks the quick "On it, Neo." line (12/15: the latency log times it apart from the real first words). */
+  #part(text, meta) {
     if (!this.onPart || !String(text || '').trim()) return;
-    try { this.onPart(String(text).trim()); } catch (e) { console.warn('  onPart failed:', e.message); }
+    try { this.onPart(String(text).trim(), meta); } catch (e) { console.warn('  onPart failed:', e.message); }
   }
 
   #setBusy(busy) {
@@ -510,7 +511,7 @@ export class WatsonAgent {
       if (m.type === 'stream_event') {
         if (m.parent_tool_use_id != null) continue;
         const ack = this.first.event(m.event);
-        if (ack) { this.send({ type: 'say_part', text: ack, origin: this.origin, ack: true }); this.#part(ack); }
+        if (ack) { this.send({ type: 'say_part', text: ack, origin: this.origin, ack: true }); this.#part(ack, { ack: true }); } // the quick line: the phone's latency log keeps it apart from real first words
         for (const text of parts.event(m.event)) { this.send({ type: 'say_part', text, origin: this.origin }); this.#part(text); }
       } else if (m.type === 'system' && m.subtype === 'init') {
         this.sessionId = m.session_id;

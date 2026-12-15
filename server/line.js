@@ -96,20 +96,41 @@ export function splitSentences(t) {
  *  is written, with its voice clip right behind it (clips are made one at a time, in order); then "done". Returns the
  *  answer to save in Notion: everything he heard, or the agent's final reply if nothing streamed. */
 export const LINE_EFFORT = process.env.WATSON_LINE_EFFORT === 'off' ? null : (process.env.WATSON_LINE_EFFORT || 'low');
-export async function answerHorace(chat, { agents, live = askLiveAgent, hub = null, clip = liveClip, log = console, effort = LINE_EFFORT } = {}) {
+// 12/15 (Night Shift): every phone turn is timed into data/latency-log.jsonl (kind "phone"), so
+// scripts/line-latency-report.mjs can say where the seconds go: asked -> PC picked it up (pickMs) -> the quick
+// "On it, Neo." (quickMs, not counted as first words) -> first real sentence sent (firstMs) -> first voice clip sent
+// (clipMs) -> done (doneMs). All in ms from the moment the PC picked it up, except pickMs (from his askedAt).
+export const LINE_LATENCY_LOG = path.join(DATA_DIR, 'latency-log.jsonl');
+export function recordLatency(row, file = LINE_LATENCY_LOG) {
+  if (process.env.NODE_TEST_CONTEXT && file === LINE_LATENCY_LOG) return; // npm test never writes the real log
+  try { fs.appendFileSync(file, JSON.stringify(row) + '\n'); } catch { /* the log never stops an answer */ } }
+export function phoneTiming(chat, { t0, quick, first, clip, end, sentences, source, ok, hub }) {
+  const asked = Date.parse(chat.askedAt || '');
+  const row = { at: new Date(t0).toISOString(), kind: 'phone', agent: chat.agent, source: source || 'poll', hub: !!hub, ok: !!ok };
+  if (Number.isFinite(asked) && asked <= t0 + 5000) row.pickMs = Math.max(0, t0 - asked); // a phone clock a little ahead reads as 0
+  if (quick) row.quickMs = quick;
+  if (first) row.firstMs = first;
+  if (clip) row.clipMs = clip;
+  row.doneMs = end - t0;
+  row.sentences = sentences;
+  return row;
+}
+export async function answerHorace(chat, { agents, live = askLiveAgent, hub = null, clip = liveClip, log = console, effort = LINE_EFFORT, source = 'poll', record = recordLatency, now = Date.now } = {}) {
   const a = agents?.[chat.agent];
   if (!a) throw new Error(`no ${chat.agent} on this PC`);
-  const said = [], t0 = Date.now(), id = chat.id;
-  let clips = Promise.resolve(), first = 0;
-  const onPart = (text) => {
+  const said = [], t0 = now(), id = chat.id;
+  let clips = Promise.resolve(), first = 0, quick = 0, firstClip = 0, firstAny = 0;
+  const onPart = (text, meta) => {
     for (const s of splitSentences(plainAnswer(text))) {
       const n = said.length; said.push(s);
+      if (meta?.ack) { if (!quick) quick = now() - t0; } else if (!first) first = now() - t0;
       if (!hub?.open) continue;
-      if (!first) first = Date.now() - t0;
+      if (!firstAny) firstAny = now() - t0;
       hub.send({ type: 'part', id, n, text: s });
-      if (clip) clips = clips.then(() => clip(chat.agent, s)).then((b64) => { if (b64) hub.send({ type: 'audio', id, n, b64 }); }).catch(() => {});
+      if (clip) clips = clips.then(() => clip(chat.agent, s)).then((b64) => { if (b64) { hub.send({ type: 'audio', id, n, b64 }); if (!firstClip) firstClip = now() - t0; } }).catch(() => {});
     }
   };
+  const timed = (ok) => record(phoneTiming(chat, { t0, quick, first, clip: firstClip, end: now(), sentences: said.length, source, ok, hub: hub?.open }));
   if (hub?.open) hub.send({ type: 'take', id });
   const ask = () => live(a, horaceAsk(chat), { onPart, effort });
   try {
@@ -117,11 +138,13 @@ export async function answerHorace(chat, { agents, live = askLiveAgent, hub = nu
     const answer = await ask().catch((e) => { if (/No conversation found/i.test(e.message) && !said.length) return ask(); throw e; });
     await clips;
     if (hub?.open) hub.send({ type: 'done', id });
-    if (first) log.log?.(`[line] ${chat.agent}: first sentence to the phone after ${(first / 1000).toFixed(1)} s, done after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    if (firstAny) log.log?.(`[line] ${chat.agent}: first sentence to the phone after ${(firstAny / 1000).toFixed(1)} s, done after ${((now() - t0) / 1000).toFixed(1)} s`);
+    timed(true);
     return said.length ? said.join(' ') : answer;
   } catch (e) {
     await clips;
     if (hub?.open) hub.send({ type: 'fail', id });
+    timed(false);
     throw e;
   }
 }
@@ -247,7 +270,7 @@ export async function processLine({ agents, fetcher = lineFetch, taylor = runTay
     if (took?.json?.skipped) { finish(); continue; } // a resumed one that was answered just before the restart
     try {
       let answer;
-      if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log });
+      if (chat.person === 'Horace') answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'poll' });
       else answer = await taylor(chat, myCtx);
       await fetcher('PATCH', where, { status: 'Answered', answer: plainAnswer(answer).slice(0, 4000) });
       finish();
@@ -280,7 +303,7 @@ export async function processHubAsk(chat, { agents, hub, fetcher = lineFetch, li
 async function hubAnswer(chat, { agents, hub, fetcher, live, clip, log, now, retryMs }) {
   const where = `/line/Horace/${chat.id}`;
   let answer;
-  try { answer = await answerHorace(chat, { agents, live, hub, clip, log }); }
+  try { answer = await answerHorace(chat, { agents, live, hub, clip, log, source: 'hub' }); }
   catch (e) {
     doneLine(chat.id);
     if (retryLater(e, chat.askedAt, now())) { log.warn?.(`[line] Horace's ${chat.agent} question waits: Claude isn't available on this PC (${e.message.slice(0, 120)})`); return false; }
