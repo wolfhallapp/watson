@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { DATA_DIR } from './config.js';
 
 export const NIGHT_ROOT = path.join(os.homedir(), 'night');
@@ -15,13 +16,15 @@ export const TIDY_REPOS = [path.join(os.homedir(), 'projects/wolf-hall-app'), '/
 export const TIDY_LOG = path.join(DATA_DIR, 'night-tidy.log');
 export const TIDY_RULES = { maxAgeDays: 14, minQuietHours: 24, ignorable: ['node_modules/', 'node_modules', '.wrangler/'] }; // 'node_modules' alone = a symlink to the main repo's
 
-const gitRun = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+// Async (12/15): ~100 worktrees x 3-4 blocking git calls on /mnt/c froze the Oracle server at 7:15 every morning.
+const execFileP = promisify(execFile);
+const gitRun = async (cwd, args) => (await execFileP('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })).stdout;
 
 /** Worktrees of `repo` that live under `root`: [{ dir, branch }]. */
-export function listWorktrees(repo, root, git = gitRun) {
+export async function listWorktrees(repo, root, git = gitRun) {
   const out = [];
   let cur = null;
-  for (const line of git(repo, ['worktree', 'list', '--porcelain']).split('\n')) {
+  for (const line of (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n')) {
     if (line.startsWith('worktree ')) { cur = { dir: line.slice(9), branch: null }; out.push(cur); }
     else if (cur && line.startsWith('branch ')) cur.branch = line.slice(7).replace(/^refs\/heads\//, '');
   }
@@ -63,25 +66,25 @@ function newestTouch(dir, ignorable) {
 }
 
 /** One pass over every repo. Returns { removed, kept, line }; appends one line to the log. */
-export function tidyNightWorktrees({ repos = TIDY_REPOS, root = NIGHT_ROOT, now = Date.now(), git = gitRun, touch = newestTouch, dryRun = false, log = TIDY_LOG, rules = TIDY_RULES } = {}) {
+export async function tidyNightWorktrees({ repos = TIDY_REPOS, root = NIGHT_ROOT, now = Date.now(), git = gitRun, touch = newestTouch, dryRun = false, log = TIDY_LOG, rules = TIDY_RULES } = {}) {
   const removed = [], kept = [];
   for (const repo of repos) {
     if (!fs.existsSync(repo)) continue;
-    try { git(repo, ['worktree', 'prune']); } catch { /* fine */ }
+    try { await git(repo, ['worktree', 'prune']); } catch { /* fine */ }
     let wts = [];
-    try { wts = listWorktrees(repo, root, git); } catch (e) { kept.push({ dir: repo, why: `couldn't list worktrees: ${e.message}` }); continue; }
+    try { wts = await listWorktrees(repo, root, git); } catch (e) { kept.push({ dir: repo, why: `couldn't list worktrees: ${e.message}` }); continue; }
     for (const w of wts) {
       try {
-        const state = changeState(git(w.dir, ['status', '--porcelain']), rules.ignorable);
-        const lastCommitMs = Number(git(w.dir, ['log', '-1', '--format=%ct']).trim()) * 1000;
-        const merged = w.branch ? !git(repo, ['cherry', 'main', w.branch]).split('\n').some((l) => l.startsWith('+')) : false;
+        const state = changeState(await git(w.dir, ['status', '--porcelain']), rules.ignorable);
+        const lastCommitMs = Number((await git(w.dir, ['log', '-1', '--format=%ct'])).trim()) * 1000;
+        const merged = w.branch ? !(await git(repo, ['cherry', 'main', w.branch])).split('\n').some((l) => l.startsWith('+')) : false;
         const v = tidyVerdict({ state, merged, lastCommitMs, newestTouchMs: state === 'clean' || state === 'ignorable' ? touch(w.dir, rules.ignorable) : 0 }, now, rules);
         if (!v.remove) { kept.push({ dir: w.dir, why: v.why }); continue; }
         if (!dryRun) {
           // A node_modules symlink points at the main repo's packages: unlink it first so nothing can follow it.
           const nm = path.join(w.dir, 'node_modules');
           try { if (fs.lstatSync(nm).isSymbolicLink()) fs.unlinkSync(nm); } catch { /* none */ }
-          git(repo, ['worktree', 'remove', ...(state === 'ignorable' ? ['--force'] : []), w.dir]);
+          await git(repo, ['worktree', 'remove', ...(state === 'ignorable' ? ['--force'] : []), w.dir]);
         }
         removed.push({ dir: w.dir, branch: w.branch, why: v.why });
       } catch (e) { kept.push({ dir: w.dir, why: `error: ${String(e.message).split('\n')[0]}` }); }

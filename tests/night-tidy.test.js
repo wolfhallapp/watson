@@ -28,7 +28,7 @@ test('tidyVerdict: merged or 14 days old goes; changes, fresh or recently touche
   assert.equal(tidyVerdict({ state: 'clean', merged: true, lastCommitMs: old, newestTouchMs: NOW - 3600e3 }, NOW).remove, false);
 });
 
-test('tidyNightWorktrees on a real repo: removes the right copies, keeps every branch', () => {
+test('tidyNightWorktrees on a real repo: removes the right copies, keeps every branch', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'tidy-'));
   const repo = path.join(base, 'repo'), root = path.join(base, 'night');
   const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -48,7 +48,7 @@ test('tidyNightWorktrees on a real repo: removes the right copies, keeps every b
   const linked = mk('linked', (d) => { fs.writeFileSync(path.join(d, 'l.txt'), 'l'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'l'); fs.symlinkSync(pkgs, path.join(d, 'node_modules')); });
   const dirty = mk('dirty', (d) => { fs.writeFileSync(path.join(d, 'd.txt'), 'd'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'd'); fs.writeFileSync(path.join(d, 'wip.md'), 'unsaved'); });
   // "Now" a month ahead, so every commit counts as old.
-  const r = tidyNightWorktrees({ repos: [repo], root, now: Date.now() + 30 * DAY, touch: () => 0, log: null });
+  const r = await tidyNightWorktrees({ repos: [repo], root, now: Date.now() + 30 * DAY, touch: () => 0, log: null });
   const gone = r.removed.map((x) => path.basename(x.dir)).sort();
   assert.deepEqual(gone, ['linked', 'merged', 'stale']);
   assert.ok(!fs.existsSync(linked) && fs.existsSync(path.join(pkgs, 'keep.js')), 'the symlinked packages are untouched');

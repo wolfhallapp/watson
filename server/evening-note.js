@@ -5,7 +5,8 @@
 // data/release-summary.md, which the day session reads when he says "deploy". It never merges, deploys or pushes code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { ROOT, DATA_DIR, config } from './config.js';
 import { state } from './store.js';
 import { allSections, sectionTitle, buildBoard, waitingBranches as boardBranches, REPOS, PATHS as BOARD } from './nightboard.js';
@@ -142,30 +143,31 @@ function line(b) {
   return `- **${b.title}** (${b.branch}) ${bits}`;
 }
 
-// ── Gather (git reads only) ──
-function git(dir, args) { return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000 }).trim(); }
-function swVersion(dir, ref) { try { return (git(dir, ['show', `${ref}:sw.js`]).match(/CACHE = 'wolfhall-(v[\w]+)'/) || [])[1] || ''; } catch { return ''; } }
+// ── Gather (git reads only; async since 12/15 so they never freeze the Oracle server) ──
+const execFileP = promisify(execFile);
+async function git(dir, args) { return (await execFileP('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000 })).stdout.trim(); }
+async function swVersion(dir, ref) { try { return ((await git(dir, ['show', `${ref}:sw.js`])).match(/CACHE = 'wolfhall-(v[\w]+)'/) || [])[1] || ''; } catch { return ''; } }
 export const verNum = (v) => Number((String(v || '').match(/^v(\d+)/) || [])[1]) || 0;
-function refs(dir, filters, since) {
+async function refs(dir, filters, since) {
   let txt = '';
-  try { txt = git(dir, ['for-each-ref', ...filters, '--format=%(refname:short)%09%(committerdate:short)%09%(subject)', 'refs/heads/oracle/']); } catch { return []; }
+  try { txt = await git(dir, ['for-each-ref', ...filters, '--format=%(refname:short)%09%(committerdate:short)%09%(subject)', 'refs/heads/oracle/']); } catch { return []; }
   return txt.split('\n').filter(Boolean).map((l) => { const [branch, date, subject] = l.split('\t'); return { branch, date, subject }; })
     .filter((b) => b.branch !== 'oracle/next' && (!since || b.date >= since));
 }
 
-export function gatherRelease({ dir = config.projectDir, oracleDir = ROOT, today = centralDay(), sections = allSections() } = {}) {
+export async function gatherRelease({ dir = config.projectDir, oracleDir = ROOT, today = centralDay(), sections = allSections() } = {}) {
   const since = addDays(today, -1); // finished today or yesterday; older stale branches are the cleanup report's job
-  const hasNext = (() => { try { git(dir, ['rev-parse', '--verify', '-q', 'oracle/next']); return true; } catch { return false; } })();
-  let ahead = 0; if (hasNext) { try { ahead = Number(git(dir, ['rev-list', '--count', 'main..oracle/next'])) || 0; } catch { /* ignore */ } }
-  const withVer = (bs) => bs.map((b) => ({ ...b, version: swVersion(dir, b.branch) }));
-  const mainVersion = swVersion(dir, 'main');
-  const on = hasNext ? withVer(refs(dir, ['--merged', 'oracle/next', '--no-merged', 'main'])) : [];
+  const hasNext = await git(dir, ['rev-parse', '--verify', '-q', 'oracle/next']).then(() => true, () => false);
+  let ahead = 0; if (hasNext) { try { ahead = Number(await git(dir, ['rev-list', '--count', 'main..oracle/next'])) || 0; } catch { /* ignore */ } }
+  const withVer = (bs) => Promise.all(bs.map(async (b) => ({ ...b, version: await swVersion(dir, b.branch) })));
+  const mainVersion = await swVersion(dir, 'main');
+  const on = hasNext ? await withVer(await refs(dir, ['--merged', 'oracle/next', '--no-merged', 'main'])) : [];
   // A branch whose version is at or below live was shipped another way (a combined release) or replaced: not waiting.
-  const off = withVer(refs(dir, hasNext ? ['--no-merged', 'main', '--no-merged', 'oracle/next'] : ['--no-merged', 'main'], since))
+  const off = (await withVer(await refs(dir, hasNext ? ['--no-merged', 'main', '--no-merged', 'oracle/next'] : ['--no-merged', 'main'], since)))
     .filter((b) => !(verNum(b.version) && verNum(b.version) <= verNum(mainVersion)));
-  const oracle = refs(oracleDir, ['--no-merged', 'main'], since);
+  const oracle = await refs(oracleDir, ['--no-merged', 'main'], since);
   return {
-    release: { mainVersion, nextVersion: hasNext ? swVersion(dir, 'oracle/next') : '', ahead, on: describe(on, sections), off: describe(off, sections) },
+    release: { mainVersion, nextVersion: hasNext ? await swVersion(dir, 'oracle/next') : '', ahead, on: describe(on, sections), off: describe(off, sections) },
     oracle: describe(oracle, sections),
   };
 }
@@ -188,7 +190,7 @@ export async function eveningNote(io = {}) {
   const sections = io.sections || allSections();
   const prev = store.get().eveningNote || {};
   const finished = newSections(sections, prev.seen, today);
-  const { release, oracle } = (io.gather || gatherRelease)({ today, sections });
+  const { release, oracle } = await (io.gather || gatherRelease)({ today, sections });
   let questions = 0; try { questions = await (io.questions || openQuestions)({ sections }); } catch (e) { log.log(`  Evening note: questions skipped (${e.message})`); }
   const note = composeNote({ day: today, finished, release, oracle, questions });
   const seen = [...(prev.seen || []), ...finished.map((s) => s.id)].slice(-400);

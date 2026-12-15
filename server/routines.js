@@ -273,7 +273,7 @@ export const ROUTINES = [
     // copies under ~/night once merged or 14+ days old; branches and any worktree with its own changes stay.
     key: 'nightTidy',
     hour: 7, minute: 15, untilHour: 11,
-    run: () => { try { console.log('  ' + tidyNightWorktrees().line); } catch (e) { console.log(`  Night tidy failed: ${e.message}`); } },
+    run: () => { tidyNightWorktrees().then((r) => console.log('  ' + r.line)).catch((e) => console.log(`  Night tidy failed: ${e.message}`)); },
   },
   {
     // Sign-in watch for deploys (night shift 11/23): 6 PM daily, code only. If wrangler or Netlify says it is

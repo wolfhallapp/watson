@@ -121,7 +121,7 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   // Night Shift
   let queue = ''; try { queue = fs.readFileSync(path.join(dataDir, 'night-queue.md'), 'utf8'); } catch {}
   const reports = (() => { try { return fs.readdirSync(path.join(dataDir, 'night-reports')).filter((f) => f.endsWith('.md')).map((f) => ({ f, t: fs.statSync(path.join(dataDir, 'night-reports', f)).mtimeMs })).sort((a, b) => b.t - a.t); } catch { return []; } })();
-  let br = []; try { br = branches(); } catch (e) { out.problems.push(`night branches: ${e.message}`); }
+  let br = []; try { br = await branches(); } catch (e) { out.problems.push(`night branches: ${e.message}`); }
   const oldest = [...br].sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   out.night = {
     queue: openQueue(queue),

@@ -113,7 +113,7 @@ test('pushHorace sends the title it is given (the sign-in watch keeps its own)',
   assert.deepEqual(bodies.map((b) => b.title), ['Tonight from the Night Shift', 'Deploy sign-in']);
 });
 
-test('the release from git: on oracle/next, off it, and already-live branches left out', () => {
+test('the release from git: on oracle/next, off it, and already-live branches left out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'evening-')), g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const sw = (v, msg) => { fs.writeFileSync(path.join(dir, 'sw.js'), `const CACHE = 'wolfhall-${v}';\n`); g('add', '.'); g('commit', '-qm', msg); };
   g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
@@ -124,7 +124,7 @@ test('the release from git: on oracle/next, off it, and already-live branches le
   g('checkout', '-qb', 'oracle/night-2026-11-24-b'); sw('v345', 'cooking');
   g('checkout', '-q', 'main');
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-  const { release, oracle } = gatherRelease({ dir, oracleDir: dir, today, sections: [] });
+  const { release, oracle } = await gatherRelease({ dir, oracleDir: dir, today, sections: [] });
   assert.equal(release.mainVersion, 'v343');
   assert.equal(release.nextVersion, 'v344');
   assert.equal(release.ahead, 1);

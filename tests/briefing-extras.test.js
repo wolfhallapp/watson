@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { landLine, ramLine, ramDue, accountantLine, redPillLine, prepareBriefingExtras, extrasPrompt, centralDay, tripWeatherDue, tripWeatherUnavailable, TRIP_TOWN } from '../server/briefing-extras.js';
+import { landLine, ramLine, ramDue, accountantLine, redPillLine, waitingBranches, prepareBriefingExtras, extrasPrompt, centralDay, tripWeatherDue, tripWeatherUnavailable, TRIP_TOWN } from '../server/briefing-extras.js';
 import { ROUTINES } from '../server/routines.js';
 import { WEATHER_UNAVAILABLE } from '../server/weather.js';
 
@@ -199,4 +199,22 @@ test('sign-off: the morning briefing adds it after the extras, even when there a
 test('the Oracle calls Horace Neo', async () => {
   const src = fs.readFileSync(new URL('../server/agent.js', import.meta.url), 'utf8');
   assert.match(src, /His handle is Neo[^\n]*call him Neo/);
+});
+
+test('waitingBranches is async: lists only unmerged oracle/ branches and never blocks the server (12/15)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-'));
+  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  g('commit', '-q', '--allow-empty', '-m', 'a');
+  g('branch', 'oracle/merged'); g('branch', 'other/x');
+  g('checkout', '-qb', 'oracle/waiting'); g('commit', '-q', '--allow-empty', '-m', 'b'); g('checkout', '-q', 'main');
+  let ticks = 0; const t = setInterval(() => ticks++, 1);
+  const p = waitingBranches([{ repo: 'oracle', dir }, { repo: 'wolf-hall', dir: path.join(dir, 'missing') }]);
+  assert.ok(p instanceof Promise);
+  const out = await p; clearInterval(t);
+  assert.deepEqual(out.map((b) => [b.repo, b.branch]), [['oracle', 'oracle/waiting']]);
+  assert.match(out[0].date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(ticks > 0, 'timers ran while git worked');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

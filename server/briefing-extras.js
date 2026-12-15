@@ -18,7 +18,8 @@
 //    [{ "line": "...", "from": "YYYY-MM-DD", "until": "YYYY-MM-DD" }], each said only between its dates (both optional).
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { DATA_DIR, ROOT, config } from './config.js';
 import { workerGet } from './knowledge.js';
 import { weatherLine, WEATHER_UNAVAILABLE, placeWeather } from './weather.js';
@@ -150,11 +151,13 @@ export function redPillLine(branches, today) {
   const parts = [by('wolf-hall') && `${by('wolf-hall')} Wolf Hall`, by('oracle') && `${by('oracle')} Oracle`].filter(Boolean).join(', ');
   return `🔴 Red pill: ${branches.length} night branch${branches.length === 1 ? '' : 'es'} waiting on you (${parts}); the oldest has waited ${days} day${days === 1 ? '' : 's'} (${oldest.repo === 'oracle' ? 'Oracle' : 'Wolf Hall'}, ${shortDay(oldest.date)}).`;
 }
-export function waitingBranches(repos = [{ repo: 'wolf-hall', dir: config.projectDir }, { repo: 'oracle', dir: ROOT }]) {
+// Async (12/15): a blocking git call on /mnt/c froze the whole Oracle server ~1.4 s (voice, the phone line).
+const execFileP = promisify(execFile);
+export async function waitingBranches(repos = [{ repo: 'wolf-hall', dir: config.projectDir }, { repo: 'oracle', dir: ROOT }]) {
   const out = [];
   for (const { repo, dir } of repos) {
     let txt = '';
-    try { txt = execFileSync('git', ['-C', dir, 'for-each-ref', '--no-merged', 'main', '--format=%(refname:short)%09%(committerdate:short)', 'refs/heads/oracle/'], { encoding: 'utf8', timeout: 30000 }); } catch { continue; }
+    try { txt = (await execFileP('git', ['-C', dir, 'for-each-ref', '--no-merged', 'main', '--format=%(refname:short)%09%(committerdate:short)', 'refs/heads/oracle/'], { encoding: 'utf8', timeout: 30000 })).stdout; } catch { continue; }
     for (const l of txt.split('\n').filter(Boolean)) { const [branch, date] = l.split('\t'); out.push({ repo, branch, date }); }
   }
   return out;
@@ -206,7 +209,7 @@ export async function prepareBriefingExtras({ get = workerGet, branches = waitin
     return line;
   });
   await tryIt('moves', async () => movesLine(construct()));
-  await tryIt('red pill', async () => redPillLine(branches(), today));
+  await tryIt('red pill', async () => redPillLine(await branches(), today));
   await tryIt('night shift', async () => nightStuck(now));
   try { lines.push(...noteLines(notes(statePath), today)); } catch (e) { log(`  Briefing extras: notes skipped (${e.message})`); }
   return lines;
