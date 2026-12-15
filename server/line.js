@@ -406,6 +406,7 @@ export function lineDelay(now, lastActivityMs) {
 }
 // 12/14 line-fast: with the fast line open, questions arrive on it, so the Notion poll is only a backstop.
 export const BACKSTOP_MS = 60000;
+export const GAP_SWEEP_MS = 300; // 12/15: how soon a reconnected line looks at Notion for questions asked in the gap
 let started = false;
 export function startLine({ agents } = {}) {
   if (started || process.env.WATSON_LINE === 'off') return false;
@@ -432,7 +433,14 @@ export function startLine({ agents } = {}) {
     onNudge: (kind) => { if (kind) emitNudge(kind); else setTimeout(tick, 300); }, // no kind: Taylor's question, just saved: answer it from /line/pending now
     onHello: setHello, // 12/15: which helpers the worker nudges (server/pc-nudges.js)
     onStop: (id) => { stopLine(id); }, // 12/15 Horace tapped Stop: that turn ends now, so his next question starts at once
+    // 12/15 gap sweep: the line drops and comes back ~15 times a day. While it is down a question goes only to Notion, but
+    // the poll was still on its 60 s backstop timer, so his phone waited up to a minute. Now a drop puts the poll back on
+    // its normal pace at once, and a reconnect looks at Notion right away for anything asked in the gap.
+    onOpen: () => poke(GAP_SWEEP_MS),
+    onClose: () => poke(lineDelay(new Date(), last)),
   });
+  // Sets the next poll to ms from now; a poll already running reschedules itself by the line's new state when it ends.
+  function poke(ms) { if (running) return; clearTimeout(timer); timer = setTimeout(tick, ms); }
   setHubOpen(() => hub.open);
   timer = setTimeout(tick, leftovers.length ? 300 : 4000);
   if (leftovers.length) console.log(`  The Line: ${leftovers.length} question(s) cut off by the restart, answering now.`);

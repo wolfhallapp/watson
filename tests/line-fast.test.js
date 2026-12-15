@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import { splitSentences, answerHorace, processHubAsk, processLine, askLiveAgent, claimLine, horaceAsk, lineSeen } from '../server/line.js';
+import { splitSentences, answerHorace, processHubAsk, processLine, askLiveAgent, claimLine, horaceAsk, lineSeen, GAP_SWEEP_MS, BACKSTOP_MS } from '../server/line.js';
 import { connectHub, hubUrl, wavTo16, liveClip, LIVE_VOICES, MAX_CLIP_B64, closeWhy } from '../server/line-hub.js';
 
 const fakeHub = () => { const sent = []; return { open: true, sent, send: (m) => { sent.push(m); return true; } }; };
@@ -218,4 +218,21 @@ test('a line that stops answering pings is dropped after three silent pings; nev
   assert.equal(made[0].killed, 1, 'silent past 3 pings: dropped');
   assert.ok(warns.some((w) => /went silent/.test(w)));
   h.stop();
+});
+
+test('a reconnect sweeps Notion at once and a drop puts the poll back on its normal pace (12/15 gap sweep)', async () => {
+  const made = []; const calls = [];
+  class FakeWS extends EventEmitter { constructor() { super(); made.push(this); } send() {} close() { this.emit('close', 1006, ''); } }
+  const h = connectHub({ key: () => 'K', url: 'wss://x', WS: FakeWS, log: { log() {}, warn() {} }, pingMs: 1e6,
+    onOpen: () => calls.push('open'), onClose: () => calls.push('close') });
+  made[0].emit('error', new Error('refused')); made[0].emit('close', 1006, ''); // never opened: no onClose
+  assert.deepEqual(calls, []);
+  await new Promise((r) => setTimeout(r, 1100));
+  made[1].emit('open'); made[1].emit('close', 1006, '');
+  assert.deepEqual(calls, ['open', 'close']);
+  h.stop();
+  const src = fs.readFileSync(new URL('../server/line.js', import.meta.url), 'utf8');
+  assert.match(src, /onOpen: \(\) => poke\(GAP_SWEEP_MS\)/);
+  assert.match(src, /onClose: \(\) => poke\(lineDelay\(/);
+  assert.ok(GAP_SWEEP_MS < 1000 && BACKSTOP_MS >= 60000);
 });

@@ -11,7 +11,7 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 export const hubUrl = (base = WORKER_URL) => base.replace(/^http/, 'ws') + '/line/connect';
 
 /** Connects and keeps reconnecting (1 s, doubling to 60 s). Returns { open, send(obj), stop() }. */
-export function connectHub({ onAsk, onNudge, onHello, onCancel, onStop, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
+export function connectHub({ onAsk, onNudge, onHello, onCancel, onStop, onOpen, onClose, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
   let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false, upAt = 0, heard = 0, ponged = false;
   const go = () => {
     if (stopped) return;
@@ -29,6 +29,8 @@ export function connectHub({ onAsk, onNudge, onHello, onCancel, onStop, key = wo
         if (ponged && now() - heard > pingMs * 3) { log.warn?.('[line] the fast line went silent; dropping it'); try { me.terminate ? me.terminate() : me.close(); } catch { /* */ } return; }
         try { me.send('ping'); } catch { /* closing */ }
       }, pingMs);
+      // 12/15 gap sweep: a phone question asked while the line was down went only to Notion, so look there now.
+      try { onOpen?.(); } catch (e) { log.warn?.('[line] on open:', e.message); }
     });
     ws.on('message', (data) => {
       heard = now();
@@ -49,6 +51,7 @@ export function connectHub({ onAsk, onNudge, onHello, onCancel, onStop, key = wo
       onHello?.([]); // until the next hello, every helper polls at its own pace
       // 12/15 sweep: it closed every 10-20 min with no clue why, so say the close code, reason and how long it was up.
       if (was) log.warn?.(`[line] the fast line closed (${closeWhy(code, reason, now() - upAt)}); reconnecting`);
+      if (was) { try { onClose?.(); } catch (e) { log.warn?.('[line] on close:', e.message); } } // back to the normal Notion pace
       if (!stopped) setTimeout(go, backoff);
       backoff = Math.min(backoff * 2, 60000);
     });
