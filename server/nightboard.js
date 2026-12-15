@@ -13,7 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { ROOT, config } from './config.js';
 import { WORKER_URL, workerKey } from './knowledge.js';
 
@@ -154,25 +155,37 @@ export function taylorLines(more, lastSig = '') {
 }
 
 // ── IO ──
-function git(dir, args) { return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000 }).trim(); }
+// 12/15: async on purpose. The old version made 2-3 blocking git calls per branch (76 Oracle branches on /mnt/c took
+// ~11 s), which froze the whole Oracle server (voice, phone line, uptime checks) every 15 minutes.
+const execFileP = promisify(execFile);
+async function git(dir, args) { return (await execFileP('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000, maxBuffer: 8 << 20 })).stdout.trim(); }
 
-/** Night branches not merged into main, in one repo. Versions are cached per commit. */
-export function waitingBranches(repo, dir, cache = {}) {
-  let names;
-  try { names = git(dir, ['branch', '--no-merged', 'main', '--format=%(refname:short)', '--list', 'oracle/*']).split('\n').filter(Boolean); } catch { return []; }
-  return names.map((branch) => {
-    const [sha, date, subject] = git(dir, ['log', '-1', '--format=%H%x09%cs%x09%s', branch]).split('\t');
+/** The FORMAT lines of `git for-each-ref` -> [{branch, sha, date, commits, subject}]. Pure. */
+export const REF_FORMAT = '%(refname:short)%09%(objectname)%09%(committerdate:short)%09%(ahead-behind:main)%09%(subject)';
+export function parseRefs(txt) {
+  return String(txt || '').split('\n').filter(Boolean).map((l) => {
+    const [branch, sha, date, ab = '', ...rest] = l.split('\t');
+    return { branch, sha, date, commits: Number(ab.split(' ')[0]) || 0, subject: rest.join('\t') };
+  });
+}
+
+/** Night branches not merged into main, in one repo: one git call, plus one per new Wolf Hall commit (versions cached per commit). */
+export async function waitingBranches(repo, dir, cache = {}) {
+  let refs;
+  try { refs = parseRefs(await git(dir, ['for-each-ref', '--no-merged=main', `--format=${REF_FORMAT}`, 'refs/heads/oracle/'])); } catch { return []; }
+  const out = [];
+  for (const { branch, sha, date, commits, subject } of refs) {
     let version = cache[sha];
     if (version === undefined) {
       version = '';
       if (repo === 'wolf-hall') {
-        try { version = (git(dir, ['show', `${branch}:sw.js`]).match(/CACHE = 'wolfhall-(v[\w]+)'/) || [])[1] || ''; } catch { /* no sw.js */ }
+        try { version = ((await git(dir, ['show', `${branch}:sw.js`])).match(/CACHE = 'wolfhall-(v[\w]+)'/) || [])[1] || ''; } catch { /* no sw.js */ }
       }
       cache[sha] = version;
     }
-    let commits = 0; try { commits = Number(git(dir, ['rev-list', '--count', `main..${branch}`])) || 0; } catch { /* ignore */ }
-    return { repo, branch, sha, date, subject, version, commits };
-  });
+    out.push({ repo, branch, sha, date, subject, version, commits });
+  }
+  return out;
 }
 
 function readJson(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; } }
@@ -195,7 +208,7 @@ async function worker(method, p, body) {
 export async function syncOnce(io = {}) {
   const call = io.worker || worker, paths = { ...PATHS, ...(io.paths || {}) };
   const state = readJson(paths.state, { versions: {}, hash: '', synced: {} });
-  const branches = (io.branches || (() => REPOS().flatMap((r) => waitingBranches(r.repo, r.dir, state.versions))))();
+  const branches = await (io.branches || (async () => (await Promise.all(REPOS().map((r) => waitingBranches(r.repo, r.dir, state.versions)))).flat()))();
   const board = buildBoard(branches, io.sections || allSections(paths.reports), readJson(paths.extra, []));
   const hash = crypto.createHash('sha1').update(JSON.stringify(board)).digest('hex');
   let uploaded = false;

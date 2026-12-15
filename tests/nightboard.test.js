@@ -172,3 +172,30 @@ test('the Night Shift writes questions the board can read', () => {
   assert.match(p, /"- A\) \.\.\."/);
   assert.match(p, /\(my guess\)/);
 });
+
+// 12/15: the board's branch list was 2-3 blocking git calls per branch (~11 s on /mnt/c) every 15 min, freezing the server.
+test('parseRefs reads for-each-ref lines (branch, sha, date, commits ahead, subject with tabs kept)', async () => {
+  const { parseRefs } = await import('../server/nightboard.js');
+  assert.deepEqual(parseRefs('oracle/a\tabc\t2026-12-15\t3 90\tFix: one\ttwo\n\n'),
+    [{ branch: 'oracle/a', sha: 'abc', date: '2026-12-15', commits: 3, subject: 'Fix: one\ttwo' }]);
+  assert.deepEqual(parseRefs(''), []);
+});
+
+test('waitingBranches is async, lists only unmerged oracle/ branches, and keeps the event loop free', async () => {
+  const { waitingBranches } = await import('../server/nightboard.js');
+  const { execFileSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nb-git-'));
+  const g = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  g('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(dir, 'sw.js'), "const CACHE = 'wolfhall-v1';"); g('add', '.'); g('commit', '-qm', 'base');
+  g('branch', 'oracle/merged');
+  g('checkout', '-qb', 'oracle/night-x'); fs.writeFileSync(path.join(dir, 'sw.js'), "const CACHE = 'wolfhall-v900';"); g('commit', '-qam', 'Night: a thing');
+  g('commit', '-q', '--allow-empty', '-m', 'second'); g('checkout', '-q', 'main'); g('branch', 'other/not-ours', 'oracle/night-x');
+  const p = waitingBranches('wolf-hall', dir, {});
+  assert.ok(p instanceof Promise);
+  const list = await p;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].branch, 'oracle/night-x'); assert.equal(list[0].version, 'v900'); assert.equal(list[0].commits, 2);
+  assert.equal(list[0].subject, 'second'); assert.match(list[0].sha, /^[0-9a-f]{40}$/);
+  assert.deepEqual(await waitingBranches('wolf-hall', path.join(dir, 'missing'), {}), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

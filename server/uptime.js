@@ -77,7 +77,8 @@ export async function checkOnce({ fetchImpl = fetch, key = workerKey, timeout = 
       // Notion being slow is logged but isn't "Wolf Hall is down": the worker answered.
       return { ok: j?.ok === true, version: j?.version || null, notion: j?.notion ?? null };
     }),
-    site: () => probe(SITE_URL, { method: 'GET' }, async (r) => ({ ok: r.ok })),
+    // The page is 2.7 MB and only the status matters: drop the body instead of leaving it to hold the connection.
+    site: () => probe(SITE_URL, { method: 'GET' }, async (r) => { try { await r.body?.cancel(); } catch { /* already gone */ } return { ok: r.ok }; }),
   };
   const [worker, site] = await Promise.all([probes.worker(), probes.site()]);
   const res = { worker, site };

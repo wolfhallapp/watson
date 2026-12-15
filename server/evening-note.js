@@ -171,10 +171,10 @@ export function gatherRelease({ dir = config.projectDir, oracleDir = ROOT, today
 }
 
 /** Open questions on the Red Pill board: asked there and not yet answered (the board state's "synced" ids). */
-export function openQuestions({ sections = allSections() } = {}) {
+export async function openQuestions({ sections = allSections() } = {}) {
   const read = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
   const st = read(BOARD.state, { versions: {}, synced: {} });
-  const board = buildBoard(REPOS().flatMap((r) => boardBranches(r.repo, r.dir, st.versions || {})), sections, read(BOARD.extra, []));
+  const board = buildBoard((await Promise.all(REPOS().map((r) => boardBranches(r.repo, r.dir, st.versions || {})))).flat(), sections, read(BOARD.extra, []));
   const answered = st.synced || {};
   return board.branches.reduce((n, b) => n + (b.questions || []).filter((q) => !(q.id in answered)).length, 0);
 }
@@ -189,7 +189,7 @@ export async function eveningNote(io = {}) {
   const prev = store.get().eveningNote || {};
   const finished = newSections(sections, prev.seen, today);
   const { release, oracle } = (io.gather || gatherRelease)({ today, sections });
-  let questions = 0; try { questions = (io.questions || openQuestions)({ sections }); } catch (e) { log.log(`  Evening note: questions skipped (${e.message})`); }
+  let questions = 0; try { questions = await (io.questions || openQuestions)({ sections }); } catch (e) { log.log(`  Evening note: questions skipped (${e.message})`); }
   const note = composeNote({ day: today, finished, release, oracle, questions });
   const seen = [...(prev.seen || []), ...finished.map((s) => s.id)].slice(-400);
   if (!note) { store.set({ eveningNote: { ...prev, seen, checkedAt: now.toISOString() } }); log.log('  Evening note: nothing to say'); return { sent: false }; }
