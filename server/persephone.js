@@ -46,6 +46,25 @@ export function recordBalance(site, siteId, sc, source, now = new Date()) {
   appendJsonl('balances.jsonl', [{ at: now.toISOString(), site, siteId, sc, source }]);
 }
 
+/** Since Wolf Hall v237 Horace types each site's SC balance on the app's Collected button. That lands on the site
+ * in Notion (SC Balance + Balance Updated) and never reached her log, so it stopped on 11/11 (Night Shift 12/15).
+ * Copy each site's newest app balance in, once: skipped when her log already has one for that site within two
+ * minutes of it (her own sets stamp Balance Updated too) or a newer one. */
+export function recordAppBalances(run) {
+  const log = readJsonl('balances.jsonl');
+  const rows = [];
+  for (const s of [...(run?.sites || []), ...(run?.paused || [])]) {
+    const t = Date.parse(s.balanceUpdated);
+    if (s.scBalance == null || !Number.isFinite(Number(s.scBalance)) || !Number.isFinite(t)) continue;
+    const mine = log.filter((b) => b.siteId === s.id).map((b) => Date.parse(b.at)).filter(Number.isFinite);
+    if (mine.some((m) => m > t - 120000)) continue;
+    rows.push({ at: new Date(t).toISOString(), site: s.name, siteId: s.id, sc: Number(s.scBalance), source: 'app' });
+  }
+  appendJsonl('balances.jsonl', rows);
+  return rows.length;
+}
+export async function syncBalances() { return recordAppBalances(await bonusRun()); }
+
 /** Pull every claim and play run from the app (Notion) into her own copy, so history outlives the app's lookback. */
 export async function syncActivity(days = 400) {
   const r = JSON.parse((await workerGet(`/gambling/activity?days=${days}`)).body);
@@ -148,7 +167,7 @@ let booksTimer = null;
 export function startPersephoneBooks({ everyMs = 6 * 3600000 } = {}) {
   if (booksTimer || process.env.WATSON_PS_BOOKS === 'off') return false;
   const run = async () => {
-    try { await syncActivity(); await publishBooks(); }
+    try { await syncActivity(); await syncBalances().catch((e) => console.warn('[persephone balances]', e.message)); await publishBooks(); }
     catch (e) { if (!/fetch failed|aborted|timeout|404/i.test(e.message)) console.warn('[persephone books]', e.message); }
   };
   setTimeout(run, 60000);
@@ -329,10 +348,12 @@ export function createPersephoneTools(send, currentSessionId) {
         act(async ({ emails }) => { const r = recordEmails(emails); changed(); return text(`Ledger: ${r.added} new, ${r.updated} updated, ${r.total} emails on file.`); })),
       tool('history_sync', "Copy every claim and play run from the app into your own history (up to 400 days back), then send your books (patterns and the newest casino emails) to the app's Gambling screen. Run it before looking for patterns.", {},
         act(async () => {
-          const r = await syncActivity(); changed();
+          const r = await syncActivity();
+          let bal = ''; try { bal = ` ${await syncBalances()} new balances from the app.`; } catch (e) { bal = ` Balances not copied: ${e.message}.`; }
+          changed();
           // v378: then her books go to the app's Gambling screen (a failure there doesn't undo the sync).
           let books; try { const b = await publishBooks(); books = `Books sent to the app (${b.sites} sites, ${b.emails} emails).`; } catch (e) { books = `Books not sent to the app: ${e.message}.`; }
-          return text(`History synced: ${r.fresh} new, ${r.total} on file. ${books}`);
+          return text(`History synced: ${r.fresh} new, ${r.total} on file.${bal} ${books}`);
         })),
       tool('patterns', 'Pattern stats from your ledger: per site claims, days, average SC a claim, usual hour and weekday, balance growth per day, email counts by kind and SC from emails, play-run net; plus when emails arrive. Real numbers only.', {},
         act(async () => text(patternsText()))),

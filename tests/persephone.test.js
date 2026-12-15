@@ -131,7 +131,7 @@ test('the gambling write allowlist lets her books through, and nothing new besid
   const src = fs.readFileSync(new URL('../server/knowledge.js', import.meta.url), 'utf8');
   assert.match(src, /\(claim\|site\|sites\\\/add\|play-run\|offers\|offer\|deals\|persephone\)\$/);
   const ps = fs.readFileSync(new URL('../server/persephone.js', import.meta.url), 'utf8');
-  assert.match(ps, /const r = await syncActivity\(\); changed\(\);\s*\/\/ v378[^\n]*\n\s*let books; try \{ const b = await publishBooks\(\)/);
+  assert.match(ps, /const r = await syncActivity\(\);\s*let bal = ''; try \{ bal = [^\n]*await syncBalances\(\)[^\n]*\n\s*changed\(\);\s*\/\/ v378[^\n]*\n\s*let books; try \{ const b = await publishBooks\(\)/);
   assert.match(P.persephonePrompt(), /YOUR BOOKS/);
   assert.match(P.persephonePrompt(), /twice a day \(7 AM and 8 PM/);
   const idx = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
