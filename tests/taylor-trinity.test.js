@@ -145,7 +145,7 @@ test('checked at most every 30 seconds', async () => {
 
 test('the Workshop Helper tick runs it', () => {
   const src = fs.readFileSync(new URL('../server/workshop.js', import.meta.url), 'utf8');
-  assert.match(src, /await import\('\.\/taylor-trinity\.js'\); await processTaylorTrinity\(\)/);
+  assert.ok(src.includes("if (gate.due('trinity')) { const { processTaylorTrinity } = await import('./taylor-trinity.js'); await processTaylorTrinity({ force: true }); }")); // 12/15: on its nudge or the backstop (server/pc-nudges.js)
 });
 
 // 11/27 per Horace: Taylor's Trinity remembers what he asks her to, between conversations.

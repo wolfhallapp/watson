@@ -11,7 +11,7 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 export const hubUrl = (base = WORKER_URL) => base.replace(/^http/, 'ws') + '/line/connect';
 
 /** Connects and keeps reconnecting (1 s, doubling to 60 s). Returns { open, send(obj), stop() }. */
-export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
+export function connectHub({ onAsk, onNudge, onHello, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
   let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false, upAt = 0, heard = 0, ponged = false;
   const go = () => {
     if (stopped) return;
@@ -37,13 +37,15 @@ export function connectHub({ onAsk, onNudge, onCancel, key = workerKey, url = hu
       let m; try { m = JSON.parse(s); } catch { return; }
       try {
         if (m.type === 'ask') onAsk?.(m.chat);
-        else if (m.type === 'nudge') onNudge?.();
+        else if (m.type === 'nudge') onNudge?.(typeof m.for === 'string' ? m.for : null); // 12/15: a kind for the PC's other helpers
+        else if (m.type === 'hello') onHello?.(m.nudges); // 12/15: the kinds this worker nudges (server/pc-nudges.js)
         else if (m.type === 'cancel') onCancel?.(m.id);
       } catch (e) { log.warn?.('[line] hub message:', e.message); }
     });
     ws.on('error', (e) => { if (!quiet) { log.warn?.(`[line] fast line: ${e.message} (polling Notion until it's back)`); quiet = true; } });
     ws.on('close', (code, reason) => {
       const was = open; open = false; clearInterval(ping); ping = null;
+      onHello?.([]); // until the next hello, every helper polls at its own pace
       // 12/15 sweep: it closed every 10-20 min with no clue why, so say the close code, reason and how long it was up.
       if (was) log.warn?.(`[line] the fast line closed (${closeWhy(code, reason, now() - upAt)}); reconnecting`);
       if (!stopped) setTimeout(go, backoff);

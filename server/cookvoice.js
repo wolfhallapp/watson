@@ -17,6 +17,7 @@ import { DATA_DIR } from './config.js';
 import { WORKER_URL } from './knowledge.js';
 import { helperKey } from './workshop.js';
 import { designedRef, isDesignedVoice, DESIGNED_SAY } from './tts.js';
+import { onNudge, pollEvery } from './pc-nudges.js';
 
 export const VOICE_DIR = path.join(DATA_DIR, 'cookvoice');
 export const PYTHON = process.env.WATSON_TTS_PYTHON || path.join(os.homedir(), 'tts', '.venv', 'bin', 'python');
@@ -136,13 +137,21 @@ export function startCookVoice({ every = 10000 } = {}) { // 10 s (was 3 s): ~8.6
   if (!helperKey()) return false;
   if (!fs.existsSync(PYTHON)) { console.log('  Cook voice: off (no Chatterbox environment at ~/tts/.venv yet).'); return false; }
   started = true;
-  let busy = false;
-  setInterval(async () => {
-    if (busy) return; busy = true;
+  // 12/15: self-scheduling. While the line is open the worker nudges 'tts' when a clip is asked for, so this looks at once
+  // and otherwise only every minute (server/pc-nudges.js); with the line down it checks every 10 s as before.
+  let busy = false, again = false, timer = null;
+  const tick = async () => {
+    clearTimeout(timer); timer = null;
+    if (busy) { again = true; return; }
+    busy = true;
     try { const r = await processTts(); if (r.made || r.failed) console.log(`[cookvoice] made ${r.made}, failed ${r.failed}`); }
     catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[cookvoice]', e.message); }
     finally { busy = false; }
-  }, every);
-  console.log('  Cook voice: on (Chatterbox on the GPU, checks every 10s).');
+    if (again) { again = false; return tick(); }
+    timer = setTimeout(tick, pollEvery('tts', every));
+  };
+  onNudge('tts', () => { setTimeout(tick, 0); });
+  timer = setTimeout(tick, every);
+  console.log('  Cook voice: on (Chatterbox on the GPU; looks when Wolf Hall nudges, else every 10s).');
   return true;
 }

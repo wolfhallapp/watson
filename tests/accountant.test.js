@@ -31,7 +31,7 @@ test('the request carries the dossier and recent history', () => {
 
 test('processAccountant: Working, then Answered with plain text and the change list; a failure is marked Failed', async () => {
   const calls = [];
-  const fetcher = async (m, p, b) => { calls.push([m, p, b]); if (p === '/accountant/pending') return { status: 200, json: { pending: [{ id: 'aaa', kind: 'Chat', question: 'q1' }, { id: 'bbb', kind: 'Chat', question: 'q2' }], profile: { x: 1 } }, body: '' }; return { status: 200, json: { ok: true }, body: '' }; };
+  const fetcher = async (m, p, b) => { calls.push([m, p, b]); if (p.startsWith('/accountant/pending')) return { status: 200, json: { pending: [{ id: 'aaa', kind: 'Chat', question: 'q1' }, { id: 'bbb', kind: 'Chat', question: 'q2' }], profile: { x: 1 } }, body: '' }; return { status: 200, json: { ok: true }, body: '' }; };
   let n = 0;
   const run = async (req) => { if (++n === 2) throw new Error('boom'); return { answer: '**Start** with this', changes: ['Planted: Dresser flips'] }; };
   const done = await processAccountant({ fetcher, run, log: {} });
@@ -47,7 +47,7 @@ test('processAccountant: a lapsed sign-in waits (Working, pass stops); old or ot
   const now = Date.parse('2026-11-26T12:00:00Z'), asked = new Date(now - 3600e3).toISOString(), old = new Date(now - 7 * 3600e3).toISOString();
   const pass = async (pending, err) => {
     const calls = [];
-    const fetcher = async (m, p, b) => { calls.push([m, p, b]); if (p === '/accountant/pending') return { status: 200, json: { pending, profile: null }, body: '' }; return { status: 200, json: { ok: true }, body: '' }; };
+    const fetcher = async (m, p, b) => { calls.push([m, p, b]); if (p.startsWith('/accountant/pending')) return { status: 200, json: { pending, profile: null }, body: '' }; return { status: 200, json: { ok: true }, body: '' }; };
     const run = async () => { throw err; };
     const done = await processAccountant({ fetcher, run, log: {}, now: () => now });
     return { done, patches: calls.filter((c) => c[0] === 'PATCH').map((c) => [c[1], c[2].status]) };

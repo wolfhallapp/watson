@@ -17,6 +17,7 @@ import { query, createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
 import { DATA_DIR, config } from './config.js';
 import { WORKER_URL } from './knowledge.js';
 import * as inflight from './inflight.js';
+import { makeGate, onNudge } from './pc-nudges.js';
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 export const WORK_DIR = path.join(DATA_DIR, 'workshop');
@@ -497,22 +498,28 @@ export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 
   if (started || process.env.WATSON_WORKSHOP === 'off') return false;
   if (!helperKey()) { console.log('  Workshop Helper: no .helper-key in the app repo yet, so it is off.'); return false; }
   started = true;
-  let busy = false, pauseUntil = 0;
+  let busy = false, again = false, pauseUntil = 0;
   // 11/24: when Notion rate-limits (429), every helper backs off 2 minutes, so Wolf Hall's sign-in can get through.
   const limited = (e) => { if (/429|rate.?limit/i.test(e?.message || '')) { pauseUntil = Date.now() + 120000; console.warn('[workshop] Notion is rate-limiting: pausing the helpers 2 minutes'); return true; } return false; };
+  // 12/15 fewer Notion calls: each queue is read when Wolf Hall nudges it (a new question) or, while those nudges cover
+  // it, once a minute as a backstop; with the line down, every tick as before (server/pc-nudges.js).
+  const gate = makeGate(every);
   const tick = async () => {
-    if (busy || Date.now() < pauseUntil) return;
+    if (Date.now() < pauseUntil) return;
+    if (busy) { again = true; return; }
     busy = true;
-    try { await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[workshop]', e.message); }
+    try { if (gate.due('workshop')) await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[workshop]', e.message); }
     // Radar deck (12/4): its own lane (never blocks answers); sweeps at noon and 6 PM, polls Scan now and shared links each minute.
     try { const { radarTick } = await import('./radar.js'); radarTick(); } catch (e) { console.warn('[workshop] radar:', e.message); }
     try { await maybeRunPlan(); } catch (e) { console.warn('[workshop] plan:', e.message); }
     // 11/22: the Accountant (Jake's own agent) answers on the same tick; loaded here to avoid a circular import.
-    try { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } catch (e) { if (!limited(e) && !/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[accountant]', e.message); }
+    try { if (gate.due('accountant')) { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } } catch (e) { if (!limited(e) && !/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[accountant]', e.message); }
     // 11/24 (Wolf Hall v368): Taylor's own Trinity answers on the same tick (every 30 s at most; master key, her routes only).
-    try { const { processTaylorTrinity } = await import('./taylor-trinity.js'); await processTaylorTrinity(); } catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[taylor-trinity]', e.message); }
+    try { if (gate.due('trinity')) { const { processTaylorTrinity } = await import('./taylor-trinity.js'); await processTaylorTrinity({ force: true }); } } catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[taylor-trinity]', e.message); }
     finally { busy = false; }
+    if (again || gate.pending()) { again = false; setTimeout(tick, 200); } // a nudge came in while it was answering
   };
+  for (const kind of ['workshop', 'accountant', 'trinity']) onNudge(kind, () => { gate.flag(kind); setTimeout(tick, 200); });
   setTimeout(tick, 5000);
   setInterval(tick, every);
   console.log(`  Workshop Helper: on (${MODEL}, checks every ${Math.round(every / 1000)}s).`);

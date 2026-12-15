@@ -21,6 +21,7 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 import { plainAnswer, retryLater } from './workshop.js';
 import { connectHub, liveClip } from './line-hub.js';
 import * as inflight from './inflight.js';
+import { emitNudge, setHello, setHubOpen } from './pc-nudges.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
@@ -362,8 +363,10 @@ export function startLine({ agents } = {}) {
   };
   const hub = process.env.WATSON_LINE_HUB === 'off' ? { open: false, send: () => false } : connectHub({
     onAsk: (chat) => { processHubAsk(chat, { agents, hub, inflightFile: LINE_INFLIGHT }).catch((e) => console.warn('[line] fast line:', e.message)); },
-    onNudge: () => { setTimeout(tick, 300); }, // Taylor's question, just saved: answer it from /line/pending now
+    onNudge: (kind) => { if (kind) emitNudge(kind); else setTimeout(tick, 300); }, // no kind: Taylor's question, just saved: answer it from /line/pending now
+    onHello: setHello, // 12/15: which helpers the worker nudges (server/pc-nudges.js)
   });
+  setHubOpen(() => hub.open);
   timer = setTimeout(tick, leftovers.length ? 300 : 4000);
   if (leftovers.length) console.log(`  The Line: ${leftovers.length} question(s) cut off by the restart, answering now.`);
   console.log(`  The Line (Oracle & Trinity deck): on (Taylor's side on ${MODEL}).`);

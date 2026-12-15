@@ -20,7 +20,7 @@ const INTAKE_MODEL = process.env.WATSON_ACCOUNTANT_INTAKE_MODEL || 'claude-opus-
 const acctDir = () => path.join(WORK_DIR, 'accountant'); // lazy: workshop.js loads this file from its tick
 
 /** The Accountant only reaches its own routes. */
-export function accountantPathOk(p) { return /^\/accountant(\/[\w\-]*)*$/.test(p) && !p.includes('..'); }
+export function accountantPathOk(p) { return (p === '/accountant/pending?light=1' || /^\/accountant(\/[\w\-]*)*$/.test(p)) && !p.includes('..'); } // 12/15: the light idle look
 export async function accountantFetch(method, p, body, { fetchImpl = fetch, key = helperKey() } = {}) {
   if (!accountantPathOk(p)) throw new Error('The Accountant only reaches Jake\'s tree');
   if (!key) throw new Error('No helper key (.helper-key in the app repo)');
@@ -220,14 +220,23 @@ export async function plantGifts(pending, { fetcher = accountantFetch, gifts = n
   return done;
 }
 
+export const ACCT_POLL = { lastFull: 0, fullEveryMs: 30 * 60000 };
 /** One pass over Jake's waiting requests (called from the Workshop Helper's tick).
  *  11/26 (Night Shift): a lapsed Claude sign-in or the usage limit leaves the request Working, like the Workshop Helper's
  *  (retryLater): Wolf Hall v516 hands a Working request back after 30 minutes (acctPending), so it's answered once the
  *  sign-in works; after RETRY_HOURS it's Failed as before. */
 export async function processAccountant({ fetcher = accountantFetch, run = runAccountant, log = console, now = Date.now } = {}) {
   if (process.env.WATSON_ACCOUNTANT === 'off') return 0;
+  // 12/15 fewer Notion calls: the idle look is ?light=1 (one filtered query, Wolf Hall v529) instead of all four of
+  // Jake's tables; the full read runs when a question is waiting, and every 30 minutes for the gifts (plantGifts).
+  const t = now();
+  const light = await fetcher('GET', '/accountant/pending?light=1');
+  if (light.status === 404) return 0; // the Wolf Hall side isn't deployed yet (v287)
+  if (light.status >= 400) throw new Error(`accountant pending: HTTP ${light.status} ${String(light.body).slice(0, 200)}`);
+  if (!(light.json?.pending || []).length && t - ACCT_POLL.lastFull < ACCT_POLL.fullEveryMs) return 0;
+  ACCT_POLL.lastFull = t;
   const r = await fetcher('GET', '/accountant/pending');
-  if (r.status === 404) return 0; // the Wolf Hall side isn't deployed yet (v287)
+  if (r.status === 404) return 0;
   if (r.status >= 400) throw new Error(`accountant pending: HTTP ${r.status} ${r.body.slice(0, 200)}`);
   await plantGifts(r.json, { fetcher, log });
   let done = 0;
