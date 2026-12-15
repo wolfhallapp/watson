@@ -88,3 +88,16 @@ test('memoriesForPrompt: newest in full, every other memory still listed in one 
   assert.match(t, /- big: d2/);
   assert.match(t, /- old-code-words: red pill = yes/);
 });
+
+test('memoriesForPrompt: the one-line list names every memory folder, Windows side too (12/15 audit item 23)', async () => {
+  const { memoriesForPrompt, CLAUDE_PROJECT_ROOTS } = await import('../server/knowledge.js');
+  const mems = [
+    { name: 'a', description: 'd1', body: 'x'.repeat(50), modified: '2026-12-12' },
+    { name: 'b', description: 'd2', body: 'y', modified: '2026-12-11' },
+  ];
+  const t = memoriesForPrompt(60, mems);
+  assert.ok(CLAUDE_PROJECT_ROOTS.length >= 2);
+  for (const r of CLAUDE_PROJECT_ROOTS) assert.ok(t.includes(`${r}/*/memory`), `prompt names ${r}`);
+  assert.ok(t.includes('/mnt/c/Users/Owner/.claude/projects/*/memory'));
+  assert.match(t, /list_claude_memories/);
+});

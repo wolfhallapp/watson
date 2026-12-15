@@ -55,7 +55,10 @@ export function memoriesForPrompt(maxChars = 20000, mems = claudeMemories()) {
     out += block;
   }
   if (rest.length) {
-    out += `### The other memory files (one line each; read the full note with Read under ${CLAUDE_PROJECT_ROOTS[0]}/*/memory, or list_claude_memories)\n`;
+    // Night Shift 12/16 (12/15 memory audit item 23): name every root; about 45 notes live only on the Windows side,
+    // so pointing at the WSL folder alone sent a Read to the wrong place. list_claude_memories prints each note's file.
+    const where = CLAUDE_PROJECT_ROOTS.map((r) => `${r}/*/memory`).join(' or ');
+    out += `### The other memory files (one line each; read the full note with Read under ${where}, or list_claude_memories, which shows each note's file)\n`;
     out += rest.map((m) => `- ${m.name}: ${(m.description || m.body.split('\n')[0]).slice(0, 220)}`).join('\n') + '\n';
   }
   return out.trim() || '(none)';
