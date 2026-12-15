@@ -37,7 +37,7 @@ index below costs nothing. Update it when you add a file.
 ### Plans and backlogs
 | File | What it's for |
 |---|---|
-| `jake-app-ideas-backlog.md` | Ideas for Jake's side of Wolf Hall saved for later (low-at stock counts, HEB list, reply notices, etc.). |
+| `jake-app-ideas-backlog.md` | Jake's side of Wolf Hall: items 3-6 built in v260 (low-at stock counts, HEB list, reply notices, "changed by"); only barcode scanning still open. |
 | `oklahoma-trip-2026-11.md` | Thanksgiving 2026 Oklahoma trip notes (dates, road-snack budget, pets). Past; kept for history. |
 
 ### Recipes (`recipes/`)
