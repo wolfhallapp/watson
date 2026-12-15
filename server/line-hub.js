@@ -11,7 +11,7 @@ import { WORKER_URL, workerKey } from './knowledge.js';
 export const hubUrl = (base = WORKER_URL) => base.replace(/^http/, 'ws') + '/line/connect';
 
 /** Connects and keeps reconnecting (1 s, doubling to 60 s). Returns { open, send(obj), stop() }. */
-export function connectHub({ onAsk, onNudge, onHello, onCancel, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
+export function connectHub({ onAsk, onNudge, onHello, onCancel, onStop, key = workerKey, url = hubUrl(), WS = WebSocket, log = console, pingMs = 30000, now = Date.now } = {}) {
   let ws = null, open = false, stopped = false, backoff = 1000, ping = null, quiet = false, upAt = 0, heard = 0, ponged = false;
   const go = () => {
     if (stopped) return;
@@ -40,6 +40,7 @@ export function connectHub({ onAsk, onNudge, onHello, onCancel, key = workerKey,
         else if (m.type === 'nudge') onNudge?.(typeof m.for === 'string' ? m.for : null); // 12/15: a kind for the PC's other helpers
         else if (m.type === 'hello') onHello?.(m.nudges); // 12/15: the kinds this worker nudges (server/pc-nudges.js)
         else if (m.type === 'cancel') onCancel?.(m.id);
+        else if (m.type === 'stop') onStop?.(m.id); // 12/15: Horace tapped Stop on his phone mid-answer
       } catch (e) { log.warn?.('[line] hub message:', e.message); }
     });
     ws.on('error', (e) => { if (!quiet) { log.warn?.(`[line] fast line: ${e.message} (polling Notion until it's back)`); quiet = true; } });
