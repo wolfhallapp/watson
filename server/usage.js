@@ -114,3 +114,17 @@ export function readUsageReport(opts = {}, file = USAGE_LOG) {
   try { text = fs.readFileSync(file, 'utf8'); } catch {}
   return usageReport(parseLog(text), opts);
 }
+
+// Claude reports a window's reset time with a wobble of a second or so (12/15: the week's refill came back as
+// 22:00:00 one turn and 22:00:01 the next), so two usage reminders for the same refill would get two different
+// exact-time tags and Horace heard "your weekly allowance has refilled" twice, two weeks running. A reminder of the
+// same kind (warn70, five_hour, seven_day) whose tagged time is within 10 minutes counts as the same one.
+export function hasUsageReminder(list, kind, due, slackMs = 10 * 60 * 1000) {
+  const prefix = `usage:${kind}:`;
+  const at = new Date(due).getTime();
+  return (list || []).some((r) => {
+    if (typeof r?.tag !== 'string' || !r.tag.startsWith(prefix)) return false;
+    const t = Date.parse(r.tag.slice(prefix.length));
+    return Number.isFinite(t) && Math.abs(t - at) <= slackMs;
+  });
+}

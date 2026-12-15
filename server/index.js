@@ -27,7 +27,7 @@ import { MEROVINGIAN } from './merovingian.js';
 import { PERSEPHONE, PERSEPHONE_ROUTINE, startPersephoneBooks, screenAction as casinoAction, screenState as casinoState, noteScreenEdit as noteCasinoEdit } from './persephone.js';
 import { hubState, logMessage, tickerExtras, funMoneyOver } from './hub.js';
 import * as sandbox from './sandbox.js';
-import { readUsageReport } from './usage.js';
+import { readUsageReport, hasUsageReminder } from './usage.js';
 import { readSpeedReport } from './speed.js';
 import { startWorkshopHelper } from './workshop.js';
 import { startLine } from './line.js';
@@ -403,7 +403,7 @@ function noteUsage(info) {
   if (wk?.utilization >= 0.7 && wk.resetsAt) {
     const due = new Date(wk.resetsAt > 1e12 ? wk.resetsAt : wk.resetsAt * 1000);
     const tag = `usage:warn70:${due.toISOString()}`;
-    if (due > new Date() && !reminders.all().some((r) => r.tag === tag)) {
+    if (due > new Date() && !hasUsageReminder(reminders.all(), 'warn70', due)) {
       const when = due.toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'long', hour: 'numeric', minute: '2-digit' });
       reminders.add({ id: crypto.randomUUID().slice(0, 8), tag, text: `Heads up: your weekly Claude allowance is ${Math.round(wk.utilization * 100)}% used. It refills ${when}. The Night Shift stops at 75%.`, due: new Date().toISOString(), created: new Date().toISOString() });
       broadcastTo(channels.oracle, { type: 'reminders_changed' });
@@ -415,7 +415,7 @@ function noteUsage(info) {
     const due = new Date(w.resetsAt > 1e12 ? w.resetsAt : w.resetsAt * 1000);
     if (!(due > new Date())) continue;
     const tag = `usage:${kind}:${due.toISOString()}`;
-    if (reminders.all().some((r) => r.tag === tag)) continue;
+    if (hasUsageReminder(reminders.all(), kind, due)) continue;
     const label = kind === 'five_hour' ? 'Your 5-hour Claude session' : kind === 'seven_day' ? 'Your weekly Claude allowance' : `Claude usage (${kind})`;
     reminders.add({ id: crypto.randomUUID().slice(0, 8), tag, text: `${label} has refilled. The Oracle and the Architect are back at full strength.`, due: due.toISOString(), created: new Date().toISOString() });
     broadcastTo(channels.oracle, { type: 'reminders_changed' });
