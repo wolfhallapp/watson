@@ -20,6 +20,18 @@ test('christmasMode: only in December, only while the girls are here', () => {
   assert.equal(after.after, true); assert.equal(after.days, 0);
 });
 
+test('after Christmas the card counts to New Year\'s Day, family-friendly', () => {
+  const on = { on: true };
+  assert.equal(christmasMode(new Date(2026, 11, 26, 8), on).line, '6 sleeps until New Year\'s Day');
+  assert.equal(christmasMode(new Date(2026, 11, 30, 23, 59), on).line, '2 sleeps until New Year\'s Day');
+  const nye = christmasMode(new Date(2026, 11, 31, 0, 1), on);
+  assert.equal(nye.line, 'Happy New Year\'s Eve!'); assert.equal(nye.after, true); assert.equal(nye.days, 0);
+  assert.equal(christmasMode(new Date(2027, 0, 1, 0, 1), on), null, 'New Year\'s Day itself stays plain (December only)');
+  const html = infoCards({ christmas: nye }).find((c) => c.key === 'christmas').html;
+  assert.match(html, /Happy New Year(&#39;|&#x27;|')s Eve!/);
+  assert.doesNotMatch(html, /\$|gift|money|budget/i);
+});
+
 test('the Christmas card leads the deck, family-friendly, and the control room can switch it off', () => {
   assert.equal(INFO_CARDS[0].key, 'christmas');
   const s = { christmas: christmasMode(new Date(2026, 11, 14), { on: true }), verses: [{ text: 'Glory to God', ref: 'Luke 2:14' }] };

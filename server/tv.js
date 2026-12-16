@@ -52,7 +52,11 @@ export function christmasMode(now = new Date(), here = null) {
   if (!here || here.on !== true || now.getMonth() !== 11) return null;
   const today = new Date(now.getFullYear(), 11, now.getDate()), xmas = new Date(now.getFullYear(), 11, 25);
   const days = Math.round((xmas - today) / 86400000);
-  const line = days > 1 ? days + ' sleeps until Christmas' : days === 1 ? 'Christmas is tomorrow!' : days === 0 ? 'Merry Christmas!' : 'Happy holidays! New Year\'s is almost here';
+  // After Christmas (Night Shift 12/17): count sleeps to New Year's Day, and say so on New Year's Eve, instead of one
+  // line all week. The card still runs only in December.
+  const toNY = 32 - now.getDate();
+  const line = days > 1 ? days + ' sleeps until Christmas' : days === 1 ? 'Christmas is tomorrow!' : days === 0 ? 'Merry Christmas!'
+    : toNY === 1 ? 'Happy New Year\'s Eve!' : toNY + ' sleeps until New Year\'s Day';
   return { names: GIRLS.slice(), days: Math.max(0, days), line, after: days < 0 };
 }
 
