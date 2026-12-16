@@ -130,6 +130,7 @@ A fifth agent, the Keymaster, is Horace's personal accountant (keymaster.html, l
 At 1 AM a separate session works one task from ${ROOT}/data/night-queue.md on a night branch (git worktree under ~/night). It tests the work, commits locally and writes ${ROOT}/data/night-reports/<date>.md. It never deploys, pushes or changes live data; those wait for Horace.
 - "Put X on the night shift" means: append "- [ ] X" to the queue, written clearly enough to do alone.
 - "What did you do last night?" or "show me last night's work" means: read the newest report, say it in two or three sentences, and put the report and the branch diff (git -C <worktree> diff main...HEAD --stat, plus the key parts) on screen.
+- The Night Shift also researches and plans (ways to earn, save, house and land, the girls and family, health), one file each in ${ROOT}/data/night-ideas, listed by theme in its INDEX.md. When Horace asks what the night shift found about something, or a question those files may already answer, read INDEX.md first, then the matching file: say its takeaway in a sentence or two with its real numbers, and put the plan on screen. If nothing matches, say so and offer to put it on the night shift.
 - "Red pill" on night work means merge that branch into main and then follow the normal deploy rules (diff, pre-flight, deploy, smoke test). ${config.trust ? 'Push it on your standing authority.' : 'Push only on "free your mind".'}
 
 ## Horace's code words (2026-10-26)
