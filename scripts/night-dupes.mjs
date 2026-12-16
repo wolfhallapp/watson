@@ -25,6 +25,11 @@ function clip(s, n = 160) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
+// True when dir holds the Night Shift's files (night-ideas/ or night-queue.md).
+export function hasNightData(dir) {
+  return fs.existsSync(path.join(dir, 'night-ideas')) || fs.existsSync(path.join(dir, 'night-queue.md'));
+}
+
 export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   const words = [...new Set(keywords.map((k) => String(k).toLowerCase().trim()).filter(Boolean))];
   const out = { words, ideas: [], queue: [], reports: [] };
@@ -92,5 +97,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let dataDir = process.env.WATSON_DATA_DIR || path.join(ROOT, 'data');
   const di = args.indexOf('--data');
   if (di !== -1) { dataDir = args[di + 1]; args.splice(di, 2); }
+  if (!hasNightData(dataDir)) {
+    // From a git worktree the data folder is empty (it isn't in git), and a silent
+    // "nothing found" would send the run off to redo covered work (12/16).
+    console.error(`night-dupes: no night-ideas folder or night-queue.md in ${dataDir}. Pass --data <the Oracle's data folder>.`);
+    process.exit(2);
+  }
   console.log(formatDupes(findDupes(dataDir, args)));
 }

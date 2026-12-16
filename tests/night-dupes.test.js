@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -67,4 +67,16 @@ test('the Night Shift prompt points self-chosen runs at night-dupes', () => {
   const night = ROUTINES.find((r) => /the Night Shift/.test(r.prompt));
   assert.ok(night, 'night routine found');
   assert.match(night.prompt, /scripts[\\/]night-dupes\.mjs <keyword>/);
+});
+
+test('night-dupes refuses a data folder with no night files instead of saying nothing found', () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'night-dupes-empty-'));
+  assert.equal(hasNightData(empty), false);
+  assert.equal(hasNightData(fixture()), true);
+  const script = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'scripts', 'night-dupes.mjs');
+  let code = 0, err = '';
+  try { execFileSync(process.execPath, [script, '--data', empty, 'goats'], { stdio: 'pipe' }); }
+  catch (e) { code = e.status; err = String(e.stderr); }
+  assert.equal(code, 2);
+  assert.match(err, /no night-ideas folder/);
 });
