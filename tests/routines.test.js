@@ -65,6 +65,13 @@ test('the Night Shift picks its own task when the queue is empty (10/31)', () =>
   assert.match(night.prompt, /\(self-chosen\)/);
 });
 
+test('a repeating "LAST each night" task does not block the Night Shift when it has nothing new (12/16)', () => {
+  const night = ROUTINES.find((r) => r.key === 'nightShift');
+  assert.match(night.prompt, /"LAST each night" or "it repeats" counts as unchecked only when it has new work/);
+  assert.match(night.prompt, /do not re-check it or add a note/);
+  assert.ok(night.prompt.indexOf('it repeats" counts') > night.prompt.indexOf('IF THE QUEUE HAS NO UNCHECKED TASK'));
+});
+
 test('a failed casino check is retried in the same slot, 15 minutes apart, at most 8 times (11/12)', async () => {
   const { noteRoutineFailure, retryWaiting, clearRetries, RETRY_MS, RETRY_MAX } = await import('../server/routines.js');
   assert.equal(scan.retryOnFail, true);
