@@ -57,7 +57,10 @@ try {
   # Wait up to 90 seconds for the TV to answer. In standby ("Ready") it still answers, and the
   # launch below turns it on (tested 2026-10-24), so there's no need to wait for "PowerOn".
   $ip = $null; $mode = ''
-  for ($t = 0; $t -lt 45; $t++) {
+  # Stop looking after 3.5 minutes: the scheduled task is killed at 5 minutes, and a search that runs into
+  # that limit leaves nothing in the log (29 mornings in a row, 11/17-12/15, ended after 'Waking').
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  for ($t = 0; $t -lt 45 -and $clock.Elapsed.TotalSeconds -lt 210; $t++) {
     if (-not $ip) { $ip = Find-Roku }
     if ($ip) {
       $info = Get-RokuInfo $ip
@@ -66,7 +69,7 @@ try {
     if ($t % 5 -eq 4) { Send-WakePacket }
     Start-Sleep -Seconds 2
   }
-  if (-not $ip) { Write-Log "Couldn't find $Name on the network. Is it plugged in and on Wi-Fi?"; exit 1 }
+  if (-not $ip) { Write-Log "Couldn't find $Name on the network after $([int]$clock.Elapsed.TotalSeconds) s. Is it plugged in and on Wi-Fi?"; exit 1 }
   Write-Log "Found $Name at $ip (power: $mode)"
 
   # Launching YouTube also turns the TV on if it's still in standby.

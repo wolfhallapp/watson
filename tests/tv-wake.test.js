@@ -79,3 +79,12 @@ test('gatherSystemState reads the wake-up log from its data folder', async () =>
     assert.equal(s.tvWake.lastOk, '2026-11-16');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('roku-wake.ps1 stops looking for the TV well before the 5-minute task limit, so the log says why', async () => {
+  const { readFileSync } = await import('node:fs');
+  const ps = readFileSync(new URL('../scripts/roku-wake.ps1', import.meta.url), 'utf8');
+  const m = ps.match(/\$clock\.Elapsed\.TotalSeconds -lt (\d+)/);
+  assert.ok(m, 'the search loop has a time limit');
+  assert.ok(Number(m[1]) <= 240, 'it ends with time left to write the log line');
+  assert.match(ps, /Couldn't find \$Name on the network after/);
+});
