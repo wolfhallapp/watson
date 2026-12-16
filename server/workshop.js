@@ -493,6 +493,11 @@ export async function maybeRunPlan({ now = new Date(), last = readPlanDate(), sa
   return runner({ now });
 }
 
+// 12/16 (Night Shift, port of beaa7c9): Notion slowness is a quiet blip, not a warning. The worker words it "Notion request
+// to /databases/[id]/query timed out" or "Request to api.notion.com timed out after 10000ms", which the old pattern
+// ("timeout") missed: 12 [accountant] + 2 [workshop] warnings in server.log.1. A timeout is still not a pause.
+export function isQuietBlip(e) { return /fetch failed|aborted|timeout|timed out/i.test(e?.message || ''); }
+
 let started = false;
 export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 30 s (Notion rate limit)
   if (started || process.env.WATSON_WORKSHOP === 'off') return false;
@@ -508,14 +513,14 @@ export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 
     if (Date.now() < pauseUntil) return;
     if (busy) { again = true; return; }
     busy = true;
-    try { if (gate.due('workshop')) await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[workshop]', e.message); }
+    try { if (gate.due('workshop')) await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!isQuietBlip(e)) console.warn('[workshop]', e.message); }
     // Radar deck (12/4): its own lane (never blocks answers); sweeps at noon and 6 PM, polls Scan now and shared links each minute.
     try { const { radarTick } = await import('./radar.js'); radarTick(); } catch (e) { console.warn('[workshop] radar:', e.message); }
     try { await maybeRunPlan(); } catch (e) { console.warn('[workshop] plan:', e.message); }
     // 11/22: the Accountant (Jake's own agent) answers on the same tick; loaded here to avoid a circular import.
-    try { if (gate.due('accountant')) { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } } catch (e) { if (!limited(e) && !/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[accountant]', e.message); }
+    try { if (gate.due('accountant')) { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } } catch (e) { if (!limited(e) && !isQuietBlip(e)) console.warn('[accountant]', e.message); }
     // 11/24 (Wolf Hall v368): Taylor's own Trinity answers on the same tick (every 30 s at most; master key, her routes only).
-    try { if (gate.due('trinity')) { const { processTaylorTrinity } = await import('./taylor-trinity.js'); await processTaylorTrinity({ force: true }); } } catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[taylor-trinity]', e.message); }
+    try { if (gate.due('trinity')) { const { processTaylorTrinity } = await import('./taylor-trinity.js'); await processTaylorTrinity({ force: true }); } } catch (e) { if (!limited(e) && !isQuietBlip(e)) console.warn('[taylor-trinity]', e.message); }
     finally { busy = false; }
     if (again || gate.pending()) { again = false; setTimeout(tick, 200); } // a nudge came in while it was answering
   };
