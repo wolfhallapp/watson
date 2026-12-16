@@ -15,3 +15,21 @@ function Get-WslPids([object]$Output) {
     Text    = $text.Trim()
   }
 }
+
+# One log line per WSL hang, not one per check (12/16). During a hang the watchdog runs every few minutes and each
+# run saw the same error, so watchdog.log filled with the same line. A marker file holds when the hang began:
+# Start-WslHang returns a message only when it makes the marker (the first check of the hang), and Stop-WslHang
+# returns one only when it clears it (the first check after WSL answers again), with how long the hang lasted.
+function Start-WslHang([string]$Marker, [string]$Text, [datetime]$Now = (Get-Date)) {
+  if (Test-Path $Marker) { return $null }
+  Set-Content -Path $Marker -Value $Now.ToString('o')
+  "WSL did not answer cleanly (`"$Text`"); not killing or starting anything until it does (logged once per hang)."
+}
+function Stop-WslHang([string]$Marker, [datetime]$Now = (Get-Date)) {
+  if (-not (Test-Path $Marker)) { return $null }
+  $began = $null
+  try { $began = [datetime]::Parse((Get-Content -Path $Marker -Raw).Trim(), $null, [Globalization.DateTimeStyles]::RoundtripKind) } catch { }
+  Remove-Item -Path $Marker -Force -ErrorAction SilentlyContinue
+  if ($began) { "WSL is answering again (the hang lasted about $([math]::Max(1, [math]::Round(($Now - $began).TotalMinutes))) min)." }
+  else { 'WSL is answering again.' }
+}

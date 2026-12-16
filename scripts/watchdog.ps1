@@ -19,8 +19,10 @@ function Test-Watson {
 }
 function Write-Log($msg) { Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg) }
 . (Join-Path $PSScriptRoot 'watchdog-lib.ps1') # Get-WslPids: only numeric pids, never a wsl.exe error message (12/12)
+$hang = Join-Path $data 'watchdog-wsl-hang' # when the current WSL hang began; logged once per hang (12/16)
+function Close-Hang { $m = Stop-WslHang $hang; if ($m) { Write-Log $m } }
 
-if (Test-Watson) { exit 0 }
+if (Test-Watson) { Close-Hang; exit 0 }
 # Give a crash restart (run.sh waits 5 s) or a slow start a chance before acting.
 Start-Sleep -Seconds 30
 if (Test-Watson) { exit 0 }
@@ -28,9 +30,10 @@ if (Test-Watson) { exit 0 }
 $running = Get-WslPids (wsl.exe -e pgrep -f '^node server/index.js')
 if ($running.Garbled) {
   # WSL answered with an error, not pids (12/5, 12/10): kill nothing, start nothing; the next check tries again.
-  Write-Log "WSL did not answer cleanly (`"$($running.Text)`"); not killing or starting anything this round."
+  $m = Start-WslHang $hang $running.Text; if ($m) { Write-Log $m }
   exit 0
 }
+Close-Hang
 if ($running.Pids.Count) {
   Start-Sleep -Seconds 30
   if (Test-Watson) { exit 0 }
@@ -39,7 +42,7 @@ if ($running.Pids.Count) {
   exit 0
 }
 $runSh = Get-WslPids (wsl.exe -e pgrep -f 'scripts/run.sh')
-if ($runSh.Garbled) { Write-Log "WSL did not answer cleanly (`"$($runSh.Text)`"); not starting anything this round."; exit 0 }
+if ($runSh.Garbled) { $m = Start-WslHang $hang $runSh.Text; if ($m) { Write-Log $m }; exit 0 }
 if ($runSh.Pids.Count -and -not (Get-WslPids (wsl.exe -e pgrep -f '^node server/index.js')).Pids.Count) {
   # run.sh is between restarts (it waits 5 s after a crash); leave it to restart on its own next check.
   Start-Sleep -Seconds 10

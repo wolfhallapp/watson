@@ -40,3 +40,32 @@ test('watchdog.ps1 kills only Get-WslPids pids and backs off when WSL is garbled
   assert.doesNotMatch(dog, /kill -9 \$running\.Trim\(\)/, 'the old raw-text kill is gone');
   assert.ok(dog.indexOf('$running.Garbled') < dog.indexOf('kill -9'), 'the check comes before the kill');
 });
+
+// 12/16: during a hang every check logged the same "WSL did not answer cleanly" line. Now it is logged once when
+// the hang starts and once when WSL answers again, with how long it lasted.
+test('watchdog: a WSL hang is logged once at the start and once at the end', { skip: !ps && 'no powershell.exe' }, () => {
+  const dir = fs.mkdtempSync('/tmp/wslhang-');
+  const marker = winPath(dir) + '\\watchdog-wsl-hang';
+  const out = execFileSync(ps, ['-NoProfile', '-Command', `. '${winPath(lib)}'
+    $t0 = [datetime]'2026-12-10T08:50:00'
+    $a = Start-WslHang '${marker}' 'Error code: Wsl/Service/0x8007274c' $t0
+    $b = Start-WslHang '${marker}' 'Error code: Wsl/Service/0x8007274c' $t0.AddMinutes(5)
+    $c = Stop-WslHang '${marker}' $t0.AddMinutes(12)
+    $d = Stop-WslHang '${marker}' $t0.AddMinutes(17)
+    ConvertTo-Json -Compress @{ a = "$a"; b = ($null -eq $b); c = "$c"; d = ($null -eq $d); left = (Test-Path '${marker}') }`],
+  { encoding: 'utf8', timeout: 60000 });
+  const r = JSON.parse(out.trim());
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.match(r.a, /WSL did not answer cleanly .*0x8007274c.*once per hang/, 'first check of a hang is logged');
+  assert.equal(r.b, true, 'later checks in the same hang log nothing');
+  assert.equal(r.c, 'WSL is answering again (the hang lasted about 12 min).');
+  assert.equal(r.d, true, 'nothing more once it is over');
+  assert.equal(r.left, false, 'the marker is cleared');
+});
+
+test('watchdog.ps1 uses the once-per-hang log and clears it when WSL or the Oracle answers', () => {
+  assert.equal((dog.match(/Start-WslHang \$hang/g) || []).length, 2, 'both garbled checks go through Start-WslHang');
+  assert.doesNotMatch(dog, /Write-Log "WSL did not answer cleanly/, 'no raw per-check hang line left');
+  assert.match(dog, /if \(Test-Watson\) \{ Close-Hang; exit 0 \}/);
+  assert.ok(dog.indexOf('Close-Hang\nif') > dog.indexOf('$running.Garbled'), 'cleared after pgrep answers cleanly');
+});
