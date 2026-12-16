@@ -75,7 +75,9 @@ test('answerHorace journals a Morpheus phone answer, and a journal failure never
 
 test('the real journal writer: an auto entry, then a follow-up under it', () => {
   journalPhoneTalk({ agent: 'morpheus', question: 'first' }, 'One.', morpheusJournal, { before: 0, now: Date.now() });
-  journalPhoneTalk({ agent: 'morpheus', question: 'second' }, 'Two.', morpheusJournal, { before: 1, now: Date.now() });
+  // "a minute later", measured from the file's own save time (the journal's lastAt is the file's mtime, which a faked
+  // test clock doesn't move; 12/16 clock-ahead sweep: Date.now() here made this fail under any shifted clock)
+  journalPhoneTalk({ agent: 'morpheus', question: 'second' }, 'Two.', morpheusJournal, { before: 1, now: morpheusJournal.lastAt() + 60000 });
   const e = journalEntries();
   assert.equal(e.length, 1);
   assert.match(e[0], /#phone #auto/);
