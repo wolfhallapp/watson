@@ -24,7 +24,7 @@ import * as inflight from './inflight.js';
 import { emitNudge, setHello, setHubOpen } from './pc-nudges.js';
 import { morpheusJournal } from './morpheus.js';
 import { currentSelf, selfPromptFor } from './oracle-self.js';
-import { recordUtterance, PHONE } from './utterances.js';
+import { recordPhoneWords } from './utterances.js';
 
 export const LINE_DIR = path.join(DATA_DIR, 'line');
 // 12/15 (Night Shift): the questions the PC has taken, so a restart answers them at once (server/inflight.js).
@@ -191,7 +191,7 @@ export async function answerHorace(chat, { agents, live = askLiveAgent, hub = nu
   if (hub?.open) hub.send({ type: 'take', id });
   const before = chat.agent === 'morpheus' && journal ? journal.count() : 0;
   // 12/15 per Horace: his words on the Oracle's screen count like the PC, so they're recorded for his_words.
-  if (chat.agent === 'oracle') { try { recordUtterance({ text: chat.question, channel: PHONE }); } catch (e) { log.warn?.(`[line] utterance log: ${e.message}`); } }
+  if (chat.agent === 'oracle') { try { recordPhoneWords(chat); } catch (e) { log.warn?.(`[line] utterance log: ${e.message}`); } }
   const ask = () => live(a, horaceAsk(chat), { onPart, effort, stop });
   // Stopped: what he heard is saved with a short note (the hub already shows it stopped, so nothing more is sent).
   const stopped = () => { log.log?.(`[line] ${chat.agent}: Horace stopped it after ${((Date.now() - t0) / 1000).toFixed(1)} s`); return said.length ? `${said.join(' ')} ${STOPPED_NOTE}` : STOPPED_NOTE; };

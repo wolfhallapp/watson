@@ -9,11 +9,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { DATA_DIR } from './config.js';
 
 export const APPROVAL_TTL_MS = 2 * 60 * 60 * 1000;
 
-let dir = DATA_DIR;
+// 12/16 (Night Shift): under `node --test` the log goes to a throwaway folder unless a test picks one. Before this, every
+// npm test run on the PC wrote test lines ("hi", "good morning") into his real, signed log, where for 2 hours they could
+// back a handoff as if he had said them.
+let dir = process.env.NODE_TEST_CONTEXT ? fs.mkdtempSync(path.join(os.tmpdir(), 'utt-test-')) : DATA_DIR;
 /** Tests point this at a temp folder. */
 export function setUtteranceDir(d) { dir = d; key = null; }
 const file = () => path.join(dir, 'utterances.jsonl');
@@ -67,6 +71,15 @@ const usedIds = () => {
 // like the PC. Those are recorded with channel PHONE (signed, so it can't be changed later).
 export const PHONE = 'phone';
 const fromHorace = (u) => u.fromPc || u.channel === PHONE;
+/** 12/16 (Night Shift): one of his Oracle-screen questions, recorded once and dated when he ASKED it, not when the PC got
+ *  to it, so a question answered late (a stuck retry, a restart, Claude away) can't start a fresh 2-hour window. */
+export function recordPhoneWords(chat, now = Date.now()) {
+  const clientId = 'line:' + String(chat?.id || '');
+  if (!chat?.id || readAll().some((u) => u.clientId === clientId)) return null;
+  const asked = Date.parse(chat.askedAt || '');
+  const at = Number.isFinite(asked) && asked <= now ? asked : now;
+  return recordUtterance({ text: chat.question, clientId, channel: PHONE, at });
+}
 /** His last few messages from the PC or his phone that can still back a handoff (newest first): what the Oracle may cite. */
 export function recentUtterances(n = 6, now = Date.now()) {
   const used = usedIds();

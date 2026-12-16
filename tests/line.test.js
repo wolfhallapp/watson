@@ -130,3 +130,33 @@ test('12/15 per Horace: words from his phone Oracle screen back a handoff like t
   assert.equal(u.useUtterance(phone.id, 'test').ok, true);
   assert.equal(u.useUtterance(other.id, 'test').ok, false);
 });
+
+test('12/16: phone words are dated when he asked, recorded once, and tests never touch the real log', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const u = await import('../server/utterances.js');
+  const cfg = await import('../server/config.js');
+  // Under node --test the default folder is a throwaway one, never data/.
+  u.setUtteranceDir(fs.mkdtempSync(path.join(os.tmpdir(), 'utt-')));
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  // Asked 3 hours ago, answered only now (stuck or restarted): too old to back a handoff.
+  const late = u.recordPhoneWords({ id: 'aaaaaaaa21', question: 'yes do it', askedAt: '2026-12-16T09:00:00Z' }, now);
+  assert.equal(late.at, '2026-12-16T09:00:00.000Z');
+  assert.ok(!u.recentUtterances(20, now).some((x) => x.id === late.id));
+  assert.equal(u.useUtterance(late.id, 'test', now).ok, false);
+  // The same question answered twice (poll + hub, or a retry) is recorded once.
+  const fresh = u.recordPhoneWords({ id: 'aaaaaaaa22', question: 'yes', askedAt: '2026-12-16T11:55:00Z' }, now);
+  assert.equal(u.recordPhoneWords({ id: 'aaaaaaaa22', question: 'yes', askedAt: '2026-12-16T11:55:00Z' }, now), null);
+  assert.deepEqual(u.recentUtterances(20, now).map((x) => x.id), [fresh.id]);
+  // A missing or future askedAt falls back to now.
+  const odd = u.recordPhoneWords({ id: 'aaaaaaaa23', question: 'hm', askedAt: '2027-01-01T00:00:00Z' }, now);
+  assert.equal(odd.at, new Date(now).toISOString());
+  assert.equal(u.recordPhoneWords({ question: 'no id' }, now), null);
+});
+
+test('12/16: under node --test the utterance log never defaults to the real data folder', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e',
+    "const u = await import('./server/utterances.js'); const c = await import('./server/config.js'); const r = u.recordUtterance({ text: 'probe' }); const fs = await import('node:fs'); const raw = (() => { try { return fs.readFileSync(c.DATA_DIR + '/utterances.jsonl', 'utf8'); } catch { return ''; } })(); console.log(raw.includes(r.id) ? 'REAL' : 'TEMP');"],
+    { env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8' }, encoding: 'utf8' });
+  assert.equal(out.trim(), 'TEMP');
+});
