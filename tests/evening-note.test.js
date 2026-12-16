@@ -123,7 +123,10 @@ test('the release from git: on oracle/next, off it, and already-live branches le
   g('branch', 'oracle/next');
   g('checkout', '-qb', 'oracle/night-2026-11-24-b'); sw('v345', 'cooking');
   g('checkout', '-q', 'main');
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  // 12/16 (Night Shift, port of 879ccba): "today" is the day git stamped these commits, not the test's clock, so a
+  // shifted clock (the holiday and year-turn audits) or a run straddling midnight can't push them outside
+  // gatherRelease's today-or-yesterday window.
+  const today = new Date(g('log', '-1', '--format=%cI').trim()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   const { release, oracle } = await gatherRelease({ dir, oracleDir: dir, today, sections: [] });
   assert.equal(release.mainVersion, 'v343');
   assert.equal(release.nextVersion, 'v344');
