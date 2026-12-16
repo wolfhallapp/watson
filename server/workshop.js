@@ -515,7 +515,7 @@ export function startWorkshopHelper({ every = 30000 } = {}) { // 11/24: 15 s -> 
     busy = true;
     try { if (gate.due('workshop')) await processPending(); } catch (e) { if (limited(e)) { busy = false; return; } if (!isQuietBlip(e)) console.warn('[workshop]', e.message); }
     // Radar deck (12/4): its own lane (never blocks answers); sweeps at noon and 6 PM, polls Scan now and shared links each minute.
-    try { const { radarTick } = await import('./radar.js'); radarTick(); } catch (e) { console.warn('[workshop] radar:', e.message); }
+    try { const { radarTick } = await import('./radar.js'); radarTick({ onRateLimit: limited }); } catch (e) { console.warn('[workshop] radar:', e.message); }
     try { await maybeRunPlan(); } catch (e) { console.warn('[workshop] plan:', e.message); }
     // 11/22: the Accountant (Jake's own agent) answers on the same tick; loaded here to avoid a circular import.
     try { if (gate.due('accountant')) { const { processAccountant } = await import('./accountant.js'); await processAccountant(); } } catch (e) { if (!limited(e) && !isQuietBlip(e)) console.warn('[accountant]', e.message); }

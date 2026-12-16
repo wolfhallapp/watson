@@ -613,7 +613,9 @@ async function reportFailure(kind, e, { fetcher, logFn }) {
 /** Shared links and a Scan now, from GET /radar/queue. */
 export async function processQueue({ fetcher = radarFetch, now = new Date(), sweep = runSweep, read = readLink, logFn = logRun } = {}) {
   const q = await fetcher('GET', '/radar/queue');
-  if (q.status >= 400) throw new Error(`queue: HTTP ${q.status}`);
+  // 12/16 (Night Shift, port of 58397c7): keep the worker's error text, so a Notion 429 the worker wraps as
+  // HTTP 500 {error:'...429 rate_limited...'} is seen as a rate limit by radarTick.
+  if (q.status >= 400) throw new Error(`queue: HTTP ${q.status} ${String(q.body ?? '').slice(0, 160)}`.trim());
   const rules = { ...DEFAULT_RULES, ...(q.json?.rules || {}) };
   const out = { links: 0, scan: false };
   const links = q.json?.links || [];
@@ -655,22 +657,32 @@ export async function maybeSweep({ now = new Date(), state = readState(), save =
     return { kind: slot, ok: false, error: friendlyError(e) };
   }
 }
-let busy = false, lastPoll = 0;
-/** Called on the Workshop Helper's tick (every 30 s). Runs in its own lane so a sweep never blocks Jake's answers. */
-export function radarTick({ now = Date.now() } = {}) {
-  if (process.env.WATSON_RADAR === 'off' || busy || !helperKey()) return false;
+let busy = false, lastPoll = 0, running = null;
+export const isRateLimit = (e) => /429|rate.?limit/i.test(e?.message || '');
+/** Called on the Workshop Helper's tick (every 30 s). Runs in its own lane so a sweep never blocks Jake's answers.
+ *  12/16 (Night Shift, port of 58397c7): a Notion 429 met by the minute queue poll calls onRateLimit (the helper's
+ *  shared 2-minute pause, so the whole tick, radar included, backs off) and is logged as a pause, not an error.
+ *  Before, a bare 'queue: HTTP 500' hid the 429 and the poll kept hitting the limit every minute. Sweeps are unchanged. */
+export function radarTick({ now = Date.now(), poll = processQueue, sweepSlot = maybeSweep, state = readState, warn = console.warn, hasKey = helperKey, onRateLimit = null } = {}) {
+  if (process.env.WATSON_RADAR === 'off' || busy || !hasKey()) return false;
   const pollDue = now - lastPoll >= SWEEP.pollMs;
-  const slot = slotDue(new Date(now), readState());
+  const slot = slotDue(new Date(now), state());
   if (!pollDue && !slot) return false;
   busy = true;
   if (pollDue) lastPoll = now;
-  (async () => {
+  running = (async () => {
     try {
-      if (slot) await maybeSweep({ now: new Date(now) });
-      if (pollDue) await processQueue({ now: new Date(now) });
-    } catch (e) { if (!/fetch failed|aborted|timeout/i.test(e.message)) console.warn('[radar]', e.message); }
+      if (slot) await sweepSlot({ now: new Date(now) });
+      if (pollDue) await poll({ now: new Date(now) });
+    } catch (e) {
+      if (isRateLimit(e)) { if (onRateLimit) onRateLimit(e); else warn('[radar] Notion is rate-limiting: the queue poll waits for the next minute'); }
+      else if (!/fetch failed|aborted|timeout/i.test(e.message)) warn('[radar]', e.message);
+    }
     finally { busy = false; }
   })();
   return true;
 }
+/** Tests only: the last tick's work, and a fresh start. */
+export const radarTickSettled = () => running;
+export function resetRadarTick() { busy = false; lastPoll = 0; running = null; }
 export { plainAnswer };

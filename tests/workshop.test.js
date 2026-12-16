@@ -179,7 +179,7 @@ test('v263 radar moved to server/radar.js (12/4): centralParts still here for th
   assert.deepEqual(W.centralParts(new Date('2026-07-01T23:00:00Z')), { date: '2026-07-01', hour: 18 }); // CDT: 6 PM
   for (const gone of ['runRadar', 'maybeRunRadar', 'radarQuestion', 'radarDue', 'flipAsk']) assert.equal(W[gone], undefined, gone);
   const src = fs.readFileSync(new URL('../server/workshop.js', import.meta.url), 'utf8');
-  assert.match(src, /const \{ radarTick \} = await import\('\.\/radar\.js'\); radarTick\(\);/, 'the helper tick drives the radar lane');
+  assert.match(src, /const \{ radarTick \} = await import\('\.\/radar\.js'\); radarTick\(\{ onRateLimit: limited \}\);/, 'the helper tick drives the radar lane');
 });
 
 test('idea #9 (11/22): the Friday plan adds free fun within 30 miles, free only', async () => {
