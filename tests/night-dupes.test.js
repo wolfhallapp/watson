@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { findDupes, formatDupes } from '../scripts/night-dupes.mjs';
+import { ROUTINES } from '../server/routines.js';
+
+function fixture() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'night-dupes-'));
+  fs.mkdirSync(path.join(d, 'night-ideas'));
+  fs.mkdirSync(path.join(d, 'night-reports'));
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-swim-lessons.md'), '# Swim lessons for Kai\nPool prices.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-goat-fence.md'), '# Fencing for goats on The Land\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-15-goat-fence.md: livestock wire, cattle panels\n');
+  fs.writeFileSync(path.join(d, 'night-queue.md'), [
+    '# Queue', '- [x] (12/15) **Goat fence** prices', '- [ ] **Swim lessons** for Kai', '- [~] blocked: pool cover', 'plain text about goats',
+  ].join('\n'));
+  fs.writeFileSync(path.join(d, 'night-reports', '2026-12-15.md'), '# Report\n## Goat fence (research)\ngoats body line\n');
+  fs.writeFileSync(path.join(d, 'night-reports', '2026-12-16.md'), '# Report\n## Swim lessons (research)\n### Pool notes\n');
+  return d;
+}
+
+test('night-dupes finds idea files by name, heading and INDEX line', () => {
+  const d = fixture();
+  const r = findDupes(d, ['cattle']);
+  assert.deepEqual(r.ideas.map((i) => i.file), ['2026-12-15-goat-fence.md']); // only the INDEX line says cattle
+  const s = findDupes(d, ['KAI']);
+  assert.equal(s.ideas[0].file, '2026-12-16-swim-lessons.md'); // case-insensitive, from the heading
+  assert.equal(s.ideas[0].title, 'Swim lessons for Kai');
+});
+
+test('night-dupes reads queue task lines (any state) and report headings only', () => {
+  const d = fixture();
+  const r = findDupes(d, ['goat', 'pool']);
+  assert.deepEqual(r.queue.map((q) => q.state).sort(), ['x', '~']); // the plain text line is not a task
+  assert.deepEqual(r.reports.map((h) => h.report), ['2026-12-16.md', '2026-12-15.md']); // body lines skipped
+  assert.equal(r.total.reports, 2);
+});
+
+test('night-dupes ranks by how many keywords match', () => {
+  const d = fixture();
+  const r = findDupes(d, ['goat', 'fence', 'swim']);
+  assert.equal(r.ideas[0].file, '2026-12-15-goat-fence.md');
+  assert.equal(r.ideas[0].score, 2);
+});
+
+test('night-dupes says when nothing matches, asks for keywords when none, and survives a missing folder', () => {
+  const d = fixture();
+  assert.match(formatDupes(findDupes(d, ['zebra'])), /looks new/);
+  assert.match(formatDupes(findDupes(d, [])), /Give one or more keywords/);
+  const empty = findDupes(path.join(d, 'nope'), ['goat']);
+  assert.deepEqual(empty.total, { ideas: 0, queue: 0, reports: 0 });
+});
+
+test('night-dupes command line takes --data and never writes', () => {
+  const d = fixture();
+  const before = fs.readFileSync(path.join(d, 'night-queue.md'), 'utf8');
+  const out = execFileSync(process.execPath, [path.resolve('scripts/night-dupes.mjs'), '--data', d, 'swim'], { encoding: 'utf8' });
+  assert.match(out, /Idea files: 1/);
+  assert.match(out, /2026-12-16-swim-lessons\.md/);
+  assert.equal(fs.readFileSync(path.join(d, 'night-queue.md'), 'utf8'), before);
+});
+
+test('the Night Shift prompt points self-chosen runs at night-dupes', () => {
+  const night = ROUTINES.find((r) => /the Night Shift/.test(r.prompt));
+  assert.ok(night, 'night routine found');
+  assert.match(night.prompt, /scripts[\\/]night-dupes\.mjs <keyword>/);
+});

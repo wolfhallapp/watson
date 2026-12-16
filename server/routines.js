@@ -346,6 +346,7 @@ export const ROUTINES = [
       `Look for ideas in the newest reports in ${NIGHT_REPORTS} (open audit findings, "worth a look" notes, failing date-dependent tests), the top of ~/projects/wolf-hall-app/PROGRESS.md (open items), the Wolf Hall CLAUDE.md known issues, and what would make Horace's day easier (his morning routine, budget, Taylor's console, the Construct, the Oracle's own screens).`,
       'Fix a known problem before anything new when one is open. Skip anything already built on an unmerged night branch or already in a report, anything that needs an answer only Horace has, and anything that touches money data.',
       'Before starting, append it to the queue as "- [ ] (self-chosen) <what and why>" so the next run does not pick the same thing, then do it exactly like a queued task and mark it self-chosen in the report.',
+      `To check in one step whether a topic is already covered, run \`node ${path.join(ROOT, 'scripts', 'night-dupes.mjs')} <keyword> [keyword ...]\`: it lists the matching idea files, queue lines and report headings.`,
       'NIGHT=$(date -d "+7 hours" +%F) is the date of the morning Horace wakes up; use it for the branch and the report.',
       'Code changes: never touch the main working folders.',
       'Wolf Hall work stacks on ONE rolling release branch, oracle/next (11/23 per Horace), so shipping is one merge, never a pile of branches that each fork from main:',
