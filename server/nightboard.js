@@ -230,14 +230,39 @@ export async function syncOnce(io = {}) {
   return { branches: board.branches.length, uploaded, copied: lines.length + tl.lines.length };
 }
 
-export function startNightBoard({ every = BOARD_EVERY, firstAfter = 60000 } = {}) {
-  let running = false, lastErr = '';
-  const tick = async () => {
-    if (running) return; running = true;
-    try { const r = await syncOnce(); lastErr = ''; if (r.uploaded || r.copied) console.log(`  Red Pill board: ${r.branches} branches${r.uploaded ? ', uploaded' : ''}${r.copied ? `, ${r.copied} answer(s) copied` : ''}`); }
-    catch (e) { if (e.message !== lastErr) console.log(`  Red Pill board failed: ${e.message}`); lastErr = e.message; }
+/** 12/09, ported 12/16 (Night Shift): a pass that fails on a blip (Starlink "fetch failed", a timeout, a 5xx) is tried
+ *  once more BOARD_RETRY_MS later instead of waiting the full 15 minutes, so a red pill Horace taps in the app isn't
+ *  left unread for a quarter hour. No retry on a rate limit (429) or another 4xx (it won't fix itself in 90 s). The
+ *  log speaks only if the retry fails too, so a blip the retry covers stays quiet. */
+export const BOARD_RETRY_MS = 90 * 1000;
+export function retryableBoardError(e) {
+  const m = String(e?.message || e || '');
+  return !/rate.?limit|\b429\b|^HTTP 4\d\d$|Only \/night-board/i.test(m);
+}
+
+export function startNightBoard({ every = BOARD_EVERY, firstAfter = 60000, retryAfter = BOARD_RETRY_MS, sync = syncOnce, log = console.log } = {}) {
+  let running = false, lastErr = '', retry = null, stopped = false;
+  const clearRetry = () => { if (retry) { clearTimeout(retry); retry = null; } };
+  const tick = async ({ isRetry = false } = {}) => {
+    if (stopped) return 'stopped';
+    if (running) return 'busy';
+    clearRetry();
+    running = true;
+    try { const r = await sync(); lastErr = ''; if (r.uploaded || r.copied) log(`  Red Pill board: ${r.branches} branches${r.uploaded ? ', uploaded' : ''}${r.copied ? `, ${r.copied} answer(s) copied` : ''}`); }
+    catch (e) {
+      const msg = String(e?.message || e || 'unknown error');
+      if (!isRetry && retryAfter > 0 && !stopped && retryableBoardError(e)) {
+        retry = setTimeout(() => { retry = null; tick({ isRetry: true }); }, retryAfter);
+        return 'retrying';
+      }
+      if (msg !== lastErr) log(`  Red Pill board failed: ${msg}`);
+      lastErr = msg;
+    }
     finally { running = false; }
+    return 'ran';
   };
-  setTimeout(tick, firstAfter);
-  return setInterval(tick, every);
+  // setTimeout/setInterval pass no argument, so a scheduled tick is never mistaken for a retry.
+  const first = setTimeout(() => tick(), firstAfter);
+  const timer = setInterval(() => tick(), every);
+  return { tick, retryPending: () => !!retry, stop() { stopped = true; clearRetry(); clearTimeout(first); clearInterval(timer); } };
 }
