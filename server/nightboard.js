@@ -123,11 +123,51 @@ export function buildBoard(branches, sections, extra = []) {
       }
     }
     out.push({ repo: b.repo, branch: b.branch, version: b.version || '', date: b.date || '', commits: b.commits || 0,
-      summary: (sec?.title || b.subject || b.branch).slice(0, 400), shots: (sec?.shots || []).slice(0, 10), link: '', questions: questions.slice(0, 12) });
+      summary: (sec?.title || b.subject || b.branch).slice(0, 400), shots: (sec?.shots || []).slice(0, 10), link: '', questions,
+      ...(b.stackTip ? { stackTip: b.stackTip } : {}) });
   }
-  out.sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.branch.localeCompare(b.branch));
-  return { branches: out.slice(0, 80) };
+  const folded = foldStacks(out);
+  for (const c of folded) { c.questions = c.questions.slice(0, 12); delete c.stackTip; }
+  folded.sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.branch.localeCompare(b.branch));
+  return { branches: folded.slice(0, 80) };
 }
+
+/**
+ * Pure (12/11, ported 12/16 by the Night Shift): a branch already inside a newer waiting branch (stackTip, set by
+ * markStackTips) ships with it, so its card folds into the tip's card: the tip's summary says how many it includes
+ * and which versions, and the stacked branches' questions and pictures follow the tip's own (newest first; the app
+ * takes 12 questions and 10 pictures a card). Question ids keep their own branch prefix, so taps still match. On
+ * 12/15 one Oracle candidate was a straight stack of 12 branches, each its own card, and the 80-card cap hid the rest.
+ */
+export function foldStacks(cards) {
+  const kidsOf = new Map();
+  for (const c of cards) {
+    if (!c.stackTip) continue;
+    if (!cards.some((t) => t.repo === c.repo && t.branch === c.stackTip)) continue; // tip not listed: keep its own card
+    const k = `${c.repo}\t${c.stackTip}`;
+    if (!kidsOf.has(k)) kidsOf.set(k, []);
+    kidsOf.get(k).push(c);
+  }
+  const gone = new Set();
+  for (const tip of cards) {
+    const kids = kidsOf.get(`${tip.repo}\t${tip.branch}`);
+    if (!kids?.length) continue;
+    kids.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.branch.localeCompare(a.branch)); // newest first
+    const ids = new Set(tip.questions.map((q) => q.id)), texts = new Set(tip.questions.map((q) => q.text));
+    for (const k of kids) {
+      gone.add(k);
+      for (const q of k.questions) if (!ids.has(q.id) && !texts.has(q.text)) { tip.questions.push(q); ids.add(q.id); texts.add(q.text); }
+      for (const s of k.shots) if (tip.shots.length < 10 && !tip.shots.includes(s)) tip.shots.push(s);
+      tip.commits = Math.max(tip.commits || 0, k.commits || 0);
+    }
+    // Night branches keep live's version lines since 12/3 (Niobe numbers the release), so one number may repeat.
+    const vs = [...new Set(kids.map((k) => k.version).filter(Boolean))].sort((a, b) => verNum(a) - verNum(b));
+    const range = vs.length && !(vs.length === 1 && vs[0] === tip.version) ? `, ${vs[0]}${vs.length > 1 ? `-${vs[vs.length - 1]}` : ''}` : '';
+    tip.summary = `${tip.summary} (includes ${kids.length} stacked night branch${kids.length === 1 ? '' : 'es'}${range})`.slice(0, 400);
+  }
+  return cards.filter((c) => !gone.has(c));
+}
+const verNum = (v) => Number(String(v || '').replace(/^v/, '')) || 0;
 
 /** Pure: new or changed answers as lines for night-answers.md, and the updated "already copied" map. */
 export function answerLines(board, answers, synced = {}) {
@@ -185,7 +225,38 @@ export async function waitingBranches(repo, dir, cache = {}) {
     }
     out.push({ repo, branch, sha, date, subject, version, commits });
   }
+  await markStackTips(dir, out);
   return out;
+}
+
+/**
+ * 12/11, ported 12/16 (Night Shift): marks each waiting branch already inside a newer waiting branch with stackTip
+ * (that branch's name), so buildBoard folds its card into the tip's. Two git calls whatever the count: the tips are
+ * the commits no other waiting branch contains (`merge-base --independent`), and one `rev-list --parents` of the
+ * graph above main finds what each tip holds (a waiting branch's commit is never in main, so the walk stays inside
+ * it). oracle/next claims first (one merge of it ships everything inside), then the newest tip; a second name for
+ * the same commit folds into the first. A git failure leaves every card on its own, as before.
+ */
+export async function markStackTips(dir, rows, run = git) {
+  const cand = rows.filter((r) => r.sha);
+  if (cand.length < 2) return rows;
+  let tips, parents = new Map();
+  try {
+    tips = new Set((await run(dir, ['merge-base', '--independent', ...new Set(cand.map((r) => r.sha))])).split('\n').filter(Boolean));
+    if (!tips.size) return rows;
+    for (const l of (await run(dir, ['rev-list', '--parents', ...tips, '--not', 'main'])).split('\n')) {
+      const [c, ...ps] = l.trim().split(' '); if (c) parents.set(c, ps);
+    }
+  } catch { return rows; }
+  const tipRows = cand.filter((r) => tips.has(r.sha))
+    .sort((a, b) => (b.branch === 'oracle/next') - (a.branch === 'oracle/next') || (b.date || '').localeCompare(a.date || '') || a.branch.localeCompare(b.branch));
+  for (const t of tipRows) {
+    if (t.stackTip) continue; // a second name for a commit another tip already claimed
+    const seen = new Set(), todo = [t.sha];
+    while (todo.length) { const c = todo.pop(); if (seen.has(c) || !parents.has(c)) continue; seen.add(c); todo.push(...parents.get(c)); }
+    for (const r of cand) if (r !== t && !r.stackTip && seen.has(r.sha)) r.stackTip = t.branch;
+  }
+  return rows;
 }
 
 function readJson(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; } }
