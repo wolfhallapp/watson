@@ -32,6 +32,12 @@ export const BIG_DAYS = [
   { name: 'Christmas', m: 12, d: 25, icon: '🎄' }, { name: 'New Year\'s Day', m: 1, d: 1, icon: '🎆' },
   { name: 'Independence Day', m: 7, d: 4, icon: '🎇' }, { name: 'Halloween', m: 10, d: 31, icon: '🎃' },
 ];
+// One-off days with a real date (Night Shift 12/17): shown only in the GAME_DAY_LEAD days before, then gone.
+// Sooners bowl: Citrus Bowl vs Wisconsin, Sat 1/2/2027 11 AM CT on ABC (data/night-ideas/2026-12-16-sooners-bowl.md).
+export const ONE_OFF_DAYS = [
+  { name: 'Sooners bowl game (11 AM)', date: '2027-01-02', icon: '🏈' },
+];
+export const GAME_DAY_LEAD = 21;
 /** Thanksgiving: the 4th Thursday of November. */
 function thanksgiving(y) { const d = new Date(y, 10, 1); const first = (11 - d.getDay()) % 7 + 1; return new Date(y, 10, first + 21); }
 export function countdowns(now = new Date(), n = 5) {
@@ -40,6 +46,10 @@ export function countdowns(now = new Date(), n = 5) {
   const items = BIG_DAYS.map((b) => ({ name: b.name, icon: b.icon, date: next(b.m, b.d) }));
   let tg = thanksgiving(today.getFullYear()); if (tg < today) tg = thanksgiving(today.getFullYear() + 1);
   items.push({ name: 'Thanksgiving', icon: '🦃', date: tg });
+  for (const o of ONE_OFF_DAYS) {
+    const [y, m, d] = o.date.split('-').map(Number), t = new Date(y, m - 1, d), left = Math.round((t - today) / 86400000);
+    if (left >= 0 && left <= GAME_DAY_LEAD) items.push({ name: o.name, icon: o.icon, date: t });
+  }
   return items.map((i) => ({ name: i.name, icon: i.icon, date: i.date.toISOString().slice(0, 10), days: Math.round((i.date - today) / 86400000) }))
     .sort((a, b) => a.days - b.days).slice(0, n);
 }
