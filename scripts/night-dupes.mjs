@@ -82,6 +82,12 @@ export const RELATED = {
   safety: ['smoke alarm', 'extinguisher', 'alarm'],
   'carbon monoxide': ['co alarm', 'smoke alarm'],
   monoxide: ['co alarm'],
+  // Moving more (12/17: "exercise", "workout", "fitness" and "weight loss" found no idea file,
+  // yet 2026-12-16-move-more-free.md is that topic, written as moving and walking).
+  exercise: ['walking', 'walk', 'moving', 'workout', 'gym'],
+  workout: ['exercise', 'walking', 'walk', 'gym'],
+  fitness: ['exercise', 'walking', 'walk', 'moving', 'gym'],
+  weight: ['walking', 'walk', 'moving', 'keto'],
 };
 
 export function keywordScore(t, k) {

@@ -212,6 +212,18 @@ test('night-dupes: home-safety words find the smoke and CO alarm file (12/17)', 
   assert.equal(keywordScore('the feed co-op', 'carbon monoxide'), 0);
 });
 
+test('night-dupes: fitness words find the moving-more file (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-move-more-free.md'), '# Moving more for free: no car, no gym\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-move-more-free.md: ~140 cal/mile walking, start with a 10-min Leia walk\n');
+  for (const k of [['exercise'], ['workout'], ['fitness'], ['weight loss'], ['weight', 'loss']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-move-more-free.md', k.join(' '));
+  }
+  // whole words only: "walkway" or "gymnastics" alone do not count
+  assert.equal(keywordScore('a stone walkway', 'exercise'), 0);
+  assert.equal(keywordScore('gymnastics class', 'workout'), 0);
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');
