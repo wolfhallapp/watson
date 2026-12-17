@@ -125,18 +125,19 @@ test('night-dupes: at the same score, a file named for the topic comes before an
 
 test('night-dupes: a file that only mentions the topic in its body is listed apart, most mentions first (12/17)', () => {
   const d = fixture();
-  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'),
-    '# Hard freeze readiness\nIf the power goes out: an outage can last days. Outage kit: power banks, a generator.\n');
+  // (a neutral name: since 12/17 "freeze" in a name is a related hit for outage)
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-cold-snap.md'),
+    '# Cold snap checklist\nIf the power goes out: an outage can last days. Outage kit: power banks, a generator.\n');
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-solar.md'), '# Solar kit\nOne outage note.\n');
   const r = findDupes(d, ['power outage', 'generator']);
   assert.equal(r.total.ideas, 0); // name, title and INDEX say nothing
-  assert.deepEqual(r.inside.map((i) => i.file), ['2026-12-15-freeze-ready.md', '2026-12-16-solar.md']);
+  assert.deepEqual(r.inside.map((i) => i.file), ['2026-12-15-cold-snap.md', '2026-12-16-solar.md']);
   assert.equal(r.inside[0].score, 2); // generator, plus power + outage as the phrase's words
   const out = formatDupes(r);
   assert.match(out, /Mentioned inside .*: 2/);
   assert.doesNotMatch(out, /looks new/);
   // a file already matched by name is not repeated as a body hit
-  assert.equal(findDupes(d, ['freeze', 'outage']).inside.some((i) => i.file === '2026-12-15-freeze-ready.md'), false);
+  assert.equal(findDupes(d, ['cold', 'outage']).inside.some((i) => i.file === '2026-12-15-cold-snap.md'), false);
   // no body section at all when nothing is inside
   assert.doesNotMatch(formatDupes(findDupes(d, ['goat'])), /Mentioned inside/);
 });
@@ -169,4 +170,26 @@ test('night-dupes: at the same score, a file whose text holds more of the keywor
   // a higher name score still wins over a richer body
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-winter-pipes.md'), '# Winter pipes\n');
   assert.equal(findDupes(d, ['freeze', 'pipes', 'winter']).ideas[0].file, '2026-12-16-winter-pipes.md');
+});
+
+test('night-dupes: related words are whole words, nearest first, and reach phrase parts (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-bible-plan-2027.md'), '# A 2027 family Bible reading plan\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-sunday-worship.md'), '# Sunday worship without a car\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-church-potluck.md'), '# Church potluck dishes\n');
+  // "bible" is devotional's first related word, so it ranks above worship and church at the same score
+  const r = findDupes(d, ['devotional']);
+  assert.equal(r.ideas[0].file, '2026-12-16-bible-plan-2027.md');
+  assert.equal(r.ideas[0].score, r.ideas[1].score);
+  // a related word must be a whole word: "freeze" does not match a freezer file
+  assert.equal(keywordScore('freezer meals', 'outage'), 0);
+  assert.equal(keywordScore('hard freeze readiness', 'outage'), 0.5);
+  assert.equal(keywordScore('storms and tornadoes', 'outage'), 0.5);
+  // dental and tooth know each other
+  assert.equal(keywordScore('replacing the missing front tooth', 'dental'), 0.5);
+  assert.equal(keywordScore('dental checkups', 'teeth'), 0.5);
+  // a quoted phrase whose parts are missing still reaches their related words
+  assert.equal(keywordScore('the missing front tooth', 'adult dental'), 0.5);
+  assert.equal(keywordScore('adult dental care', 'adult dental'), 1);
+  assert.equal(keywordScore('a goat fence', 'adult dental'), 0);
 });

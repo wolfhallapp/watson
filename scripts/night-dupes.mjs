@@ -53,6 +53,12 @@ export const RELATED = {
   cat: ['luke', 'litter', 'pet'],
   pet: ['dog', 'cat', 'leia', 'snowball', 'luke'],
   outage: ['generator', 'freeze', 'storm', 'ups'],
+  storm: ['tornado', 'outage', 'weather'],
+  freeze: ['winter', 'pipe', 'outage'],
+  dental: ['tooth', 'teeth', 'dentist'],
+  tooth: ['dental', 'teeth', 'dentist'],
+  teeth: ['dental', 'tooth', 'dentist'],
+  dentist: ['dental', 'tooth', 'teeth'],
   car: ['ride', 'vehicle', 'truck'],
   ride: ['car', 'transport'],
   internet: ['starlink', 'wifi'],
@@ -74,9 +80,39 @@ export function keywordScore(t, k) {
   if (one !== k && new RegExp(`\\b${esc(one)}\\b`).test(t)) return 1;
   const parts = k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w));
   const hit = parts.length >= 2 ? parts.filter((w) => hasWord(t, w)).length : 0;
-  if (hit) return hit === parts.length ? 1 : 0.5;
-  const rel = RELATED[k] || RELATED[one] || [];
-  return rel.some((w) => hasWord(t, w)) ? 0.5 : 0;
+  if (hit === parts.length && hit) return 1;
+  if (hit) return 0.5;
+  // A quoted phrase's parts use their own related words too ("tooth replacement" finds a
+  // dental file), since a phrase as a whole rarely has a RELATED entry.
+  if (parts.length >= 2 && parts.some((w) => relatedHit(t, w) >= 0)) return 0.5;
+  return relatedHit(t, k) >= 0 ? 0.5 : 0;
+}
+
+// Index of the first related word of k found in the text (-1 for none). The lists put the
+// closest word first, so a lower index is a nearer match.
+function relatedOf(k) {
+  return RELATED[k] || RELATED[singular(k)] || [];
+}
+// Related words match whole words only (or their plural): 12/17 "outage" -> "freeze" was
+// listing every freezer-meal and chest-freezer file above storm-ready.md.
+export function relatedHit(t, k) {
+  return relatedOf(k).findIndex((w) => new RegExp(`\\b${esc(w)}(s|es)?\\b`).test(t));
+}
+
+// How near the related-word hits are, summed over the keywords: the tie-break among half-point
+// related hits (12/17: "devotional" put three church files above bible-plan-2027.md, though
+// "bible" is the first related word).
+function nearness(text, words) {
+  const t = text.toLowerCase();
+  let n = 0;
+  for (const k of words) {
+    if (keywordScore(t, k) !== 0.5) continue;
+    for (const w of [k, ...k.split(/[\s-]+/)]) {
+      const i = relatedHit(t, w);
+      if (i >= 0) n += (relatedOf(w).length - i) / relatedOf(w).length;
+    }
+  }
+  return n;
 }
 
 function score(text, words) {
@@ -124,7 +160,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
     // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
     // body: how many keywords the whole file holds, the next tie-break (12/17: "freeze pipes winter"
     // put venison.md and 7 other one-word name hits above freeze-ready.md, whose text has all three).
-    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), near: nearness(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
     else {
       // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
       // outage in its text, so a covered topic was nearly researched again).
@@ -154,7 +190,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   }
 
   const byScore = (a, b) => b.score - a.score;
-  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.body - a.body || b.file.localeCompare(a.file));
+  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
   out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score
