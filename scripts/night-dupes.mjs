@@ -3,8 +3,9 @@
 // Before a self-chosen task, one command shows whether a topic is already covered:
 // matching night-ideas files (name, title, INDEX line), queue lines and report headings.
 // Usage: node scripts/night-dupes.mjs [--data <dir>] <keyword> [keyword ...]
-// A file or line matches when it contains ANY keyword (case-insensitive); results list the
-// ones matching the most keywords first. Read-only: it never writes anything.
+// A file or line matches when it contains ANY keyword (case-insensitive; simple plurals and,
+// for a phrase, its single words count too); results list the ones matching the most
+// keywords first, whole-phrase hits above partial ones. Read-only: it never writes anything.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,9 +16,40 @@ function readSafe(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
+// Filler words a phrase's single words skip (they would match almost everything).
+const FILLER = new Set(['the', 'and', 'for', 'with', 'from', 'free', 'cheap', 'less', 'how', 'what', 'our', 'his', 'her', 'into', 'about', 'near']);
+
+// A simple plural's singular form ("stars" -> "star", "puppies" -> "puppy", "boxes" -> "box").
+export function singular(w) {
+  if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y';
+  if (w.length > 4 && /(ses|xes|zes|ches|shes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
+  return w;
+}
+
+// One keyword against a text: 1 when the whole keyword (or its singular) is there, or every
+// word of a phrase is; 0.5 when only some of a phrase's words are (12/17: "puppy training"
+// missed leia-training.md and "stars" missed stargazing, so those topics were redone).
+// The plural's singular only counts as a whole word ("star", not "start").
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function hasWord(t, w) {
+  const one = singular(w);
+  return new RegExp(`\\b${esc(w)}`).test(t) || (one !== w && new RegExp(`\\b${esc(one)}\\b`).test(t));
+}
+
+export function keywordScore(t, k) {
+  if (t.includes(k)) return 1;
+  const one = singular(k);
+  if (one !== k && new RegExp(`\\b${esc(one)}\\b`).test(t)) return 1;
+  const parts = k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w));
+  if (parts.length < 2) return 0;
+  const hit = parts.filter((w) => hasWord(t, w)).length;
+  return hit === parts.length ? 1 : hit ? 0.5 : 0;
+}
+
 function score(text, words) {
   const t = text.toLowerCase();
-  return words.filter((w) => t.includes(w)).length;
+  return words.reduce((sum, k) => sum + keywordScore(t, k), 0);
 }
 
 function clip(s, n = 160) {

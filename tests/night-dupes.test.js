@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -79,4 +79,30 @@ test('night-dupes refuses a data folder with no night files instead of saying no
   catch (e) { code = e.status; err = String(e.stderr); }
   assert.equal(code, 2);
   assert.match(err, /no night-ideas folder/);
+});
+
+test('night-dupes: a phrase also finds its single words, ranked below whole-phrase hits (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-leia-training.md'), "# Leia's training, free and cheap\n");
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-puppy-training.md'), '# Puppy training classes\n');
+  const r = findDupes(d, ['puppy training']);
+  assert.deepEqual(r.ideas.map((i) => [i.file, i.score]), [
+    ['2026-12-16-puppy-training.md', 1], ['2026-12-16-leia-training.md', 0.5],
+  ]);
+  // filler words never match on their own
+  assert.equal(findDupes(d, ['free fencing']).ideas.map((i) => i.file).includes('2026-12-16-leia-training.md'), false);
+  assert.match(formatDupes(r), /\[0\.5\] 2026-12-16-leia-training\.md/);
+});
+
+test('night-dupes: simple plurals match the whole singular word, not a longer word', () => {
+  assert.equal(singular('stars'), 'star');
+  assert.equal(singular('puppies'), 'puppy');
+  assert.equal(singular('boxes'), 'box');
+  assert.equal(singular('glass'), 'glass');
+  assert.equal(keywordScore('a star chart', 'stars'), 1);
+  assert.equal(keywordScore('how to start', 'stars'), 0);
+  assert.equal(keywordScore('cattle panels and goats', 'goat'), 1); // plain substring still works
+  assert.equal(keywordScore('a fence for goats', 'goat fences'), 1); // every word of the phrase
+  assert.equal(keywordScore('swim lessons', 'goat fences'), 0);
+  assert.equal(keywordScore('c++ (notes)', 'c++ (notes)'), 1); // regex characters are safe
 });
