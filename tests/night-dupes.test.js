@@ -193,3 +193,21 @@ test('night-dupes: related words are whole words, nearest first, and reach phras
   assert.equal(keywordScore('adult dental care', 'adult dental'), 1);
   assert.equal(keywordScore('a goat fence', 'adult dental'), 0);
 });
+
+test('night-dupes: home-safety words find the smoke and CO alarm file (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-free-smoke-alarms.md'), '# Free smoke and CO alarms for Wolf Hall\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-wifi-reach.md'), '# Wi-Fi reach: the house and the future smoke shack\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-yard-pests.md'), '# Fire ants and snakes: safe yard work\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-fire-extinguishers.md'), '# Fire extinguishers for the kitchen\n');
+  // "smoke detector": every smoke file scores half, the alarm file comes first
+  assert.equal(findDupes(d, ['smoke detector']).ideas[0].file, '2026-12-16-free-smoke-alarms.md');
+  // "fire safety": the extinguisher and alarm files come before fire ants
+  const f = findDupes(d, ['fire safety']).ideas.map((i) => i.file);
+  assert.ok(f.indexOf('2026-12-16-yard-pests.md') > f.indexOf('2026-12-16-fire-extinguishers.md'));
+  assert.ok(f.indexOf('2026-12-16-yard-pests.md') > f.indexOf('2026-12-16-free-smoke-alarms.md'));
+  // "carbon monoxide" now names the alarm file itself, not only in "Mentioned inside"
+  assert.equal(findDupes(d, ['carbon monoxide']).ideas[0].file, '2026-12-16-free-smoke-alarms.md');
+  // "co alarm" is a whole phrase: a co-op file does not match
+  assert.equal(keywordScore('the feed co-op', 'carbon monoxide'), 0);
+});

@@ -72,6 +72,16 @@ export const RELATED = {
   gig: ['side work', 'earn', 'job'],
   allowance: ['chore', 'pocket money'],
   tax: ['irs', 'refund', 'w-2', '1099'],
+  // Home safety (12/17: "smoke detector" tied free-smoke-alarms.md with the "smoke shack" and
+  // smoke-less files, "fire safety" put fire ants and fireworks first, and "carbon monoxide"
+  // found the alarms file only in its body).
+  'smoke detector': ['smoke alarm', 'co alarm'],
+  detector: ['alarm'],
+  alarm: ['detector'],
+  fire: ['smoke alarm', 'extinguisher', 'alarm'],
+  safety: ['smoke alarm', 'extinguisher', 'alarm'],
+  'carbon monoxide': ['co alarm', 'smoke alarm'],
+  monoxide: ['co alarm'],
 };
 
 export function keywordScore(t, k) {
