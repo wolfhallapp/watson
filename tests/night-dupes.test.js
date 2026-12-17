@@ -224,6 +224,15 @@ test('night-dupes: fitness words find the moving-more file (12/17)', () => {
   assert.equal(keywordScore('gymnastics class', 'workout'), 0);
 });
 
+test('night-dupes: audiobook words find the library-card file (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-library-card.md'), '# A free library card for the house (Thrall)\n\nLibby has free audiobooks.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-library-card.md: free card, Libby\n');
+  for (const k of [['audiobooks'], ['audiobook'], ['ebooks']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-library-card.md', k.join(' '));
+  }
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');

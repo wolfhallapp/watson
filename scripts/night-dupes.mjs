@@ -88,6 +88,11 @@ export const RELATED = {
   workout: ['exercise', 'walking', 'walk', 'gym'],
   fitness: ['exercise', 'walking', 'walk', 'moving', 'gym'],
   weight: ['walking', 'walk', 'moving', 'keto'],
+  // Books to listen to (12/17: "audiobooks" found no idea file, yet 2026-12-16-library-card.md
+  // covers free audiobooks and e-books through Libby).
+  audiobook: ['library', 'libby'],
+  ebook: ['library', 'libby'],
+  'e-book': ['library', 'libby'],
 };
 
 export function keywordScore(t, k) {
