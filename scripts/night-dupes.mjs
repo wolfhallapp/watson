@@ -131,6 +131,13 @@ function nearness(text, words) {
   return n;
 }
 
+// How many keywords the text holds as a whole word (or its plural): the tie-break after
+// "named" (12/17: "freeze" put venison.md and other "freezer" titles above freeze-ready.md).
+export function wholeWords(text, words) {
+  const t = text.toLowerCase();
+  return words.filter((k) => new RegExp(`\\b${esc(singular(k))}(s|es)?\\b`).test(t)).length;
+}
+
 function score(text, words) {
   const t = text.toLowerCase();
   return words.reduce((sum, k) => sum + keywordScore(t, k), 0);
@@ -183,7 +190,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
     // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
     // body: how many keywords the whole file holds, the next tie-break (12/17: "freeze pipes winter"
     // put venison.md and 7 other one-word name hits above freeze-ready.md, whose text has all three).
-    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), near: nearness(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), whole: wholeWords(`${f} ${head}`, words), near: nearness(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
     else {
       // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
       // outage in its text, so a covered topic was nearly researched again).
@@ -213,7 +220,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   }
 
   const byScore = (a, b) => b.score - a.score;
-  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
+  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.whole - a.whole || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
   out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score

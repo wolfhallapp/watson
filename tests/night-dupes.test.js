@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -239,4 +239,15 @@ test("night-dupes: possessives count as the plain word (driver's license, 12/17)
     assert.equal(r.ideas[0].file, '2026-12-16-jake-license.md', k.join(' '));
     assert.ok(r.ideas[0].score > (r.ideas[1] ? r.ideas[1].score : 0), k.join(' '));
   }
+});
+
+test('night-dupes: a whole-word name match beats a longer word (freeze vs freezer, 12/17)', () => {
+  assert.equal(wholeWords('2026-12-15-freeze-ready.md hard freeze', ['freeze']), 1);
+  assert.equal(wholeWords('venison for the freezer', ['freeze']), 0);
+  assert.equal(wholeWords('credit freezes for the kids', ['freeze']), 1);
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-venison.md'), '# Venison for the freezer\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-meat-for-less.md'), '# Meat for less with a chest freezer\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'), '# Hard freeze readiness\n');
+  assert.equal(findDupes(d, ['freeze']).ideas[0].file, '2026-12-15-freeze-ready.md');
 });
