@@ -38,14 +38,45 @@ function hasWord(t, w) {
   return new RegExp(`\\b${esc(w)}`).test(t) || (one !== w && new RegExp(`\\b${esc(one)}\\b`).test(t));
 }
 
+// Related words for household topics the files name differently (12/17: "devotional" found
+// nothing, yet bible-plan-2027.md is a family devotional plan, so the topic was nearly redone).
+// When a keyword itself is missing, one of these in the text scores half, like a partial phrase.
+export const RELATED = {
+  devotional: ['bible', 'scripture', 'prayer', 'worship', 'church'],
+  prayer: ['bible', 'devotional', 'church', 'worship'],
+  scripture: ['bible', 'devotional'],
+  church: ['worship', 'sermon', 'bible'],
+  star: ['stargazing', 'astronomy', 'telescope'],
+  astronomy: ['stargazing', 'telescope'],
+  puppy: ['dog', 'leia'],
+  dog: ['puppy', 'leia', 'snowball', 'pet'],
+  cat: ['luke', 'litter', 'pet'],
+  pet: ['dog', 'cat', 'leia', 'snowball', 'luke'],
+  outage: ['generator', 'freeze', 'storm', 'ups'],
+  car: ['ride', 'vehicle', 'truck'],
+  ride: ['car', 'transport'],
+  internet: ['starlink', 'wifi'],
+  wifi: ['internet', 'starlink'],
+  garden: ['seed', 'plant', 'grow'],
+  recipe: ['meal', 'cook', 'dinner'],
+  meal: ['recipe', 'dinner', 'cook'],
+  girl: ['tatiyana', 'katana'],
+  kid: ['tatiyana', 'katana', 'kai', 'jake'],
+  job: ['gig', 'side work', 'earn'],
+  gig: ['side work', 'earn', 'job'],
+  allowance: ['chore', 'pocket money'],
+  tax: ['irs', 'refund', 'w-2', '1099'],
+};
+
 export function keywordScore(t, k) {
   if (t.includes(k)) return 1;
   const one = singular(k);
   if (one !== k && new RegExp(`\\b${esc(one)}\\b`).test(t)) return 1;
   const parts = k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w));
-  if (parts.length < 2) return 0;
-  const hit = parts.filter((w) => hasWord(t, w)).length;
-  return hit === parts.length ? 1 : hit ? 0.5 : 0;
+  const hit = parts.length >= 2 ? parts.filter((w) => hasWord(t, w)).length : 0;
+  if (hit) return hit === parts.length ? 1 : 0.5;
+  const rel = RELATED[k] || RELATED[one] || [];
+  return rel.some((w) => hasWord(t, w)) ? 0.5 : 0;
 }
 
 function score(text, words) {

@@ -140,3 +140,20 @@ test('night-dupes: a file that only mentions the topic in its body is listed apa
   // no body section at all when nothing is inside
   assert.doesNotMatch(formatDupes(findDupes(d, ['goat'])), /Mentioned inside/);
 });
+
+test('night-dupes: a related word scores half when the keyword itself is missing (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-bible-plan-2027.md'), '# A 2027 family Bible reading plan\n');
+  const r = findDupes(d, ['devotional']);
+  assert.deepEqual(r.ideas.map((i) => i.file), ['2026-12-16-bible-plan-2027.md']);
+  assert.equal(r.ideas[0].score, 0.5);
+  // the word itself still scores a whole point, and plurals use the singular's related words
+  assert.equal(keywordScore('a devotional plan', 'devotional'), 1);
+  assert.equal(keywordScore('stargazing at the land', 'stars'), 0.5);
+  assert.equal(keywordScore('leia sits', 'puppies'), 0.5);
+  // related words are whole-word starts, and an unknown keyword gets nothing extra
+  assert.equal(keywordScore('a cathedral', 'dog'), 0);
+  assert.equal(keywordScore('bible', 'goat'), 0);
+  // a whole-phrase hit still outranks a related-only hit
+  assert.equal(keywordScore('dog training', 'dog training'), 1);
+});
