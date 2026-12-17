@@ -99,6 +99,8 @@ export const RELATED = {
   cold: ['freeze', 'frost', 'winter'],
   winter: ['freeze', 'cold', 'frost'],
   frost: ['freeze', 'cold'],
+  // Pet food (12/17: "kibble" found no idea file, yet 2026-12-16-pet-food.md prices it).
+  kibble: ['pet food', 'dog food', 'cat food'],
 };
 
 export function keywordScore(t, k) {

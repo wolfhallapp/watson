@@ -238,6 +238,13 @@ test('night-dupes: audiobook words find the library-card file (12/17)', () => {
   }
 });
 
+test('night-dupes: kibble finds the pet-food file (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-pet-food.md'), '# Pet food for less: Leia, Snowball and Luke\n\nPurina ONE puppy and Friskies prices.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-pet-food.md: cheaper pet food\n');
+  assert.equal(findDupes(d, ['kibble']).ideas[0]?.file, '2026-12-16-pet-food.md');
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');
