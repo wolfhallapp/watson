@@ -15,7 +15,7 @@ import { CREW, SUBRUN_OK, crewHandoff, weekPctFromState } from './crew.js';
 import { recentUtterances } from './utterances.js';
 import { desk } from './desk.js';
 import { dndTable } from './dnd-table.js';
-import { saveDndSession } from './dnd-session.js';
+import { preflightDnd, saveDndSession } from './dnd-session.js';
 import { notepad } from './notepad.js';
 import { ideas } from './ideas.js';
 import { briefingCardDoc } from '../public/briefing-card.js';
@@ -59,13 +59,14 @@ export function createWatsonTools(send, currentSessionId = () => null) {
     tools: [
       tool(
         'dnd_table',
-        'D&D table mode (Wolf Hall game). on: his spoken words go straight to the Dungeon Master (no Claude turn) and the narrator speaks every DM line in the DM voice; off: back to you, and the night so far is saved into data/dnd/ (story, full log, state; read-only on the game; saving again the same night rewrites that session); status: whether it is on, the seated heroes, and whether the narrator is watching. Turn it on or off only when Horace asks.',
+        'D&D table mode (Wolf Hall game). on: his spoken words go straight to the Dungeon Master (no Claude turn) and the narrator speaks every DM line in the DM voice; off: back to you, and the night so far is saved into data/dnd/ (story, full log, state; read-only on the game; saving again the same night rewrites that session); status: whether it is on, the seated heroes, and whether the narrator is watching. On also runs a read-only pre-game check and lists anything left over from last time (buffs, spent slots, lost HP). Turn it on or off only when Horace asks.',
         { action: z.enum(['on', 'off', 'status']) },
         async ({ action }) => {
           if (action !== 'status') dndTable.setTable(action === 'on', action === 'on' ? 'Taking you to the table.' : null);
           const st = dndTable.status();
           const saved = action === 'off' ? ` ${(await saveDndSession()).text}` : '';
-          return text(`Table mode is ${st.on ? 'ON' : 'off'}.${st.heroes.length ? ` Heroes: ${st.heroes.join(', ')}.` : ''} Narrator ${st.watching ? 'watching the game' : 'idle'}.${saved}`);
+          const check = action === 'on' ? (await preflightDnd()).text : '';
+          return text(`Table mode is ${st.on ? 'ON' : 'off'}.${st.heroes.length ? ` Heroes: ${st.heroes.join(', ')}.` : ''} Narrator ${st.watching ? 'watching the game' : 'idle'}.${saved}${check ? `\n${check}` : ''}`);
         },
       ),
       tool(

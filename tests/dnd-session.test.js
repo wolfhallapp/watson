@@ -33,6 +33,6 @@ test('nothing new is fine; a failure says why and never throws', async () => {
 
 test('the dnd_table tool saves on off (and only on off)', () => {
   const src = fs.readFileSync(new URL('../server/tools.js', import.meta.url), 'utf8');
-  assert.match(src, /import \{ saveDndSession \} from '\.\/dnd-session\.js'/);
+  assert.match(src, /import \{ (?:preflightDnd, )?saveDndSession \} from '\.\/dnd-session\.js'/);
   assert.match(src, /action === 'off' \? ` \$\{\(await saveDndSession\(\)\)\.text\}` : ''/);
 });
