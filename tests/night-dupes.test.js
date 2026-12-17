@@ -157,3 +157,16 @@ test('night-dupes: a related word scores half when the keyword itself is missing
   // a whole-phrase hit still outranks a related-only hit
   assert.equal(keywordScore('dog training', 'dog training'), 1);
 });
+
+test('night-dupes: at the same score, a file whose text holds more of the keywords ranks first (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'), '# Hard freeze readiness\nWrap the pipes before winter.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-venison.md'), '# Venison for the freezer\nDeer meat.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-meat-for-less.md'), '# Meat for less with a chest freezer\n');
+  const r = findDupes(d, ['freeze', 'pipes', 'winter']);
+  assert.equal(r.ideas[0].file, '2026-12-15-freeze-ready.md');
+  assert.equal(r.ideas[0].score, r.ideas[1].score); // same name score, the body broke the tie
+  // a higher name score still wins over a richer body
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-winter-pipes.md'), '# Winter pipes\n');
+  assert.equal(findDupes(d, ['freeze', 'pipes', 'winter']).ideas[0].file, '2026-12-16-winter-pipes.md');
+});

@@ -122,7 +122,9 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
     // named: how much matched in the file's own name and title, so at the same score a file
     // ABOUT the topic comes before one whose INDEX blurb only mentions it (12/17: tax-return-2026.md
     // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
-    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    // body: how many keywords the whole file holds, the next tie-break (12/17: "freeze pipes winter"
+    // put venison.md and 7 other one-word name hits above freeze-ready.md, whose text has all three).
+    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
     else {
       // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
       // outage in its text, so a covered topic was nearly researched again).
@@ -152,7 +154,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   }
 
   const byScore = (a, b) => b.score - a.score;
-  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.file.localeCompare(a.file));
+  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.body - a.body || b.file.localeCompare(a.file));
   out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score
