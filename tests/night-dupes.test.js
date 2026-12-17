@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData, singular, keywordScore } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -210,4 +210,21 @@ test('night-dupes: home-safety words find the smoke and CO alarm file (12/17)', 
   assert.equal(findDupes(d, ['carbon monoxide']).ideas[0].file, '2026-12-16-free-smoke-alarms.md');
   // "co alarm" is a whole phrase: a co-op file does not match
   assert.equal(keywordScore('the feed co-op', 'carbon monoxide'), 0);
+});
+
+test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
+  assert.equal(plainWord("Driver's"), 'driver');
+  assert.equal(plainWord('driver’s license'), 'driver license');
+  assert.equal(plainWord("drivers' license"), 'drivers license');
+  assert.equal(plainWord("kids'"), 'kids');
+  assert.equal(plainWord('license'), 'license');
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-jake-license.md'), '# A Texas driver license for Jake (18), the cheap path\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-venison.md'), '# Venison for the freezer\n\nA hunting license costs $25.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-venison.md: deer meat, hunting license\n');
+  for (const k of [["driver's", 'license'], ["drivers'", 'license'], ["driver's license"]]) {
+    const r = findDupes(d, k);
+    assert.equal(r.ideas[0].file, '2026-12-16-jake-license.md', k.join(' '));
+    assert.ok(r.ideas[0].score > (r.ideas[1] ? r.ideas[1].score : 0), k.join(' '));
+  }
 });

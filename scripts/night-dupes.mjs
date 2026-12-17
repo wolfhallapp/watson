@@ -3,7 +3,7 @@
 // Before a self-chosen task, one command shows whether a topic is already covered:
 // matching night-ideas files (name, title, INDEX line), queue lines and report headings.
 // Usage: node scripts/night-dupes.mjs [--data <dir>] <keyword> [keyword ...]
-// A file or line matches when it contains ANY keyword (case-insensitive; simple plurals and,
+// A file or line matches when it contains ANY keyword (case-insensitive; simple plurals, possessives and,
 // for a phrase, its single words count too); results list the ones matching the most
 // keywords first, whole-phrase hits above partial ones. Idea files that only mention the topic
 // in their body are listed apart ("Mentioned inside"), most mentions first. Read-only.
@@ -150,8 +150,15 @@ export function hasNightData(dir) {
   return fs.existsSync(path.join(dir, 'night-ideas')) || fs.existsSync(path.join(dir, 'night-queue.md'));
 }
 
+// A possessive keyword as its plain word ("driver's" -> "driver", "drivers'" -> "drivers"):
+// 12/17 "driver's license" tied jake-license.md with venison.md (a hunting license), so Jake's
+// license was researched a second time (2026-12-17-jake-drivers-license.md).
+export function plainWord(k) {
+  return String(k).toLowerCase().replace(/['\u2019]s\b/g, '').replace(/s['\u2019](?=\s|-|$)/g, 's').trim();
+}
+
 export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
-  const words = [...new Set(keywords.map((k) => String(k).toLowerCase().trim()).filter(Boolean))];
+  const words = [...new Set(keywords.map(plainWord).filter(Boolean))];
   const out = { words, ideas: [], inside: [], queue: [], reports: [] };
   if (!words.length) return out;
 
