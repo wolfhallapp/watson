@@ -122,3 +122,21 @@ test('night-dupes: at the same score, a file named for the topic comes before an
   const r2 = findDupes(d, ['tax', 'tanks']);
   assert.equal(r2.ideas[0].file, '2026-12-16-rainwater.md');
 });
+
+test('night-dupes: a file that only mentions the topic in its body is listed apart, most mentions first (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'),
+    '# Hard freeze readiness\nIf the power goes out: an outage can last days. Outage kit: power banks, a generator.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-solar.md'), '# Solar kit\nOne outage note.\n');
+  const r = findDupes(d, ['power outage', 'generator']);
+  assert.equal(r.total.ideas, 0); // name, title and INDEX say nothing
+  assert.deepEqual(r.inside.map((i) => i.file), ['2026-12-15-freeze-ready.md', '2026-12-16-solar.md']);
+  assert.equal(r.inside[0].score, 2); // generator, plus power + outage as the phrase's words
+  const out = formatDupes(r);
+  assert.match(out, /Mentioned inside .*: 2/);
+  assert.doesNotMatch(out, /looks new/);
+  // a file already matched by name is not repeated as a body hit
+  assert.equal(findDupes(d, ['freeze', 'outage']).inside.some((i) => i.file === '2026-12-15-freeze-ready.md'), false);
+  // no body section at all when nothing is inside
+  assert.doesNotMatch(formatDupes(findDupes(d, ['goat'])), /Mentioned inside/);
+});

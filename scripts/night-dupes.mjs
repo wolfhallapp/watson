@@ -5,7 +5,8 @@
 // Usage: node scripts/night-dupes.mjs [--data <dir>] <keyword> [keyword ...]
 // A file or line matches when it contains ANY keyword (case-insensitive; simple plurals and,
 // for a phrase, its single words count too); results list the ones matching the most
-// keywords first, whole-phrase hits above partial ones. Read-only: it never writes anything.
+// keywords first, whole-phrase hits above partial ones. Idea files that only mention the topic
+// in their body are listed apart ("Mentioned inside"), most mentions first. Read-only.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +53,16 @@ function score(text, words) {
   return words.reduce((sum, k) => sum + keywordScore(t, k), 0);
 }
 
+// How many times the keywords (or a phrase's words) appear in a text: the tie-break for body hits.
+function mentions(t, words) {
+  let n = 0;
+  for (const k of words) {
+    const parts = [k, ...k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w) && w !== k)];
+    for (const w of parts) n += (t.match(new RegExp(`\\b${esc(singular(w))}`, 'g')) || []).length;
+  }
+  return n;
+}
+
 function clip(s, n = 160) {
   s = s.replace(/\s+/g, ' ').trim();
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
@@ -64,7 +75,7 @@ export function hasNightData(dir) {
 
 export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   const words = [...new Set(keywords.map((k) => String(k).toLowerCase().trim()).filter(Boolean))];
-  const out = { words, ideas: [], queue: [], reports: [] };
+  const out = { words, ideas: [], inside: [], queue: [], reports: [] };
   if (!words.length) return out;
 
   // Ideas: the file name, its first heading and its INDEX.md line.
@@ -73,13 +84,20 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   let files = [];
   try { files = fs.readdirSync(ideasDir).filter((f) => f.endsWith('.md') && f !== 'INDEX.md'); } catch { /* none yet */ }
   for (const f of files) {
-    const head = readSafe(path.join(ideasDir, f)).split('\n').find((l) => l.startsWith('#')) || '';
+    const body = readSafe(path.join(ideasDir, f));
+    const head = body.split('\n').find((l) => l.startsWith('#')) || '';
     const idx = index.find((l) => l.includes(f)) || '';
     const s = score(`${f} ${head} ${idx}`, words);
     // named: how much matched in the file's own name and title, so at the same score a file
     // ABOUT the topic comes before one whose INDEX blurb only mentions it (12/17: tax-return-2026.md
     // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
     if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    else {
+      // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
+      // outage in its text, so a covered topic was nearly researched again).
+      const b = score(body, words);
+      if (b) out.inside.push({ score: b, mentions: mentions(body.toLowerCase(), words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    }
   }
 
   // Queue: every task line (checked, unchecked or blocked).
@@ -104,10 +122,13 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
 
   const byScore = (a, b) => b.score - a.score;
   out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.file.localeCompare(a.file));
+  out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score
   out.total = { ideas: out.ideas.length, queue: out.queue.length, reports: out.reports.length };
+  out.totalInside = out.inside.length;
   out.ideas = out.ideas.slice(0, limit);
+  out.inside = out.inside.slice(0, Math.min(limit, 8));
   out.queue = out.queue.slice(0, limit);
   out.reports = out.reports.slice(0, limit);
   return out;
@@ -121,9 +142,11 @@ export function formatDupes(r) {
     for (const it of items) lines.push(`  [${it.score}] ${fmt(it)}`);
   };
   sec('Idea files', r.ideas, r.total.ideas, (i) => `${i.file}${i.title ? ' — ' + i.title : ''}`);
+  if (r.totalInside) sec('Mentioned inside (body only; open them before calling the topic new)', r.inside, r.totalInside,
+    (i) => `${i.file}${i.title ? ' — ' + i.title : ''} (${i.mentions}x)`);
   sec('Queue lines', r.queue, r.total.queue, (q) => q.text);
   sec('Report headings', r.reports, r.total.reports, (h) => `${h.report}: ${h.text}`);
-  if (!r.total.ideas && !r.total.queue && !r.total.reports) lines.push('\nNothing found: the topic looks new.');
+  if (!r.total.ideas && !r.total.queue && !r.total.reports && !r.totalInside) lines.push('\nNothing found: the topic looks new.');
   return lines.join('\n');
 }
 
