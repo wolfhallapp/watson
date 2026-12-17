@@ -120,6 +120,68 @@ export function doneToday(dir = BACKUP_DIR, now = new Date()) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, central(now).day, '_summary.json'), 'utf8')).ok === true; } catch { return false; }
 }
 
+// Backup health for the daily system check (Night Shift 12/17, self-chosen). Until now a backup that stopped running,
+// or a night that copied a table with most of its rows gone, was only found by someone looking in the folder by hand.
+export const STALE_AFTER_HOUR = 5; // Central: tonight's backup starts after 3 AM and retries for about half an hour
+export const SHRINK_MIN_ROWS = 20; // tables smaller than this are too small to judge
+export const SHRINK_RATIO = 0.75; // a table that kept under 75% of the night before's rows is called out
+
+const dayMinus = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
+/**
+ * Reads the day folders' _summary.json files only (read-only). Returns
+ * { status: 'none' | 'ok' | 'stale' | 'partial' | 'shrunk', lastGood, tables, rows, failed, shrunk, words }.
+ * 'stale': no good backup last night or the night before. 'partial': the newest night (expected one) has failed tables.
+ * 'shrunk': a table in the newest good backup kept under 75% of its rows from the good backup before it.
+ * words is one plain sentence for "Needs you", only when something is wrong.
+ */
+export function checkBackups({ dir = BACKUP_DIR, now = new Date() } = {}) {
+  const sums = [];
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort(); } catch { return { status: 'none' }; }
+  for (const day of names) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, day, '_summary.json'), 'utf8'));
+      sums.push({ day, ok: j.ok === true, counts: j.counts || {}, errors: j.errors || {} });
+    } catch { /* a folder without a summary is a run that never finished */ }
+  }
+  if (!sums.length) return { status: 'none' };
+  const { day: today, hour } = central(now);
+  const expected = hour >= STALE_AFTER_HOUR ? today : dayMinus(today, 1);
+  const good = sums.filter((s) => s.ok);
+  const last = good[good.length - 1] || null;
+  const out = { status: 'ok', lastGood: last?.day || null, tables: last ? Object.keys(last.counts).length : 0,
+    rows: last ? Object.values(last.counts).reduce((a, b) => a + (Number(b) || 0), 0) : 0, failed: [], shrunk: [] };
+  const newest = sums[sums.length - 1];
+  if (!last || last.day < dayMinus(expected, 1)) {
+    out.status = 'stale';
+    out.words = last
+      ? `The nightly Wolf Hall backup hasn't saved a good copy since ${shortDay(last.day)}. The Oracle has to be running after 3 AM for it to run; if she was, the worker's /system/backup may be failing.`
+      : 'The nightly Wolf Hall backup has never saved a good copy. The Oracle has to be running after 3 AM for it to run.';
+    return out;
+  }
+  if (!newest.ok && newest.day >= expected) {
+    out.status = 'partial';
+    out.failed = Object.keys(newest.errors);
+    out.words = `Last night's Wolf Hall backup missed ${out.failed.length} table${out.failed.length === 1 ? '' : 's'} (${out.failed.slice(0, 4).join(', ')}${out.failed.length > 4 ? ' …' : ''}); the rest saved, and the newest full copy is from ${shortDay(last.day)}.`;
+    return out;
+  }
+  const prev = good[good.length - 2];
+  if (prev && last.day >= dayMinus(expected, 1)) {
+    for (const [name, before] of Object.entries(prev.counts)) {
+      const after = Number(last.counts[name]);
+      if (Number(before) >= SHRINK_MIN_ROWS && Number.isFinite(after) && after < Number(before) * SHRINK_RATIO) out.shrunk.push({ name, before: Number(before), after });
+    }
+    if (out.shrunk.length) {
+      out.status = 'shrunk';
+      const list = out.shrunk.slice(0, 3).map((x) => `${x.name} ${x.before} to ${x.after} rows`).join(', ');
+      out.words = `The ${shortDay(last.day)} backup shows a big drop in ${list}${out.shrunk.length > 3 ? ' …' : ''} since ${shortDay(prev.day)}. If nobody cleared those on purpose, rows may have been deleted; the ${shortDay(prev.day)} copy is still in the backup folder for 14 days.`;
+    }
+  }
+  return out;
+}
+
 export const README = `# Wolf Hall backups (private)
 
 The Oracle copies every Wolf Hall Notion database here each night after 3 AM and keeps the last 14 days.

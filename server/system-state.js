@@ -16,6 +16,7 @@ import { checkTvWake } from './tv-wake.js';
 import { checkPushHealth } from './push-health.js';
 import { checkRoom, roomAttention } from './wsl-room.js';
 import { checkAppWalk } from './appwalk.js';
+import { checkBackups, BACKUP_DIR } from './notion-backup.js';
 
 const run = promisify(execFile);
 export const STATE_JSON = path.join(DATA_DIR, 'system-state.json');
@@ -115,7 +116,7 @@ export async function wolfHallTests(dir = config.projectDir, { perTest = 90000 }
 }
 
 /** Everything, gathered. A source that fails is noted, never fatal. `tests` false skips the slow test run. */
-export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR, memoryDirs = MEMORY_DIRS, room = checkRoom } = {}) {
+export async function gatherSystemState({ now = new Date(), tests = true, get = workerGet, branches = waitingBranches, dataDir = DATA_DIR, memoryDirs = MEMORY_DIRS, room = checkRoom, backupDir = dataDir === DATA_DIR ? BACKUP_DIR : null } = {}) {
   const out = { at: now.toISOString(), day: centralDay(now), agents: [], problems: [] };
   for (const [file, name] of AGENTS) {
     const p = path.join(dataDir, file);
@@ -151,6 +152,8 @@ export async function gatherSystemState({ now = new Date(), tests = true, get = 
   try { const r = await room(); out.wslMemory = { availMB: r.availMB, totalMB: r.totalMB, holders: r.holders.slice(0, 6) }; } catch (e) { out.problems.push(`WSL memory: ${e.message}`); }
   // The weekly app walk (12/11: it walked 0 screens since it began; signed out of Wolf Hall in Chrome, then skipped)
   out.appWalk = checkAppWalk({ dir: path.join(dataDir, 'app-walk'), now });
+  // The nightly Notion backup (12/17: checked by hand until now). Reads only the folders' _summary.json files.
+  out.backup = backupDir ? checkBackups({ dir: backupDir, now }) : { status: 'none' };
   return out;
 }
 
@@ -188,6 +191,7 @@ export function attention(s) {
   const mem = roomAttention(s.wslMemory);
   if (mem) out.push(mem);
   if (s.appWalk?.words) out.push(s.appWalk.words);
+  if (s.backup?.words) out.push(s.backup.words);
   for (const p of s.problems || []) out.push(`Couldn't check: ${p}.`);
   return out;
 }
@@ -224,6 +228,8 @@ export function renderSystemState(s) {
   if (pp && pp.status !== 'none') L.push(`- Your phone's notifications: ${pp.status === 'ok' ? `working (last taken ${String(pp.lastOkAt).slice(0, 10)})` : `no working phone since ${String(pp.lastOkAt || pp.since).slice(0, 10)}`}`);
   const aw = s.appWalk;
   if (aw && aw.status !== 'none') L.push(`- App walk: ${aw.status === 'ok' ? `walked ${aw.lastGood || '?'}` : `nothing walked since ${aw.lastGood || 'it began'}`}`);
+  const bk = s.backup;
+  if (bk && bk.status !== 'none') L.push(`- Notion backup: ${bk.lastGood ? `newest good copy ${bk.lastGood} (${bk.tables} tables, ${Number(bk.rows).toLocaleString('en-US')} rows)` : 'no good copy yet'}${bk.status === 'ok' ? '' : `; ${bk.status}`}`);
   if (tv && tv.status !== 'none') L.push(`- TV wake-up: ${tv.status === 'ok' ? `worked ${tv.day}` : tv.status === 'running' ? 'running now' : tv.words}`);
   const wm = s.wslMemory;
   if (wm?.availMB != null) L.push(`- WSL memory: ${(wm.availMB / 1024).toFixed(1)} GB free of ${(wm.totalMB / 1024).toFixed(1)} GB${wm.holders?.length ? '; biggest: ' + wm.holders.slice(0, 3).map((h) => `${h.name} ${(h.mb / 1024).toFixed(1)} GB`).join(', ') : ''}`);
