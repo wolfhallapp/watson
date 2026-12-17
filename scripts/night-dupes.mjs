@@ -93,6 +93,12 @@ export const RELATED = {
   audiobook: ['library', 'libby'],
   ebook: ['library', 'libby'],
   'e-book': ['library', 'libby'],
+  // Cold weather (12/17: "dogs cold winter" missed 2026-12-15-freeze-ready.md, which covers
+  // the pets in a freeze, and listed the bigger-fridge file for "cold" instead). Whole words,
+  // so "freezer" files don't count.
+  cold: ['freeze', 'frost', 'winter'],
+  winter: ['freeze', 'cold', 'frost'],
+  frost: ['freeze', 'cold'],
 };
 
 export function keywordScore(t, k) {

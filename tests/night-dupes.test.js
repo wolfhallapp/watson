@@ -166,7 +166,12 @@ test('night-dupes: at the same score, a file whose text holds more of the keywor
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-meat-for-less.md'), '# Meat for less with a chest freezer\n');
   const r = findDupes(d, ['freeze', 'pipes', 'winter']);
   assert.equal(r.ideas[0].file, '2026-12-15-freeze-ready.md');
-  assert.equal(r.ideas[0].score, r.ideas[1].score); // same name score, the body broke the tie
+  // since the cold-weather words (12/17) "freeze" in the name also counts half for "winter",
+  // so the freeze plan now wins on score outright, not only on the body tie-break
+  assert.ok(r.ideas[0].score > r.ideas[1].score);
+  const tie = findDupes(d, ['freeze', 'pipes']); // no related word here: same name score, the body breaks the tie
+  assert.equal(tie.ideas[0].file, '2026-12-15-freeze-ready.md');
+  assert.equal(tie.ideas[0].score, tie.ideas[1].score);
   // a higher name score still wins over a richer body
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-winter-pipes.md'), '# Winter pipes\n');
   assert.equal(findDupes(d, ['freeze', 'pipes', 'winter']).ideas[0].file, '2026-12-16-winter-pipes.md');
@@ -259,4 +264,15 @@ test('night-dupes: a whole-word name match beats a longer word (freeze vs freeze
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-meat-for-less.md'), '# Meat for less with a chest freezer\n');
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'), '# Hard freeze readiness\n');
   assert.equal(findDupes(d, ['freeze']).ideas[0].file, '2026-12-15-freeze-ready.md');
+});
+
+test('night-dupes: cold-weather words find the freeze plan (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-freeze-ready.md'), '# Hard freeze readiness\n\nBring Leia, Luke and Snowball inside.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-venison.md'), '# Venison for the freezer\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-15-freeze-ready.md: hard freeze plan\n- 2026-12-16-venison.md: deer meat, chest freezer\n');
+  for (const k of [['cold'], ['winter'], ['frost'], ['cold', 'snap']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-15-freeze-ready.md', k.join(' '));
+  }
+  assert.equal(keywordScore('venison for the freezer', 'cold'), 0);
 });
