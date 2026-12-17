@@ -60,6 +60,35 @@ export function christmasMode(now = new Date(), here = null) {
   return { names: GIRLS.slice(), days: Math.max(0, days), line, after: days < 0 };
 }
 
+// The girls' Christmas break plan (Night Shift 12/17, from data/night-ideas/2026-12-16-christmas-break-girls.md): while
+// Girls are here is on, a card shows today's ideas and tomorrow's. Ideas, not a schedule ("pick and mix"). Family-friendly
+// only: no money, prizes, costs or anything private. Dates are this season's (the stay is saved as 12/25-1/1; 1/2 and
+// 1/3 show only if the stay runs long). Change the lines here; a day not listed shows no card.
+export const BREAK_PLAN = {
+  '2026-12-25': { title: 'Christmas Day', ideas: [['Morning', 'Stockings and presents'], ['Afternoon', 'Cook the Christmas meal together'], ['Evening', 'Christmas movie night']] },
+  '2026-12-26': { title: 'Saturday', ideas: [['Morning', 'Sleep in, then pancakes or breakfast hash'], ['Afternoon', 'Walk The Land with Leia and Snowball and take pictures for a map of it'], ['Evening', 'Board and card game night']] },
+  '2026-12-27': { title: 'Sunday', ideas: [['Morning', 'Church'], ['Afternoon', 'Thank-you notes or drawings'], ['Evening', 'A read-aloud or an audiobook']] },
+  '2026-12-28': { title: 'Monday', ideas: [['Morning', 'Maybe a trip to the library in Taylor and a park'], ['Evening', 'Arcade Cup games in the app']] },
+  '2026-12-29': { title: 'Tuesday', ideas: [['Day', 'A quiet day at home'], ['Evening', 'Dinner together']] },
+  '2026-12-30': { title: 'Wednesday', ideas: [['Morning', 'Bake something in the air fryer'], ['Afternoon', 'Year in review: pick your 5 best photos of 2026'], ['Evening', 'Movie night']] },
+  '2026-12-31': { title: 'New Year\'s Eve', ideas: [['Morning', 'Tidy up together and do chores'], ['Afternoon', 'Make paper hats and noisemakers'], ['Evening', 'Bonfire out back (if there\'s no burn ban) and count down to midnight']] },
+  '2027-01-01': { title: 'New Year\'s Day', ideas: [['Morning', 'Pancakes, and write 3 goals each for 2027'], ['Afternoon', 'Pack up']] },
+  '2027-01-02': { title: 'Saturday', ideas: [['Day', 'Lazy day: games and a movie']] },
+  '2027-01-03': { title: 'Sunday', ideas: [['Morning', 'Church'], ['Evening', 'Meteor shower tonight! Best around 9:30 PM out back. Bring blankets']] },
+};
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+/** Today's and tomorrow's break ideas, or null (Girls are here off, or a day with no plan). */
+export function breakPlan(now = new Date(), here = null, plan = BREAK_PLAN) {
+  if (!here || here.on !== true) return null;
+  const t = plan[ymd(now)];
+  if (!t) return null;
+  const n = plan[ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))];
+  const lines = (d) => d.ideas.map(([when, what]) => ({ when, what }));
+  return { names: GIRLS.slice(), today: { title: t.title, ideas: lines(t) }, tomorrow: n ? { title: n.title, ideas: lines(n) } : null };
+}
+// Girls are here is read in December and on 1/1-1/3 (the break plan runs to 1/3).
+export const hereSeason = (now) => now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 3);
+
 // The church week (Horace 11/23). day: 0 = Sunday.
 export const CHURCH_WEEK = [
   { day: 0, time: '9:30 AM', what: 'Bible study' }, { day: 0, time: '10:30 AM', what: 'Sunday service (leave by 8:30)' },
@@ -320,7 +349,7 @@ const INFO_FIELDS = {
   forecast: (s) => { s.forecast = null; }, sky: (s) => { s.sky = null; }, school: (s) => { s.school = null; }, space: (s) => { s.space = null; },
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
-  kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; },
+  kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -335,8 +364,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
     cached('school', 60 * 60000, async () => { const r = await get('/school'); const d = JSON.parse(r.body); return schoolCard(d, now); }),
     sources === false ? null : cached('space', 6 * 3600000, async () => spacePicture()),
-    // Girls are here (12/13): only asked in December, and a failed read just leaves Christmas mode off.
-    now.getMonth() === 11 ? cached('girlshere', 5 * 60000, async () => { const r = await get('/kid/here'); const d = JSON.parse(r.body); return d.ok ? d.here : null; }) : null,
+    // Girls are here (12/13): only asked in December (and 1/1-1/3 for the break plan); a failed read leaves both off.
+    hereSeason(now) ? cached('girlshere', 5 * 60000, async () => { const r = await get('/kid/here'); const d = JSON.parse(r.body); return d.ok ? d.here : null; }) : null,
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -353,6 +382,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     weekLines,
     trip: tripPanel(away),
     christmas: christmasMode(now, here),
+    breakPlan: breakPlan(now, here),
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),

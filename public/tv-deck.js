@@ -8,6 +8,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&am
 // The information cards, in the TV's own order (the default). Verses and facts are separate cards spread through the deck.
 export const INFO_CARDS = [
   { key: 'christmas', label: 'Christmas with the girls' },
+  { key: 'breakplan', label: 'The girls\' break plan (today and tomorrow)' },
   { key: 'house', label: 'Around the house' },
   { key: 'trip', label: 'Road trip countdown' },
   { key: 'verse1', label: 'A word for today (verse 1)' },
@@ -74,6 +75,13 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
       + (x.after || x.days === 0 ? '<div class="big">🎄 ' + esc(x.line) + '</div>'
         : '<div class="trip"><span class="n">' + esc(x.days) + '</span> <span class="big">' + (x.days === 1 ? 'sleep until Christmas' : 'sleeps until Christmas') + '</span></div>')
       + '<div class="orn" aria-hidden="true">🎄 ⭐ 🎁 ❄️ 🦌 ⛄</div></div>');
+  }
+  // 12/17 the girls' break plan: today's ideas and tomorrow's, only while Girls are here is on (server/tv.js breakPlan).
+  if (s.breakPlan && s.breakPlan.today) {
+    const b = s.breakPlan, li = (i) => '<li><b>' + esc(i.when) + '</b>' + esc(i.what) + '</li>';
+    add('breakplan', '<h2>Today with ' + (b.names || []).map(esc).join(' &amp; ') + '</h2><div class="bsub">' + esc(b.today.title) + ' · ideas, pick and mix</div>'
+      + '<ul class="lines">' + b.today.ideas.map(li).join('') + '</ul>'
+      + (b.tomorrow ? '<div class="bsub">Tomorrow (' + esc(b.tomorrow.title) + '): ' + b.tomorrow.ideas.map((i) => esc(i.what)).join(' · ') + '</div>' : ''));
   }
   const today = (s.today || []).concat(s.weekLines || []).slice(0, 6);
   if (today.length) add('house', '<h2>Around the house</h2><ul class="lines">' + today.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
