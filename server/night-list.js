@@ -6,12 +6,12 @@
 // one gated "(only on or after YYYY-MM-DD)" until that date; it ticks the task off, and is started again for the
 // next one while its window and the usage meter allow. A task that says "it repeats" stays unchecked, so the runs
 // after it keep taking it and nothing below it is reached that night. The memory note says "up to two queued tasks"
-// a night, so at most TONIGHT_MAX are marked Tonight.
+// a night but since 12/14 it runs nonstop 9 PM-7 AM (about 10 tasks), so up to TONIGHT_MAX are marked Tonight (Horace 12/16).
 import fs from 'node:fs';
 import path from 'node:path';
 import { openQueueItems } from './system-state.js';
 
-export const TONIGHT_MAX = 2;
+export const TONIGHT_MAX = 12;
 const TZ = 'America/Chicago';
 const dayOf = (d) => d.toLocaleDateString('en-CA', { timeZone: TZ });
 

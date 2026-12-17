@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { nightPlan, gateDate, shortText, reportLine, windowLine, nightPanel } from '../server/night-list.js';
+import { nightPlan, gateDate, shortText, reportLine, windowLine, nightPanel, TONIGHT_MAX } from '../server/night-list.js';
 
 const now = new Date('2026-12-12T22:00:00Z'); // Dec 12, 4 PM Central
 const Q = [
@@ -17,7 +17,7 @@ const Q = [
 ].join('\n');
 
 test('nightPlan: queue order, open items only, gated items wait, at most two Tonight', () => {
-  const p = nightPlan(Q, now);
+  const p = nightPlan(Q, now, 2);
   assert.equal(p.length, 4);
   assert.deepEqual(p.map((i) => i.tonight), [false, true, true, false]);
   assert.equal(p[0].gate, '2026-12-15');
@@ -60,7 +60,7 @@ test('nightPanel: reads the newest report, fails soft without a queue', () => {
   fs.writeFileSync(path.join(dir, 'night-queue.md'), Q);
   const b = nightPanel({ dataDir: dir, window: () => null, now });
   assert.equal(b.error, null);
-  assert.equal(b.items.filter((i) => i.tonight).length, 2);
+  assert.equal(b.items.filter((i) => i.tonight).length, Math.min(TONIGHT_MAX, b.items.filter((i) => !i.gate).length));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
