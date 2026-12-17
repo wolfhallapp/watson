@@ -106,3 +106,19 @@ test('night-dupes: simple plurals match the whole singular word, not a longer wo
   assert.equal(keywordScore('swim lessons', 'goat fences'), 0);
   assert.equal(keywordScore('c++ (notes)', 'c++ (notes)'), 1); // regex characters are safe
 });
+
+test('night-dupes: at the same score, a file named for the topic comes before an INDEX-only mention (12/17)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-15-tax-return-2026.md'), '# Your 2026 tax return\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-rainwater.md'), '# Rainwater collection\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-desk-setup.md'), '# A desk for Horace\n');
+  fs.appendFileSync(path.join(d, 'night-ideas', 'INDEX.md'),
+    '- 2026-12-16-rainwater.md: tanks; no sales tax on them\n- 2026-12-16-desk-setup.md: chair, tax-free weekend\n');
+  const r = findDupes(d, ['tax']);
+  assert.deepEqual(r.ideas.map((i) => i.file), [
+    '2026-12-15-tax-return-2026.md', '2026-12-16-rainwater.md', '2026-12-16-desk-setup.md',
+  ]);
+  // a higher score still wins over a name hit
+  const r2 = findDupes(d, ['tax', 'tanks']);
+  assert.equal(r2.ideas[0].file, '2026-12-16-rainwater.md');
+});

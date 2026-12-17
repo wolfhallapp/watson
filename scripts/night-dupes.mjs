@@ -76,7 +76,10 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
     const head = readSafe(path.join(ideasDir, f)).split('\n').find((l) => l.startsWith('#')) || '';
     const idx = index.find((l) => l.includes(f)) || '';
     const s = score(`${f} ${head} ${idx}`, words);
-    if (s) out.ideas.push({ score: s, file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    // named: how much matched in the file's own name and title, so at the same score a file
+    // ABOUT the topic comes before one whose INDEX blurb only mentions it (12/17: tax-return-2026.md
+    // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
+    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
   }
 
   // Queue: every task line (checked, unchecked or blocked).
@@ -100,7 +103,7 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
   }
 
   const byScore = (a, b) => b.score - a.score;
-  out.ideas.sort((a, b) => byScore(a, b) || b.file.localeCompare(a.file));
+  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score
   out.total = { ideas: out.ideas.length, queue: out.queue.length, reports: out.reports.length };
