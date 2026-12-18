@@ -285,6 +285,15 @@ test('night-dupes: coupon words find the cash-back files (12/18)', () => {
   }
 });
 
+test('night-dupes: insomnia words find the sleep file (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-better-sleep.md'), '# Better sleep for free, from what the Oracle can see\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-better-sleep.md: better sleep\n');
+  for (const k of [['insomnia'], ["can't sleep"], ['tired'], ['bedtime']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-better-sleep.md', k.join(' '));
+  }
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');

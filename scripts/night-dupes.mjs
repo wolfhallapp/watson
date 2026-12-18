@@ -156,6 +156,13 @@ export const RELATED = {
   coupons: ['cashback', 'cash back'],
   'digital coupons': ['cashback', 'cash back'],
   couponing: ['cashback', 'cash back'],
+  // Sleep (12/18: "insomnia" found no idea file, yet
+  // 2026-12-16-better-sleep.md is the free better-sleep plan).
+  insomnia: ['sleep'],
+  "can't sleep": ['sleep'],
+  'cant sleep': ['sleep'],
+  tired: ['sleep'],
+  bedtime: ['sleep'],
 };
 
 export function keywordScore(t, k) {
