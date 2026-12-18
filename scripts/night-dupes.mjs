@@ -33,9 +33,24 @@ export function singular(w) {
 // missed leia-training.md and "stars" missed stargazing, so those topics were redone).
 // The plural's singular only counts as a whole word ("star", not "start").
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// An -ing word's base forms ("smoking" -> smoke, "gardening" -> garden, "quitting" -> quit),
+// 12/18: "smoking" found no idea file though 2026-12-16-smoke-less-free-help.md is exactly it.
+// Bases only count as whole words (or with -s/-ed/-er), so "quitting" never matches "quite".
+export function ingStems(w) {
+  if (!/^[a-z]+ing$/.test(w) || w.length < 6) return [];
+  const base = w.slice(0, -3);
+  const m = base.match(/([b-df-hj-np-tv-z])\1$/);
+  if (m && !/[lsfz]$/.test(base)) return [base, base.slice(0, -1)];
+  return [base, base + 'e'];
+}
+export function ingHit(t, w) {
+  return ingStems(w).some((s) => new RegExp(`\\b${esc(s)}(s|es|ed|er|ers)?\\b`).test(t));
+}
+
 function hasWord(t, w) {
   const one = singular(w);
-  return new RegExp(`\\b${esc(w)}`).test(t) || (one !== w && new RegExp(`\\b${esc(one)}\\b`).test(t));
+  return new RegExp(`\\b${esc(w)}`).test(t) || (one !== w && new RegExp(`\\b${esc(one)}\\b`).test(t)) || ingHit(t, w);
 }
 
 // Related words for household topics the files name differently (12/17: "devotional" found
@@ -122,6 +137,7 @@ export function keywordScore(t, k) {
   if (t.includes(k)) return 1;
   const one = singular(k);
   if (one !== k && new RegExp(`\\b${esc(one)}\\b`).test(t)) return 1;
+  if (ingHit(t, k)) return 1;
   const parts = k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w));
   const hit = parts.length >= 2 ? parts.filter((w) => hasWord(t, w)).length : 0;
   if (hit === parts.length && hit) return 1;
@@ -135,7 +151,7 @@ export function keywordScore(t, k) {
 // Index of the first related word of k found in the text (-1 for none). The lists put the
 // closest word first, so a lower index is a nearer match.
 function relatedOf(k) {
-  return RELATED[k] || RELATED[singular(k)] || [];
+  return RELATED[k] || RELATED[singular(k)] || ingStems(k).map((s) => RELATED[s]).find(Boolean) || [];
 }
 // Related words match whole words only (or their plural): 12/17 "outage" -> "freeze" was
 // listing every freezer-meal and chest-freezer file above storm-ready.md.
@@ -163,7 +179,7 @@ function nearness(text, words) {
 // "named" (12/17: "freeze" put venison.md and other "freezer" titles above freeze-ready.md).
 export function wholeWords(text, words) {
   const t = text.toLowerCase();
-  return words.filter((k) => new RegExp(`\\b${esc(singular(k))}(s|es)?\\b`).test(t)).length;
+  return words.filter((k) => new RegExp(`\\b${esc(singular(k))}(s|es)?\\b`).test(t) || ingHit(t, k)).length;
 }
 
 function score(text, words) {
@@ -176,7 +192,11 @@ function mentions(t, words) {
   let n = 0;
   for (const k of words) {
     const parts = [k, ...k.split(/[\s-]+/).filter((w) => w.length >= 3 && !FILLER.has(w) && w !== k)];
-    for (const w of parts) n += (t.match(new RegExp(`\\b${esc(singular(w))}`, 'g')) || []).length;
+    for (const w of parts) {
+      n += (t.match(new RegExp(`\\b${esc(singular(w))}`, 'g')) || []).length;
+      // An -ing keyword's bases as whole words ("smoking" counts "smoke"), never inside the -ing word itself.
+      for (const s of ingStems(w)) n += (t.match(new RegExp(`\\b${esc(s)}(s|es|ed|er|ers)?\\b`, 'g')) || []).length;
+    }
   }
   return n;
 }
@@ -260,7 +280,7 @@ export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.j
     // sat below rainwater.md and desk-setup.md for "tax" and was missed, so the topic was queued again).
     // body: how many keywords the whole file holds, the next tie-break (12/17: "freeze pipes winter"
     // put venison.md and 7 other one-word name hits above freeze-ready.md, whose text has all three).
-    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), whole: wholeWords(`${f} ${head}`, words), near: nearness(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+    if (s) out.ideas.push({ score: s, named: score(`${f} ${head}`, words), fname: wholeWords(f.replace(/[-_.]/g, ' '), words), whole: wholeWords(`${f} ${head}`, words), near: nearness(`${f} ${head}`, words), body: score(body, words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
     else {
       // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
       // outage in its text, so a covered topic was nearly researched again).
@@ -306,7 +326,7 @@ export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.j
   out.notes.sort((a, b) => byScore(a, b) || a.file.localeCompare(b.file));
   out.totalNotes = out.notes.length;
   out.notes = out.notes.slice(0, Math.min(limit, 8));
-  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.whole - a.whole || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
+  out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.fname - a.fname || b.whole - a.whole || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
   out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score

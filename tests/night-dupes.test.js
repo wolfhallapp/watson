@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords, joinPhrases } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords, joinPhrases, ingStems } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -328,4 +328,22 @@ test('night-dupes lists matching notes outside the night files (data/ and knowle
   assert.equal(findDupes(d, ['goat'], { knowledgeDir: k }).notes.length, 0); // body words are not read
   assert.equal(findDupes(d, ['goat'], { knowledgeDir: k }).ideas.length, 1); // night files unchanged
   assert.doesNotMatch(formatDupes(findDupes(d, ['zzqqx'], { knowledgeDir: k })), /Other notes/);
+});
+
+test('night-dupes: -ing words find their base form (smoking -> smoke), whole words only, file name breaks ties', () => {
+  assert.deepEqual(ingStems('smoking'), ['smok', 'smoke']);
+  assert.deepEqual(ingStems('quitting'), ['quitt', 'quit']);
+  assert.deepEqual(ingStems('spelling'), ['spell', 'spelle']); // ll is not undoubled
+  assert.deepEqual(ingStems('thing'), []); // too short
+  assert.equal(keywordScore('free help to smoke less', 'smoking'), 1);
+  assert.equal(keywordScore('spring garden 2027', 'gardening'), 1);
+  assert.equal(keywordScore('it is quite cold', 'quitting'), 0); // quit is a whole word only
+  assert.equal(keywordScore('how to quit for good', 'quitting'), 1);
+  assert.equal(wholeWords('smoke less', ['smoking']), 1);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'night-dupes-ing-'));
+  fs.mkdirSync(path.join(d, 'night-ideas'));
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-wifi-reach.md'), '# Wi-Fi reach: the yard and the future smoke shack\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-smoke-less-free-help.md'), '# Free help to smoke less\n');
+  fs.writeFileSync(path.join(d, 'night-queue.md'), '');
+  assert.equal(findDupes(d, ['smoking']).ideas[0].file, '2026-12-16-smoke-less-free-help.md');
 });
