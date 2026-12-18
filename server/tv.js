@@ -352,6 +352,36 @@ export function cupCard(d, now = new Date(), n = 5) {
   return { rows, daysLeft: left, over: gone > 0, final: champ.length > 0, champ, ...(r.prize === CUP_PRIZE ? { prize: CUP_PRIZE } : {}) };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) What we're out of, from Wolf Hall's GET /provisions (read-only): the open NEED
+// items, grouped by store, with who added each. Item names and names only: never the amount line, prices, budgets or the
+// bought list (the girls see this screen). An item that trips PRIVATE_LINE or the grown-ups' list is left off, a store
+// name that trips it reads "Other stores", and only household first names are shown.
+const NEED_WHO = ['Horace', 'Taylor', 'Jake', 'Tatiyana', 'Katana', 'Kai'];
+const NEED_ADULT = /\bcig|tobacco|\bvape|nicotine|\bbeer|\bwine\b|liquor|whiskey|vodka|alcohol|condom|lotter|scratch.?off/i;
+const NEED_STORE_ORDER = ['Walmart', 'HEB', 'Either'];
+export function needCard(d, perStore = 6, maxStores = 4) {
+  if (!d?.ok || !Array.isArray(d.list)) return null;
+  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) && !NEED_ADULT.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const groups = new Map();
+  for (const r of d.list) {
+    if (!r || (r.kind || 'Need') !== 'Need' || (r.status || 'Open') !== 'Open') continue;
+    const item = clean(r.item, 40);
+    if (!item) continue;
+    const raw = typeof r.store === 'string' && r.store.trim() ? r.store.trim() : 'Either';
+    const store = NEED_STORE_ORDER.includes(raw) ? raw : (clean(raw, 24) || 'Other stores');
+    if (!groups.has(store)) groups.set(store, []);
+    const g = groups.get(store);
+    if (!g.some((x) => x.item.toLowerCase() === item.toLowerCase())) g.push({ item, who: NEED_WHO.includes(r.addedBy) ? r.addedBy : '' });
+  }
+  if (!groups.size) return null;
+  const rank = (k) => { const i = NEED_STORE_ORDER.indexOf(k); return i >= 0 ? i : 10; };
+  const keys = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || (a === 'Other stores') - (b === 'Other stores') || a.localeCompare(b));
+  const total = [...groups.values()].reduce((n, g) => n + g.length, 0);
+  const stores = keys.slice(0, maxStores).map((k) => ({ store: k === 'Either' ? 'Any store' : k, items: groups.get(k).slice(0, perStore), more: Math.max(0, groups.get(k).length - perStore) }));
+  const shown = stores.reduce((n, g) => n + g.items.length, 0);
+  return { total, stores, more: total - shown };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -447,7 +477,7 @@ const INFO_FIELDS = {
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
-  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, birthdays: (s) => { s.birthdays = null; },
+  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, need: (s) => { s.need = null; }, birthdays: (s) => { s.birthdays = null; },
   spanish: (s) => { s.spanish = null; }, riddle: (s) => { s.riddle = null; },
   cup: (s) => { s.cup = null; },
 };
@@ -458,7 +488,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here, chores, dinner, cuprace] = await Promise.all([
+  const [wx, day, away, school, space, here, chores, dinner, cuprace, need] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -472,6 +502,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     cached('dinner', 5 * 60000, async () => { const r = await get('/provisions/cook'); return dinnerCard(JSON.parse(r.body)); }),
     // Arcade Cup Race (12/18): standings from GET /kid/games/race (Wolf Hall v853); a failed read (an older worker) leaves it off.
     cached('cuprace', 10 * 60000, async () => { const r = await get('/kid/games/race'); return r.status === 200 ? JSON.parse(r.body) : null; }),
+    // What we're out of (12/18): the open NEED list, names only; a failed read leaves the card off.
+    cached('need', 5 * 60000, async () => { const r = await get('/provisions'); return r.status === 200 ? needCard(JSON.parse(r.body)) : null; }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -491,6 +523,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     breakPlan: breakPlan(now, here),
     chores: chores || null,
     dinner: dinner || null,
+    need: need || null,
     birthdays: birthdaysCard(now),
     cup: cupCard(cuprace, now),
     countdowns: countdowns(now),

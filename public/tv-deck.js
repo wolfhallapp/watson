@@ -12,6 +12,7 @@ export const INFO_CARDS = [
   { key: 'house', label: 'Around the house' },
   { key: 'chores', label: 'Today\'s chores' },
   { key: 'dinner', label: 'What\'s for dinner' },
+  { key: 'need', label: 'What we\'re out of' },
   { key: 'trip', label: 'Road trip countdown' },
   { key: 'verse1', label: 'A word for today (verse 1)' },
   { key: 'forecast', label: 'The forecast' },
@@ -106,6 +107,14 @@ export function infoCards(s, { token = '', now = new Date(), pass = 0 } = {}) {
     const sub = t.what ? t.dishNote : (t.cook ? 'Dinner isn\'t picked yet' + (t.usual ? ' · usually about ' + t.usual : '') : '');
     add('dinner', '<h2>What\'s for dinner</h2><div class="dinner-now">' + head + '</div>' + (sub ? '<div class="bsub">' + esc(sub) + '</div>' : '')
       + (wk.length ? '<ul class="lines dinner-week">' + wk.map((w) => '<li><b>' + esc(w.day) + '</b> ' + (w.cook ? esc(w.cook) + ' cooks' : esc(w.note)) + '</li>').join('') + '</ul>' : ''));
+  }
+  // 12/18 what we're out of: the open NEED list by store, with who added each (server/tv.js needCard; names only, never money).
+  if (s.need && Array.isArray(s.need.stores) && s.need.stores.length) {
+    const n = s.need;
+    add('need', '<h2>What we\'re out of</h2><div class="bsub">' + esc(n.total) + (n.total === 1 ? ' thing' : ' things') + ' on the list</div>'
+      + '<ul class="lines need">' + n.stores.map((g) => '<li><b>' + esc(g.store) + '</b> ' + g.items.map((x) => '<span class="nitem">' + esc(x.item) + (x.who ? ' <i>(' + esc(x.who) + ')</i>' : '') + '</span>').join(' ')
+        + (g.more ? ' <span class="nmore">+' + esc(g.more) + ' more</span>' : '') + '</li>').join('') + '</ul>'
+      + (n.more > n.stores.reduce((m, g) => m + g.more, 0) ? '<div class="bsub">More on the list in the Wolf Hall app</div>' : ''));
   }
   if (s.trip) {
     const t = s.trip, target = new Date(t.phase === 'before' ? t.leave : t.back), days = Math.max(0, Math.ceil((target - now) / 86400000));
