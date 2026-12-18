@@ -254,6 +254,19 @@ test('night-dupes: vehicle finds the car files (12/18)', () => {
   }
 });
 
+test('night-dupes: meteor and baking find their files (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-17-stargazing.md'), '# Stargazing at The Land with the girls, Christmas break\n\nGeminids and Quadrantids peak nights.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-homemade-bread-tortillas.md'), '# Homemade bread and tortillas vs store-bought\n\nFlour prices per loaf.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-17-stargazing.md: stargazing\n- 2026-12-16-homemade-bread-tortillas.md: bread\n');
+  for (const k of [['meteor'], ['meteors'], ['meteor shower'], ['telescope']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-17-stargazing.md', k.join(' '));
+  }
+  for (const k of [['baking'], ['bake']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-homemade-bread-tortillas.md', k.join(' '));
+  }
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');

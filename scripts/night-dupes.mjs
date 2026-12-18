@@ -135,6 +135,13 @@ export const RELATED = {
   // 2026-12-16-truck-upkeep.md are about exactly that).
   vehicle: ['car', 'truck'],
   automobile: ['car'],
+  // Sky and baking (12/18: "meteor" found no idea file, yet 2026-12-17-stargazing.md plans the
+  // Geminids and Quadrantids; "baking" found 2026-12-16-homemade-bread-tortillas.md only in the body).
+  meteor: ['stargazing', 'astronomy'],
+  'meteor shower': ['stargazing'],
+  telescope: ['stargazing', 'astronomy'],
+  baking: ['bread', 'tortilla'],
+  bake: ['bread', 'tortilla'],
 };
 
 export function keywordScore(t, k) {
