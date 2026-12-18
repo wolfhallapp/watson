@@ -266,7 +266,19 @@ export async function spacePicture({ fetchImpl = fetch } = {}) {
   return { title: d.title, url: d.url, text: words.length > 320 ? words.slice(0, 317) + '...' : words };
 }
 
-// 12/18 (Horace 12/17: kitchen TV slides) Today's chores, from Wolf Hall's GET /chores (read-only). Only what is on
+// 12/18: a long name is cut at a word, with "…", never mid-word. The live House Projects card showed
+// "Mount 3 indoor Blink cameras - front doo" and "Blink Cameras - Connect to Wolf Hall + t". The result is at most n
+// characters; a single word longer than that is still cut to fit; a trailing dash, comma or "+" goes before the "…".
+export function cutWords(t, n) {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+  if (s.length <= n) return s;
+  const room = s.slice(0, n - 1);
+  const sp = room.lastIndexOf(' ');
+  const head = (sp >= Math.floor(n / 2) ? room.slice(0, sp) : room).replace(/[\s\-–—,;:+&/(]+$/, '');
+  return (head || room) + '…';
+}
+
+// 12/18 (Horace 12/17: kitchen TV slides) Today's chores, from Wolf Hall's GET/chores (read-only). Only what is on
 // today: the daily chores, weekly ones due today and a one-time chore on its days, grouped by who has it, with a done
 // check. Chore names, who and done only: no XP, no edit rights, no tick times. A chore whose name trips PRIVATE_LINE
 // (a money word added by hand) is left out, because the girls see this screen.
@@ -282,7 +294,7 @@ export function choresCard(d, n = 12) {
   const people = [];
   for (const who of [...CHORE_WHO, ...new Set(today.map((c) => c.who))]) {
     if (people.some((p) => p.who === who)) continue;
-    const chores = today.filter((c) => c.who === who).map((c) => ({ name: c.name.trim().slice(0, 80), done: c.status === 'done', ...(c.covering ? { covering: String(c.covering) } : {}) }));
+    const chores = today.filter((c) => c.who === who).map((c) => ({ name: cutWords(c.name, 80), done: c.status === 'done', ...(c.covering ? { covering: String(c.covering) } : {}) }));
     if (chores.length) people.push({ who: String(who), chores });
   }
   const weekLeft = all.filter((c) => c.every === 'weekly' && c.day !== weekday && c.status !== 'done').length;
@@ -294,7 +306,7 @@ export function choresCard(d, n = 12) {
 // cooks the next 6 nights. The meal plan itself lives on each phone, so the rota is what the house shares. Names, dishes
 // and notes only; any text that trips PRIVATE_LINE (a money word typed by hand) is left off, because the girls see this.
 const DINNER_COOKS = ['Horace', 'Taylor', 'Jake'];
-const dinnerText = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const dinnerText = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? cutWords(t, n) : '');
 export function dinnerCard(d) {
   if (!d?.ok || !d.today || !/^\d{4}-\d{2}-\d{2}$/.test(d.today.date || '')) return null;
   const cook = (x) => (DINNER_COOKS.includes(x?.cook) ? x.cook : '');
@@ -361,7 +373,7 @@ const NEED_ADULT = /\bcig|tobacco|\bvape|nicotine|\bbeer|\bwine\b|liquor|whiskey
 const NEED_STORE_ORDER = ['Walmart', 'HEB', 'Either'];
 export function needCard(d, perStore = 6, maxStores = 4) {
   if (!d?.ok || !Array.isArray(d.list)) return null;
-  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) && !NEED_ADULT.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) && !NEED_ADULT.test(t) ? cutWords(t, n) : '');
   const groups = new Map();
   for (const r of d.list) {
     if (!r || (r.kind || 'Need') !== 'Need' || (r.status || 'Open') !== 'Open') continue;
@@ -396,7 +408,7 @@ export function pickProjects(d, n = 4) {
   return open.map((p, i) => ({ p, i })).sort((a, b) => PROJ_RANK[a.p.status] - PROJ_RANK[b.p.status] || a.i - b.i).slice(0, n).map((x) => x.p);
 }
 export function projectsCard(picked, itemsById = {}) {
-  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? cutWords(t, n) : '');
   const rows = [];
   for (const p of picked || []) {
     const name = clean(p.name, 40);
@@ -426,7 +438,7 @@ const isoDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && 
 const daysFrom = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
 export function petCareCard(d, n = 6, soon = 30) {
   if (!d?.ok || !Array.isArray(d.items) || !isoDay(d.today)) return null;
-  const clean = (t, k) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, k) : '');
+  const clean = (t, k) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? cutWords(t, k) : '');
   const rows = [];
   for (const it of d.items) {
     if (!it || !Array.isArray(it.kinds) || !it.kinds.length || !it.kinds.every((k) => PET_CARE_KINDS.includes(k))) continue;
