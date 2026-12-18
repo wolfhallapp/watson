@@ -382,6 +382,38 @@ export function needCard(d, perStore = 6, maxStores = 4) {
   return { total, stores, more: total - shown };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) House Projects progress, from Wolf Hall's GET /homestead and each picked
+// project's GET /homestead/:id/items (read-only). Name, status, steps done of total and the next open step only: never
+// Estimated Cost, Actual Cost Spent, the materials' prices or matTotal/matToGet (the girls see this screen). A project
+// or step whose text trips PRIVATE_LINE is left off; only household first names show.
+const PROJ_RANK = { 'In Progress': 0, Sourcing: 1, Planning: 2, Idea: 3 };
+const PROJ_WHO = ['Horace', 'Taylor', 'Jake', 'Tatiyana', 'Katana', 'Kai'];
+/** The open projects worth a TV line (not Done; an Idea only once it has steps), busiest first, at most n. */
+export function pickProjects(d, n = 4) {
+  if (!Array.isArray(d?.projects)) return [];
+  const open = d.projects.filter((p) => p && p.id && typeof p.name === 'string' && p.name.trim() && !PRIVATE_LINE.test(p.name)
+    && p.status in PROJ_RANK && (p.status !== 'Idea' || (p.progress?.steps || 0) > 0));
+  return open.map((p, i) => ({ p, i })).sort((a, b) => PROJ_RANK[a.p.status] - PROJ_RANK[b.p.status] || a.i - b.i).slice(0, n).map((x) => x.p);
+}
+export function projectsCard(picked, itemsById = {}) {
+  const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const rows = [];
+  for (const p of picked || []) {
+    const name = clean(p.name, 40);
+    if (!name) continue;
+    const it = itemsById[p.id];
+    const steps = Array.isArray(it?.steps) ? it.steps.filter((x) => x && typeof x.step === 'string') : null;
+    const total = steps ? steps.length : Number.isFinite(p.progress?.steps) ? p.progress.steps : 0;
+    const done = steps ? steps.filter((x) => x.done).length : Number.isFinite(p.progress?.stepsDone) ? p.progress.stepsDone : 0;
+    const nx = steps ? steps.find((x) => !x.done) : null;
+    const next = nx ? clean(nx.step, 60) : '';
+    const nextWho = nx && PROJ_WHO.includes(nx.who) ? nx.who : '';
+    const who = (Array.isArray(p.who) ? p.who : []).filter((w) => PROJ_WHO.includes(w)).slice(0, 3);
+    rows.push({ name, status: p.status, done, total, ...(next ? { next } : {}), ...(nextWho && next ? { nextWho } : {}), who });
+  }
+  return rows.length ? { rows } : null;
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -477,7 +509,7 @@ const INFO_FIELDS = {
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
-  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, need: (s) => { s.need = null; }, birthdays: (s) => { s.birthdays = null; },
+  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, need: (s) => { s.need = null; }, projects: (s) => { s.projects = null; }, birthdays: (s) => { s.birthdays = null; },
   spanish: (s) => { s.spanish = null; }, riddle: (s) => { s.riddle = null; },
   cup: (s) => { s.cup = null; },
 };
@@ -488,7 +520,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here, chores, dinner, cuprace, need] = await Promise.all([
+  const [wx, day, away, school, space, here, chores, dinner, cuprace, need, projects] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -504,6 +536,15 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     cached('cuprace', 10 * 60000, async () => { const r = await get('/kid/games/race'); return r.status === 200 ? JSON.parse(r.body) : null; }),
     // What we're out of (12/18): the open NEED list, names only; a failed read leaves the card off.
     cached('need', 5 * 60000, async () => { const r = await get('/provisions'); return r.status === 200 ? needCard(JSON.parse(r.body)) : null; }),
+    // House Projects progress (12/18): the list, then the steps of up to 4 open projects; a failed list leaves the card off,
+    // a failed steps read keeps that project's counts from the list with no next step.
+    cached('projects', 15 * 60000, async () => {
+      const r = await get('/homestead'); if (r.status !== 200) return null;
+      const picked = pickProjects(JSON.parse(r.body)); if (!picked.length) return null;
+      const items = {};
+      await Promise.all(picked.map(async (p) => { try { const x = await get('/homestead/' + p.id + '/items'); if (x.status === 200) { const d = JSON.parse(x.body); if (d?.ok) items[p.id] = d; } } catch { /* counts only */ } }));
+      return projectsCard(picked, items);
+    }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -524,6 +565,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     chores: chores || null,
     dinner: dinner || null,
     need: need || null,
+    projects: projects || null,
     birthdays: birthdaysCard(now),
     cup: cupCard(cuprace, now),
     countdowns: countdowns(now),

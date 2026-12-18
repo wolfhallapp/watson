@@ -111,6 +111,13 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .need li { font-size: 2.3vw; }
 .need .nitem { display: inline-block; margin-right: 1.4vw; }
 .need .nitem i, .need .nmore { opacity: .6; font-style: normal; font-size: 1.8vw; }
+.projects li { font-size: 2.5vw; margin-bottom: 1.2vh; }
+.projects .pstat { opacity: .7; font-size: 2vw; margin-left: 1vw; }
+.projects .pbar { appearance: none; -webkit-appearance: none; width: 14vw; height: 1.2vw; margin-left: 1.2vw; border: 1px solid var(--gold); border-radius: .6vw; vertical-align: middle; background: transparent; overflow: hidden; }
+.projects .pbar::-webkit-progress-bar { background: transparent; }
+.projects .pbar::-webkit-progress-value { background: var(--gold); }
+.projects .pbar::-moz-progress-bar { background: var(--gold); }
+.projects .bsub { font-size: 2vw; }
 .bdays li { font-size: 2.8vw; }
 .bdays li .bsub { display: inline; font-size: 2.2vw; margin-left: 1vw; }
 .bday-day { font-size: 4.4vw; color: var(--gold); text-align: center; margin: 2vh 0; animation: bdaypop 1.6s ease-in-out infinite alternate; }
