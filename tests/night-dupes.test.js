@@ -276,6 +276,15 @@ test('night-dupes: ergonomic and posture find the desk file (12/18)', () => {
   }
 });
 
+test('night-dupes: coupon words find the cash-back files (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-grocery-cashback.md'), '# Cash back on the groceries we already buy (Fetch + Ibotta)\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-grocery-cashback.md: grocery cash back\n');
+  for (const k of [['coupon'], ['coupons'], ['digital coupons'], ['couponing']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-grocery-cashback.md', k.join(' '));
+  }
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');

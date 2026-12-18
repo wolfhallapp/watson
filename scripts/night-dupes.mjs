@@ -150,6 +150,12 @@ export const RELATED = {
   'back pain': ['desk', 'chair'],
   'neck pain': ['desk', 'chair'],
   'home office': ['desk', 'chair'],
+  // Coupons (12/18: "coupon" and "coupons" found no idea file, yet
+  // 2026-12-16-grocery-cashback.md is the Ibotta/Fetch grocery savings plan).
+  coupon: ['cashback', 'cash back'],
+  coupons: ['cashback', 'cash back'],
+  'digital coupons': ['cashback', 'cash back'],
+  couponing: ['cashback', 'cash back'],
 };
 
 export function keywordScore(t, k) {
