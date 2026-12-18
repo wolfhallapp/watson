@@ -371,6 +371,14 @@ export function cupCard(d, now = new Date(), n = 5) {
 const NEED_WHO = ['Horace', 'Taylor', 'Jake', 'Tatiyana', 'Katana', 'Kai'];
 const NEED_ADULT = /\bcig|tobacco|\bvape|nicotine|\bbeer|\bwine\b|liquor|whiskey|vodka|alcohol|condom|lotter|scratch.?off/i;
 const NEED_STORE_ORDER = ['Walmart', 'HEB', 'Either'];
+// 12/18: who added it. A household first name in any case ("jake" -> "Jake"), or "the Oracle" for items she added
+// ("The Oracle", "Oracle", "the oracle"); anything else (an email, a device, a stranger's name) shows no name.
+export function needWho(v) {
+  const t = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (!t) return '';
+  if (t === 'oracle' || t === 'the oracle') return 'the Oracle';
+  return NEED_WHO.find((n) => n.toLowerCase() === t) || '';
+}
 export function needCard(d, perStore = 6, maxStores = 4) {
   if (!d?.ok || !Array.isArray(d.list)) return null;
   const clean = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) && !NEED_ADULT.test(t) ? cutWords(t, n) : '');
@@ -383,7 +391,7 @@ export function needCard(d, perStore = 6, maxStores = 4) {
     const store = NEED_STORE_ORDER.includes(raw) ? raw : (clean(raw, 24) || 'Other stores');
     if (!groups.has(store)) groups.set(store, []);
     const g = groups.get(store);
-    if (!g.some((x) => x.item.toLowerCase() === item.toLowerCase())) g.push({ item, who: NEED_WHO.includes(r.addedBy) ? r.addedBy : '' });
+    if (!g.some((x) => x.item.toLowerCase() === item.toLowerCase())) g.push({ item, who: needWho(r.addedBy) });
   }
   if (!groups.size) return null;
   const rank = (k) => { const i = NEED_STORE_ORDER.indexOf(k); return i >= 0 ? i : 10; };

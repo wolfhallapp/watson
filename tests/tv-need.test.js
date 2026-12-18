@@ -2,7 +2,7 @@
 // GET /provisions: the open NEED items by store with who added them; never amounts, prices, budgets or the bought list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { needCard, tvState, applyInfoControls } from '../server/tv.js';
+import { needCard, needWho, tvState, applyInfoControls } from '../server/tv.js';
 import { infoCards, INFO_CARDS, cardOrder, DEFAULT_ORDER } from '../public/tv-deck.js';
 
 const row = (item, store, addedBy, over = {}) => ({ id: 'x', item, kind: 'Need', status: 'Open', icon: '', category: 'Other', store, amount: '2 for $5', addedBy, addedAt: '2026-12-17', gotAt: null, ...over });
@@ -20,7 +20,7 @@ test('needCard: open NEEDs only, grouped by store (Walmart, HEB, any store, then
     row('paper towels', 'Walmart', 'Taylor'),
   ]));
   assert.deepEqual(c.stores.map((g) => g.store), ['Walmart', 'HEB', 'Any store', 'Home Depot']);
-  assert.deepEqual(c.stores[0].items, [{ item: 'Paper towels', who: 'Jake' }, { item: 'Eggs', who: '' }], 'a duplicate once, only family names');
+  assert.deepEqual(c.stores[0].items, [{ item: 'Paper towels', who: 'Jake' }, { item: 'Eggs', who: 'the Oracle' }], 'a duplicate once, family names and the Oracle');
   assert.equal(c.total, 5); assert.equal(c.more, 0);
   assert.doesNotMatch(JSON.stringify(c), /\$|amount|123|total":1/);
 });
@@ -68,4 +68,17 @@ test('tvState: reads /provisions and fills s.need; a refused read leaves it off'
   assert.ok(asked.includes('/provisions'));
   assert.equal(s.need.stores[0].items[0].item, 'Milk');
   assert.doesNotMatch(JSON.stringify(s.need), /\$|123/);
+});
+
+test('needWho: household names in any case, the Oracle by either spelling, nothing else (Night Shift 12/18)', () => {
+  for (const [v, want] of [['Jake', 'Jake'], ['jake', 'Jake'], [' TAYLOR ', 'Taylor'], ['Katana', 'Katana'],
+    ['The Oracle', 'the Oracle'], ['Oracle', 'the Oracle'], ['the oracle', 'the Oracle'],
+    ['', ''], [null, ''], [undefined, ''], [42, ''], ['hall.someone@example.com', ''], ['Morpheus', ''], ['Oracle bot', ''], ['Jakey', '']]) {
+    assert.equal(needWho(v), want, JSON.stringify(v));
+  }
+  const c = needCard(view([row('Eggs', 'Walmart', 'The Oracle'), row('Milk', 'Walmart', 'horace'), row('Soap', 'Walmart', 'Stranger')]));
+  assert.deepEqual(c.stores[0].items.map((x) => x.who), ['the Oracle', 'Horace', '']);
+  const html = infoCards({ need: c }).find((x) => x.key === 'need').html;
+  assert.match(html, /Eggs <i>\(the Oracle\)<\/i>/);
+  assert.doesNotMatch(html, /Stranger/);
 });
