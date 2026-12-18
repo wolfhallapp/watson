@@ -110,6 +110,12 @@ export const RELATED = {
   // only in the body list, below the store-brand file).
   c4: ['gas station', 'energy drink'],
   'energy drink': ['c4', 'gas station'],
+  // Screen time (12/18: "screen time" and "kid-safe internet" found no idea file, yet
+  // 2026-12-16-girls-parental-controls.md is exactly that, so the topic was nearly researched twice).
+  screen: ['parental control', 'screen time'],
+  'screen time': ['parental control'],
+  'kid-safe': ['parental control'],
+  'content filter': ['parental control'],
 };
 
 export function keywordScore(t, k) {
@@ -223,8 +229,19 @@ function firstHeading(file) {
   return txt.split('\n').find((l) => l.startsWith('#')) || '';
 }
 
+// Two keywords typed apart that make a known phrase are searched as that phrase (12/18: "screen time"
+// typed as two words put ten files with "time" or "daytime" in them above girls-parental-controls.md).
+export function joinPhrases(words) {
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    const two = i + 1 < words.length ? `${words[i]} ${words[i + 1]}` : '';
+    if (two && relatedOf(two).length) { out.push(two); i++; } else out.push(words[i]);
+  }
+  return out;
+}
+
 export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.join(path.dirname(path.resolve(dataDir)), 'knowledge') } = {}) {
-  const words = [...new Set(keywords.map(plainWord).filter(Boolean))];
+  const words = [...new Set(joinPhrases(keywords.map(plainWord).filter(Boolean)))];
   const out = { words, ideas: [], inside: [], queue: [], reports: [], notes: [], totalNotes: 0 };
   if (!words.length) return out;
 

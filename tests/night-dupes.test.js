@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords, joinPhrases } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -291,6 +291,21 @@ test('night-dupes: eyeglasses and C4 find their files (12/18)', () => {
   fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '');
   for (const k of [['eyeglasses'], ['vision']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-eye-care.md', k.join(' '));
   for (const k of [['c4'], ['energy drinks']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-gas-station-buys.md', k.join(' '));
+});
+
+test('night-dupes: screen time and kid-safe find the parental controls file (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-girls-parental-controls.md'), '# Free parental controls for the girls over Christmas break\n\nWindows and Starlink.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-wired-internet.md'), '# Cheaper home internet than Starlink?\n\nWhat reaches The Land.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '');
+  for (const k of [['screen', 'time'], ['screen time'], ['kid-safe'], ['content filter']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-girls-parental-controls.md', k.join(' '));
+  }
+  assert.deepEqual(joinPhrases(['screen', 'time', 'girls']), ['screen time', 'girls']);
+  assert.deepEqual(joinPhrases(['energy', 'drinks']), ['energy drinks']);
+  assert.deepEqual(joinPhrases(['fence', 'goats']), ['fence', 'goats']);
+  // "internet" is a whole-word hit on the Starlink file, so it may rank first; the controls file must still be listed.
+  assert.ok(findDupes(d, ['kid-safe', 'internet']).ideas.some((i) => i.file === '2026-12-16-girls-parental-controls.md'));
 });
 
 test('night-dupes lists matching notes outside the night files (data/ and knowledge/), name and title only', () => {
