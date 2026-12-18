@@ -288,6 +288,23 @@ export function choresCard(d, n = 12) {
   return { people, done: today.filter((c) => c.status === 'done').length, total: today.length, weekLeft };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) What's for dinner, from Wolf Hall's GET /provisions/cook (read-only, the
+// cooking rota and "dinner's decided"). Tonight's cook, the dish once it's decided (and its time and note), then who
+// cooks the next 6 nights. The meal plan itself lives on each phone, so the rota is what the house shares. Names, dishes
+// and notes only; any text that trips PRIVATE_LINE (a money word typed by hand) is left off, because the girls see this.
+const DINNER_COOKS = ['Horace', 'Taylor', 'Jake'];
+const dinnerText = (t, n) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+export function dinnerCard(d) {
+  if (!d?.ok || !d.today || !/^\d{4}-\d{2}-\d{2}$/.test(d.today.date || '')) return null;
+  const cook = (x) => (DINNER_COOKS.includes(x?.cook) ? x.cook : '');
+  const t = d.today, dec = t.decided && t.decided.date === t.date ? t.decided : null;
+  const tonight = { day: String(t.day || ''), cook: cook(t), note: dinnerText(t.note, 60), what: dec ? dinnerText(dec.what, 80) : '', time: dec ? dinnerText(dec.time, 20) : '', dishNote: dec ? dinnerText(dec.note, 120) : '', usual: dec ? '' : dinnerText(d.time, 20) };
+  const week = (Array.isArray(d.week) ? d.week : []).filter((w) => w && w.date > t.date).slice(0, 6)
+    .map((w) => ({ day: String(w.day || '').slice(0, 3), cook: cook(w), note: dinnerText(w.note, 40) }));
+  if (!tonight.cook && !tonight.what && !week.some((w) => w.cook)) return null;
+  return { tonight, week };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -383,7 +400,7 @@ const INFO_FIELDS = {
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
-  chores: (s) => { s.chores = null; },
+  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -392,7 +409,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here, chores] = await Promise.all([
+  const [wx, day, away, school, space, here, chores, dinner] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -402,6 +419,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     hereSeason(now) ? cached('girlshere', 5 * 60000, async () => { const r = await get('/kid/here'); const d = JSON.parse(r.body); return d.ok ? d.here : null; }) : null,
     // Today's chores (12/18): a failed read leaves the card off.
     cached('chores', 5 * 60000, async () => { const r = await get('/chores'); return choresCard(JSON.parse(r.body)); }),
+    // What's for dinner (12/18): the cooking rota and tonight's dish; a failed read leaves the card off.
+    cached('dinner', 5 * 60000, async () => { const r = await get('/provisions/cook'); return dinnerCard(JSON.parse(r.body)); }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -420,6 +439,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     christmas: christmasMode(now, here),
     breakPlan: breakPlan(now, here),
     chores: chores || null,
+    dinner: dinner || null,
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),

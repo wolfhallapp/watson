@@ -105,5 +105,8 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .xmas .orn { font-size: 3.4vw; margin-top: 3vh; letter-spacing: .6vw; }
 .chores li .cdue, .chores li .cdone { display: inline-block; margin-right: 1.6vw; font-size: 2.2vw; }
 .chores li .cdone { opacity: .55; text-decoration: line-through; }
+.dinner-now { font-size: 3.6vw; margin: 1vh 0; }
+.dinner-now b { color: var(--gold); font-weight: 500; }
+.dinner-week li { font-size: 2.4vw; }
 .bsub { font-size: 2.2vw; color: var(--gold); margin: 1vh 0 1.5vh; opacity: .9; }
 @media (prefers-reduced-motion: reduce) { body.festive #snow, body.festive #lights { animation: none; } }

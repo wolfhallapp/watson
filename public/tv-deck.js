@@ -11,6 +11,7 @@ export const INFO_CARDS = [
   { key: 'breakplan', label: 'The girls\' break plan (today and tomorrow)' },
   { key: 'house', label: 'Around the house' },
   { key: 'chores', label: 'Today\'s chores' },
+  { key: 'dinner', label: 'What\'s for dinner' },
   { key: 'trip', label: 'Road trip countdown' },
   { key: 'verse1', label: 'A word for today (verse 1)' },
   { key: 'forecast', label: 'The forecast' },
@@ -92,6 +93,15 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
     add('chores', '<h2>Today\'s chores</h2><div class="bsub">' + esc(c.done) + ' of ' + esc(c.total) + ' done' + (c.done === c.total ? ' · great job, everybody!' : '') + '</div>'
       + '<ul class="lines chores">' + c.people.map((p) => '<li><b>' + esc(p.who) + '</b>' + p.chores.map(item).join(' ') + '</li>').join('') + '</ul>'
       + (c.weekLeft ? '<div class="bsub">' + esc(c.weekLeft) + ' more to do this week</div>' : ''));
+  }
+  // 12/18 what's for dinner: tonight's cook and dish, then who cooks the next nights (server/tv.js dinnerCard; never money).
+  if (s.dinner && s.dinner.tonight) {
+    const t = s.dinner.tonight, wk = (s.dinner.week || []).filter((w) => w.cook || w.note);
+    const head = t.what ? (t.cook ? esc(t.cook) + ' is making' : 'Tonight:') + ' <b>' + esc(t.what) + '</b>' + (t.time ? ', about ' + esc(t.time) : '')
+      : t.cook ? esc(t.cook) + ' is cooking tonight' : (t.note ? esc(t.note) : 'No one is cooking tonight');
+    const sub = t.what ? t.dishNote : (t.cook ? 'Dinner isn\'t picked yet' + (t.usual ? ' · usually about ' + t.usual : '') : '');
+    add('dinner', '<h2>What\'s for dinner</h2><div class="dinner-now">' + head + '</div>' + (sub ? '<div class="bsub">' + esc(sub) + '</div>' : '')
+      + (wk.length ? '<ul class="lines dinner-week">' + wk.map((w) => '<li><b>' + esc(w.day) + '</b> ' + (w.cook ? esc(w.cook) + ' cooks' : esc(w.note)) + '</li>').join('') + '</ul>' : ''));
   }
   if (s.trip) {
     const t = s.trip, target = new Date(t.phase === 'before' ? t.leave : t.back), days = Math.max(0, Math.ceil((target - now) / 86400000));
