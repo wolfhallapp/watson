@@ -265,6 +265,29 @@ export async function spacePicture({ fetchImpl = fetch } = {}) {
   return { title: d.title, url: d.url, text: words.length > 320 ? words.slice(0, 317) + '...' : words };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) Today's chores, from Wolf Hall's GET /chores (read-only). Only what is on
+// today: the daily chores, weekly ones due today and a one-time chore on its days, grouped by who has it, with a done
+// check. Chore names, who and done only: no XP, no edit rights, no tick times. A chore whose name trips PRIVATE_LINE
+// (a money word added by hand) is left out, because the girls see this screen.
+const CHORE_WHO = ['Horace', 'Taylor', 'Jake', 'Anyone'];
+const CHORE_WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function choresCard(d, n = 12) {
+  if (!d?.ok || d.away || !Array.isArray(d.rooms) || !/^\d{4}-\d{2}-\d{2}$/.test(d.today || '')) return null;
+  const weekday = CHORE_WEEKDAY[new Date(d.today + 'T12:00:00Z').getUTCDay()];
+  const all = d.rooms.flatMap((r) => (Array.isArray(r?.chores) ? r.chores : [])).filter((c) => c && typeof c.name === 'string' && c.name.trim() && !PRIVATE_LINE.test(c.name));
+  const onToday = (c) => c.every === 'daily' || (c.every === 'weekly' && c.day === weekday) || (c.every === 'once' && (c.status === 'due' || c.status === 'late' || (c.status === 'done' && c.date <= d.today && d.today <= c.until)));
+  const today = all.filter(onToday).slice(0, n);
+  if (!today.length) return null;
+  const people = [];
+  for (const who of [...CHORE_WHO, ...new Set(today.map((c) => c.who))]) {
+    if (people.some((p) => p.who === who)) continue;
+    const chores = today.filter((c) => c.who === who).map((c) => ({ name: c.name.trim().slice(0, 80), done: c.status === 'done', ...(c.covering ? { covering: String(c.covering) } : {}) }));
+    if (chores.length) people.push({ who: String(who), chores });
+  }
+  const weekLeft = all.filter((c) => c.every === 'weekly' && c.day !== weekday && c.status !== 'done').length;
+  return { people, done: today.filter((c) => c.status === 'done').length, total: today.length, weekLeft };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -360,6 +383,7 @@ const INFO_FIELDS = {
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
+  chores: (s) => { s.chores = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -368,7 +392,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here] = await Promise.all([
+  const [wx, day, away, school, space, here, chores] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -376,6 +400,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     sources === false ? null : cached('space', 6 * 3600000, async () => spacePicture()),
     // Girls are here (12/13): only asked in December (and 1/1-1/3 for the break plan); a failed read leaves both off.
     hereSeason(now) ? cached('girlshere', 5 * 60000, async () => { const r = await get('/kid/here'); const d = JSON.parse(r.body); return d.ok ? d.here : null; }) : null,
+    // Today's chores (12/18): a failed read leaves the card off.
+    cached('chores', 5 * 60000, async () => { const r = await get('/chores'); return choresCard(JSON.parse(r.body)); }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -393,6 +419,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     trip: tripPanel(away),
     christmas: christmasMode(now, here),
     breakPlan: breakPlan(now, here),
+    chores: chores || null,
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),

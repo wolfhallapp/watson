@@ -10,6 +10,7 @@ export const INFO_CARDS = [
   { key: 'christmas', label: 'Christmas with the girls' },
   { key: 'breakplan', label: 'The girls\' break plan (today and tomorrow)' },
   { key: 'house', label: 'Around the house' },
+  { key: 'chores', label: 'Today\'s chores' },
   { key: 'trip', label: 'Road trip countdown' },
   { key: 'verse1', label: 'A word for today (verse 1)' },
   { key: 'forecast', label: 'The forecast' },
@@ -85,6 +86,13 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
   }
   const today = (s.today || []).concat(s.weekLines || []).slice(0, 6);
   if (today.length) add('house', '<h2>Around the house</h2><ul class="lines">' + today.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
+  // 12/18 today's chores: who has which, with a check when it's ticked (server/tv.js choresCard; never XP or money).
+  if (s.chores && s.chores.people && s.chores.people.length) {
+    const c = s.chores, item = (x) => '<span class="' + (x.done ? 'cdone' : 'cdue') + '">' + (x.done ? '✅ ' : '⬜ ') + esc(x.name) + (x.covering ? ' (for ' + esc(x.covering) + ')' : '') + '</span>';
+    add('chores', '<h2>Today\'s chores</h2><div class="bsub">' + esc(c.done) + ' of ' + esc(c.total) + ' done' + (c.done === c.total ? ' · great job, everybody!' : '') + '</div>'
+      + '<ul class="lines chores">' + c.people.map((p) => '<li><b>' + esc(p.who) + '</b>' + p.chores.map(item).join(' ') + '</li>').join('') + '</ul>'
+      + (c.weekLeft ? '<div class="bsub">' + esc(c.weekLeft) + ' more to do this week</div>' : ''));
+  }
   if (s.trip) {
     const t = s.trip, target = new Date(t.phase === 'before' ? t.leave : t.back), days = Math.max(0, Math.ceil((target - now) / 86400000));
     add('trip', '<h2>' + (t.phase === 'before' ? 'Road trip to Hugo' : 'Back home') + '</h2><div class="trip"><span class="n">' + days + '</span> <span class="big">' + (days === 1 ? 'day' : 'days') + (t.phase === 'before' ? ' until we leave' : ' until we\'re home') + '</span></div>'
