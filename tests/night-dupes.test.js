@@ -245,6 +245,15 @@ test('night-dupes: kibble finds the pet-food file (12/17)', () => {
   assert.equal(findDupes(d, ['kibble']).ideas[0]?.file, '2026-12-16-pet-food.md');
 });
 
+test('night-dupes: vehicle finds the car files (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-car-again.md'), '# A car again after the repossession: real paths and costs\n\nBuy-here-pay-here lots and cash cars.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '- 2026-12-16-car-again.md: a car again\n');
+  for (const k of [['vehicle'], ['vehicles'], ['automobile']]) {
+    assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-car-again.md', k.join(' '));
+  }
+});
+
 test("night-dupes: possessives count as the plain word (driver's license, 12/17)", () => {
   assert.equal(plainWord("Driver's"), 'driver');
   assert.equal(plainWord('driver’s license'), 'driver license');

@@ -131,6 +131,10 @@ export const RELATED = {
   'screen time': ['parental control'],
   'kid-safe': ['parental control'],
   'content filter': ['parental control'],
+  // Cars (12/18: "vehicle" found no idea file, yet 2026-12-16-car-again.md and
+  // 2026-12-16-truck-upkeep.md are about exactly that).
+  vehicle: ['car', 'truck'],
+  automobile: ['car'],
 };
 
 export function keywordScore(t, k) {
