@@ -101,6 +101,15 @@ export const RELATED = {
   frost: ['freeze', 'cold'],
   // Pet food (12/17: "kibble" found no idea file, yet 2026-12-16-pet-food.md prices it).
   kibble: ['pet food', 'dog food', 'cat food'],
+  // Eyes (12/18: "eyeglasses" found no idea file, yet 2026-12-16-eye-care.md is "Eye exams and
+  // glasses for less").
+  eyeglasses: ['eye', 'glasses'],
+  glasses: ['eye'],
+  vision: ['eye', 'glasses'],
+  // Taylor's energy drinks (12/18: "C4" and "energy drinks" listed 2026-12-16-gas-station-buys.md
+  // only in the body list, below the store-brand file).
+  c4: ['gas station', 'energy drink'],
+  'energy drink': ['c4', 'gas station'],
 };
 
 export function keywordScore(t, k) {

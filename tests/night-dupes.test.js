@@ -283,3 +283,12 @@ test('night-dupes: cold-weather words find the freeze plan (12/17)', () => {
   }
   assert.equal(keywordScore('venison for the freezer', 'cold'), 0);
 });
+
+test('night-dupes: eyeglasses and C4 find their files (12/18)', () => {
+  const d = fixture();
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-eye-care.md'), '# Eye exams and glasses for less\n\nWalmart Vision Center prices.\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-gas-station-buys.md'), "# Taylor's Gas Station Buys: packed cooler vs gas station\n\nPrices per can.\n");
+  fs.writeFileSync(path.join(d, 'night-ideas', 'INDEX.md'), '');
+  for (const k of [['eyeglasses'], ['vision']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-eye-care.md', k.join(' '));
+  for (const k of [['c4'], ['energy drinks']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-gas-station-buys.md', k.join(' '));
+});
