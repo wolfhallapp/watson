@@ -236,6 +236,18 @@ export function otherNoteDirs(dataDir, knowledgeDir) {
   return dirs;
 }
 
+// The first sub-heading (a ## or deeper line, or a bold-only line, after the title) whose words hold
+// a keyword, or '' when none does.
+export function sectionHit(body, title, words) {
+  for (const line of body.split('\n')) {
+    const m = line.match(/^#{2,6}\s+(.+)$/) || line.match(/^\*\*([^*]{2,80})\*\*:?\s*$/);
+    if (!m || line === title) continue;
+    const text = m[1].replace(/[*_`]/g, '').trim();
+    if (score(text, words)) return clip(text, 80);
+  }
+  return '';
+}
+
 // The first heading of a file, reading only its start (some data notes are large).
 function firstHeading(file) {
   let txt = '';
@@ -285,7 +297,9 @@ export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.j
       // Body only (12/17: "power outage" found nothing, yet freeze-ready.md plans for a multi-day
       // outage in its text, so a covered topic was nearly researched again).
       const b = score(body, words);
-      if (b) out.inside.push({ score: b, mentions: mentions(body.toLowerCase(), words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
+      // A sub-heading that matches (12/18: "leftovers" is "## Leftovers (the ham pays twice)" in
+      // christmas-dinner.md, a covered sub-topic that read like a passing mention) is shown and ranked first.
+      if (b) out.inside.push({ score: b, section: sectionHit(body, head, words), mentions: mentions(body.toLowerCase(), words), file: f, title: clip(head.replace(/^#+\s*/, '')) });
     }
   }
 
@@ -327,7 +341,7 @@ export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.j
   out.totalNotes = out.notes.length;
   out.notes = out.notes.slice(0, Math.min(limit, 8));
   out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.fname - a.fname || b.whole - a.whole || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
-  out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
+  out.inside.sort((a, b) => (b.section ? 1 : 0) - (a.section ? 1 : 0) || byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
   out.reports.sort(byScore); // stable: newest report first within a score
   out.total = { ideas: out.ideas.length, queue: out.queue.length, reports: out.reports.length };
@@ -348,7 +362,7 @@ export function formatDupes(r) {
   };
   sec('Idea files', r.ideas, r.total.ideas, (i) => `${i.file}${i.title ? ' — ' + i.title : ''}`);
   if (r.totalInside) sec('Mentioned inside (body only; open them before calling the topic new)', r.inside, r.totalInside,
-    (i) => `${i.file}${i.title ? ' — ' + i.title : ''} (${i.mentions}x)`);
+    (i) => `${i.file}${i.title ? ' — ' + i.title : ''} (${i.section ? `section "${i.section}", ` : ''}${i.mentions}x)`);
   sec('Queue lines', r.queue, r.total.queue, (q) => q.text);
   sec('Report headings', r.reports, r.total.reports, (h) => `${h.report}: ${h.text}`);
   if (r.totalNotes) sec('Other notes (data/ and knowledge/; open them before calling the topic new)', r.notes, r.totalNotes,

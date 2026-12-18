@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords, joinPhrases, ingStems } from '../scripts/night-dupes.mjs';
+import { findDupes, formatDupes, hasNightData, singular, keywordScore, plainWord, wholeWords, joinPhrases, ingStems, sectionHit } from '../scripts/night-dupes.mjs';
 import { ROUTINES } from '../server/routines.js';
 
 function fixture() {
@@ -346,4 +346,23 @@ test('night-dupes: -ing words find their base form (smoking -> smoke), whole wor
   fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-smoke-less-free-help.md'), '# Free help to smoke less\n');
   fs.writeFileSync(path.join(d, 'night-queue.md'), '');
   assert.equal(findDupes(d, ['smoking']).ideas[0].file, '2026-12-16-smoke-less-free-help.md');
+});
+
+test('night-dupes: a matching sub-heading inside a file is shown and ranked first in "Mentioned inside" (12/18)', () => {
+  const words = ['leftovers'];
+  assert.equal(sectionHit('# Christmas dinner\n## Shopping\n## Leftovers (the ham pays twice)\ntext', '# Christmas dinner', words), 'Leftovers (the ham pays twice)');
+  assert.equal(sectionHit('# Leftovers\nleftovers in text only', '# Leftovers', words), ''); // the title is not a section
+  assert.equal(sectionHit('# Week\n**Leftovers:** reheat it\n', '# Week', words), ''); // a bold lead-in with text after is body
+  assert.equal(sectionHit('# Week\n**Leftovers**\nreheat it\n', '# Week', words), 'Leftovers');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'night-dupes-section-'));
+  fs.mkdirSync(path.join(d, 'night-ideas'));
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-keto-week.md'), '# Cheap keto week\nleftovers leftovers leftovers leftovers\n');
+  fs.writeFileSync(path.join(d, 'night-ideas', '2026-12-16-christmas-dinner.md'), '# Christmas dinner\n## Leftovers (the ham pays twice)\nham sliders\n');
+  fs.writeFileSync(path.join(d, 'night-queue.md'), '');
+  const r = findDupes(d, words);
+  assert.deepEqual(r.inside.map((i) => i.file), ['2026-12-16-christmas-dinner.md', '2026-12-16-keto-week.md']);
+  assert.equal(r.inside[1].section, '');
+  const out = formatDupes(r);
+  assert.match(out, /christmas-dinner\.md — Christmas dinner \(section "Leftovers \(the ham pays twice\)", 1x\)/);
+  assert.match(out, /keto-week\.md — Cheap keto week \(4x\)/);
 });
