@@ -37,6 +37,7 @@ export const INFO_CARDS = [
   { key: 'kitchen', label: 'Pappy’s kitchen tip' },
   { key: 'fact5', label: 'Did you know? (fact 5)' },
   { key: 'pet', label: 'Pet corner' },
+  { key: 'petcare', label: 'Pet care (flea, heartworm, vet)' },
   { key: 'spanish', label: 'Spanish word of the day' },
   { key: 'riddle', label: 'Riddle of the day' },
   { key: 'verse3', label: 'A word for today (verse 3)' },
@@ -124,6 +125,17 @@ export function infoCards(s, { token = '', now = new Date(), pass = 0 } = {}) {
         + (p.total ? '<progress class="pbar" max="' + esc(p.total) + '" value="' + esc(p.done) + '"></progress>' : '')
         + (p.next ? '<div class="bsub">Next: ' + esc(p.next) + (p.nextWho ? ' (' + esc(p.nextWho) + ')' : '') + '</div>' : p.total && p.done === p.total ? '<div class="bsub">All steps done!</div>' : '') + '</li>';
     }).join('') + '</ul>');
+  }
+  // 12/18 pet care: flea, heartworm and vet dates, the late ones first (server/tv.js petCareCard; dates only, never a cost).
+  if (s.petCare && Array.isArray(s.petCare.rows) && s.petCare.rows.length) {
+    const pc = s.petCare;
+    const when = (r) => r.days < 0 ? (r.days === -1 ? '1 day late' : esc(-r.days) + ' days late') : r.days === 0 ? 'today' : r.days === 1 ? 'tomorrow'
+      : r.days <= 60 ? 'in ' + esc(r.days) + ' days' : esc(new Date(r.due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+    add('petcare', '<h2>Pet care</h2>' + (pc.late ? '<div class="bsub">' + esc(pc.late) + (pc.late === 1 ? ' thing is' : ' things are') + ' late. Check the Pets screen.</div>' : '')
+      + '<ul class="lines petcare">' + pc.rows.map((r) => '<li' + (r.days < 0 ? ' class="warn"' : r.days <= 3 ? ' class="pcsoon"' : '') + '>' + esc(r.icon || '🐾') + ' <b>' + esc(r.pet) + '</b> ' + esc(r.what)
+        + (r.product ? ' <i>(' + esc(r.product) + ')</i>' : '') + ' <span class="pcwhen">' + when(r) + '</span>'
+        + (r.lastBy ? '<span class="pcby">last by ' + esc(r.lastBy) + '</span>' : '') + '</li>').join('') + '</ul>'
+      + (pc.more ? '<div class="bsub">+' + esc(pc.more) + ' more in the Wolf Hall app</div>' : ''));
   }
   if (s.trip) {
     const t = s.trip, target = new Date(t.phase === 'before' ? t.leave : t.back), days = Math.max(0, Math.ceil((target - now) / 86400000));

@@ -118,6 +118,10 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .projects .pbar::-webkit-progress-value { background: var(--gold); }
 .projects .pbar::-moz-progress-bar { background: var(--gold); }
 .projects .bsub { font-size: 2vw; }
+.petcare li { font-size: 2.4vw; }
+.petcare li i { opacity: .6; font-style: normal; font-size: 1.9vw; }
+.petcare .pcwhen { color: var(--gold); margin-left: 1vw; }
+.petcare .pcby { opacity: .55; font-size: 1.8vw; margin-left: 1vw; }
 .bdays li { font-size: 2.8vw; }
 .bdays li .bsub { display: inline; font-size: 2.2vw; margin-left: 1vw; }
 .bday-day { font-size: 4.4vw; color: var(--gold); text-align: center; margin: 2vh 0; animation: bdaypop 1.6s ease-in-out infinite alternate; }

@@ -414,6 +414,36 @@ export function projectsCard(picked, itemsById = {}) {
   return rows.length ? { rows } : null;
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) Pet care, from Wolf Hall's GET /pets/care (read-only, dates only, never a cost):
+// flea & tick, heartworm and the yearly vet visit for each pet, overdue and due first, then the next ones coming up. Only
+// rows with a due date: an "ask Horace" or not-started row is a job for the app, not the kitchen, and the heat-cycle row
+// never shows (the girls and Kai see this screen). The card shows only when something is due within 30 days. Pet names, the care, the product name and who gave it last only.
+const PET_CARE_KINDS = ['flea', 'heartworm', 'vet'];
+const PET_CARE_WHO = ['Horace', 'Taylor', 'Jake'];
+const PET_CARE_ICON = { flea: '🐜', heartworm: '❤️', vet: '🩺' };
+const PET_CARE_STATUS = ['overdue', 'due', 'soon', 'ok'];
+const isoDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T12:00:00Z'));
+const daysFrom = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
+export function petCareCard(d, n = 6, soon = 30) {
+  if (!d?.ok || !Array.isArray(d.items) || !isoDay(d.today)) return null;
+  const clean = (t, k) => (typeof t === 'string' && t.trim() && !PRIVATE_LINE.test(t) ? t.replace(/\s+/g, ' ').trim().slice(0, k) : '');
+  const rows = [];
+  for (const it of d.items) {
+    if (!it || !Array.isArray(it.kinds) || !it.kinds.length || !it.kinds.every((k) => PET_CARE_KINDS.includes(k))) continue;
+    if (!PET_CARE_STATUS.includes(it.status) || !isoDay(it.due)) continue;
+    const pet = clean(it.pet, 20), what = clean(it.label, 40);
+    if (!pet || !what) continue;
+    const product = clean(it.product, 30);
+    rows.push({ pet, what, icon: PET_CARE_ICON[it.kinds[0]], ...(product ? { product } : {}), due: it.due, days: daysFrom(d.today, it.due),
+      ...(isoDay(it.last) && PET_CARE_WHO.includes(it.lastBy) ? { lastBy: it.lastBy } : {}) });
+  }
+  // Nothing within `soon` days (the usual on a quiet month): no card, so one date half a year out doesn't fill a slide.
+  if (!rows.some((r) => r.days <= soon)) return null;
+  rows.sort((a, b) => a.days - b.days || a.pet.localeCompare(b.pet));
+  const shown = rows.slice(0, n);
+  return { rows: shown, late: rows.filter((r) => r.days < 0).length, more: rows.length - shown.length };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -511,7 +541,7 @@ const INFO_FIELDS = {
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
   chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, need: (s) => { s.need = null; }, projects: (s) => { s.projects = null; }, birthdays: (s) => { s.birthdays = null; },
   spanish: (s) => { s.spanish = null; }, riddle: (s) => { s.riddle = null; },
-  cup: (s) => { s.cup = null; },
+  cup: (s) => { s.cup = null; }, petcare: (s) => { s.petCare = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -520,7 +550,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here, chores, dinner, cuprace, need, projects] = await Promise.all([
+  const [wx, day, away, school, space, here, chores, dinner, cuprace, need, projects, petCare] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -545,6 +575,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
       await Promise.all(picked.map(async (p) => { try { const x = await get('/homestead/' + p.id + '/items'); if (x.status === 200) { const d = JSON.parse(x.body); if (d?.ok) items[p.id] = d; } } catch { /* counts only */ } }));
       return projectsCard(picked, items);
     }),
+    // Pet care (12/18): flea, heartworm and vet dates from GET /pets/care; a failed read leaves the card off.
+    cached('petcare', 15 * 60000, async () => { const r = await get('/pets/care'); return r.status === 200 ? petCareCard(JSON.parse(r.body)) : null; }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -566,6 +598,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     dinner: dinner || null,
     need: need || null,
     projects: projects || null,
+    petCare: petCare || null,
     birthdays: birthdaysCard(now),
     cup: cupCard(cuprace, now),
     countdowns: countdowns(now),
