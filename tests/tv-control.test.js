@@ -205,7 +205,10 @@ test('a grandfathered first run gives the TV the same deck as before the control
   const before = await fakeState({ ...L.dirs, now: NOW });
   const room = createTvRoom({ file: L.file, dirs: L.dirs, tvStateImpl: fakeState, now: () => NOW });
   const after = await room.stateForTv();
-  for (const pass of [0, 1, 3]) assert.deepEqual(buildDeck(after, { token: 't', pass, now: NOW }).map((c) => c.html), legacyCards(before, 't', pass, NOW));
+  // Cards added after the control room (12/18 Spanish word, riddle) have no legacy version; compare the rest.
+  const old = (s) => ({ ...s, spanish: null, riddle: null });
+  assert.ok(after.spanish && after.riddle, 'the new cards are in the real state');
+  for (const pass of [0, 1, 3]) assert.deepEqual(buildDeck(old(after), { token: 't', pass, now: NOW }).map((c) => c.html), legacyCards(old(before), 't', pass, NOW));
   assert.deepEqual(after.commercials, before.commercials); assert.deepEqual(after.slides, before.slides); assert.deepEqual(after.photos, before.photos);
 });
 

@@ -118,4 +118,15 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .cup-champ { font-size: 4.2vw; color: var(--gold); text-align: center; margin: 2vh 0; }
 .cup-prize { font-size: 2.4vw; margin-top: 2vh; opacity: .9; }
 .bsub { font-size: 2.2vw; color: var(--gold); margin: 1vh 0 1.5vh; opacity: .9; }
+/* 12/18 Spanish word and riddle of the day */
+.es { text-align: center; }
+.es-word { font-size: 7vw; color: var(--gold); }
+.es-say { font-size: 2.6vw; opacity: .85; margin: .5vh 0 1.5vh; }
+.es-means { font-size: 3.6vw; margin-bottom: 2vh; }
+.es-ex { font-size: 2.8vw; font-style: italic; }
+.es-ex span { display: block; font-size: 2.2vw; font-style: normal; opacity: .8; margin-top: .6vh; }
+.riddle { text-align: center; }
+.rq { font-size: 4vw; margin: 2vh 0 3vh; }
+.ra { font-size: 4.4vw; color: var(--gold); }
+.rhint { font-size: 2.6vw; opacity: .8; }
 @media (prefers-reduced-motion: reduce) { body.festive #snow, body.festive #lights, .bday-day { animation: none; } }

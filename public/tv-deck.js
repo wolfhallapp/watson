@@ -35,6 +35,8 @@ export const INFO_CARDS = [
   { key: 'kitchen', label: 'Pappy’s kitchen tip' },
   { key: 'fact5', label: 'Did you know? (fact 5)' },
   { key: 'pet', label: 'Pet corner' },
+  { key: 'spanish', label: 'Spanish word of the day' },
+  { key: 'riddle', label: 'Riddle of the day' },
   { key: 'verse3', label: 'A word for today (verse 3)' },
 ];
 export const DEFAULT_ORDER = INFO_CARDS.map((c) => c.key);
@@ -69,7 +71,7 @@ export function daysLabel(n) { return n === 0 ? 'TODAY' : n === 1 ? 'DAY' : 'DAY
 export function take(list, start, n) { return list.length ? Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]) : []; }
 
 /** The information cards for this state: [{ kind: 'info', key, html }], in his saved order, switched-off ones left out. */
-export function infoCards(s, { token = '', now = new Date() } = {}) {
+export function infoCards(s, { token = '', now = new Date(), pass = 0 } = {}) {
   const by = {};
   const add = (key, html) => { (by[key] = by[key] || []).push(html); };
   // 12/13 Christmas mode: only while Girls are here is on in December (GET /tv/state leaves s.christmas out otherwise).
@@ -157,6 +159,18 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
   if (s.kitchenTip) add('kitchen', '<h2>Pappy&rsquo;s kitchen tip</h2><div class="fact">🍳 ' + esc(s.kitchenTip) + '</div>');
   if (s.facts && s.facts[4]) add('fact5', factCard(s.facts[4]));
   if (s.petTip) add('pet', '<h2>Pet corner</h2><div class="fact">🐾 ' + esc(s.petTip) + '</div>');
+  // 12/18 a Spanish word and a kids' riddle of the day (server/tv-words.js). The riddle's answer shows on the next pass
+  // through the deck (odd passes), so there's a turn to guess first.
+  if (s.spanish) {
+    const w = s.spanish;
+    add('spanish', '<h2>Spanish word of the day</h2><div class="es"><div class="es-word">' + esc(w.word) + '</div><div class="es-say">say it: ' + esc(w.say)
+      + '</div><div class="es-means">' + esc(w.means) + '</div><div class="es-ex">“' + esc(w.example) + '”<span>' + esc(w.exampleEn) + '</span></div></div>');
+  }
+  if (s.riddle) {
+    const show = pass % 2 === 1;
+    add('riddle', '<h2>Riddle of the day</h2><div class="riddle"><div class="rq">🤔 ' + esc(s.riddle.q) + '</div>'
+      + (show ? '<div class="ra">' + esc(s.riddle.a) + '</div>' : '<div class="rhint">The answer comes up next time around. Guess!</div>') + '</div>');
+  }
   if (verses[2]) add('verse3', verseCard(verses[2]));
   const off = new Set(Array.isArray(s.cardsOff) ? s.cardsOff : []);
   const out = [];
@@ -169,7 +183,7 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
  * it. Each item is { kind: 'info'|'slide'|'photo'|'commercial'|'live', key, name?, html }.
  */
 export function buildDeck(s, { token = '', pass = 0, now = new Date() } = {}) {
-  const cards = infoCards(s, { token, now });
+  const cards = infoCards(s, { token, now, pass });
   // 11/24 (Horace: "intermix the commercials and slides so they are not in a row"): slides, photos and commercials
   // take turns, and each lands between information cards, never two in a row.
   const t = encodeURIComponent(token);

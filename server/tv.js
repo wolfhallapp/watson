@@ -8,6 +8,7 @@ import { DATA_DIR } from './config.js';
 import { workerGet } from './knowledge.js';
 import { houseWeather } from './weather.js';
 import { MORE_FACTS, onThisDay, kitchenTipOfDay, petTipOfDay, texasSports, trafficReport } from './tv-extra.js';
+import { spanishOfDay, riddleOfDay } from './tv-words.js';
 
 const cache = new Map();
 async function cached(key, ms, fn) {
@@ -447,6 +448,7 @@ const INFO_FIELDS = {
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
   chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, birthdays: (s) => { s.birthdays = null; },
+  spanish: (s) => { s.spanish = null; }, riddle: (s) => { s.riddle = null; },
   cup: (s) => { s.cup = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
@@ -499,6 +501,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     onThisDay: onThisDay(now),
     kitchenTip: kitchenTipOfDay(now),
     petTip: petTipOfDay(now),
+    spanish: spanishOfDay(now),
+    riddle: riddleOfDay(now),
     sports: sports && sports.length ? sports : null,
     traffic: traffic || null,
     forecast: forecastCard(wx?.periods, wx?.alerts, 6, wx?.alertsOk),
