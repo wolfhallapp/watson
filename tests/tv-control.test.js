@@ -428,7 +428,7 @@ test('the control room page: no inline script or style, tags balanced, linked fr
   const oracle = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(oracle, /<nav class="door-menu-list"[\s\S]*?<a href="tvroom\.html"[^>]*>(?:<svg[^]*?<\/svg>)?TV<\/a>[\s\S]*?<\/nav>/);
   const app = fs.readFileSync(new URL('../public/tv-app.js', import.meta.url), 'utf8');
-  assert.match(app, /import \{ buildDeck, mixIn, esc(, withBackdrop)? \} from '\.\/tv-deck\.js'/);
+  assert.match(app, /import \{ buildDeck, mixIn, esc(, withBackdrop)?(, fitCard)? \} from '\.\/tv-deck\.js'/);
   assert.match(app, /buildDeck\(s, \{ token, pass(, now: simNow\(\))? \}\)/);
 });
 

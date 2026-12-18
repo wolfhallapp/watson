@@ -144,3 +144,5 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .ra { font-size: 4.4vw; color: var(--gold); }
 .rhint { font-size: 2.6vw; opacity: .8; }
 @media (prefers-reduced-motion: reduce) { body.festive #snow, body.festive #lights, .bday-day { animation: none; } }
+.card > .fit { height: 100%; }
+ul.lines li.fit-more { font-size: 2vw; color: var(--gold); opacity: .8; border-bottom: 0; }

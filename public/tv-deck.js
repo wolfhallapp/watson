@@ -209,6 +209,38 @@ export function infoCards(s, { token = '', now = new Date(), pass = 0 } = {}) {
 }
 
 /**
+ * 12/18 (Night Shift fit check): keep an information card on the screen. A .card hides overflow, so a long list used to
+ * be cut off silently (the Arcade Cup's prize line under five players; 12 chores; 4 stores of shopping). This shrinks
+ * the card's text (CSS zoom on an inner .fit box) down to `min`, and if it still spills, hides the last lines of its
+ * last list and says "+N more in the Wolf Hall app". Pictures and commercials are never touched. Safe to call again
+ * (each call starts from full size). Browser only; returns the zoom used, or null for a card it skips.
+ */
+export function fitCard(card, min = 0.7) {
+  if (!card || (card.dataset.kind && card.dataset.kind !== 'info')) return null;
+  let box = card.children.length === 1 && card.firstElementChild.classList.contains('fit') ? card.firstElementChild : null;
+  if (!box) { box = card.ownerDocument.createElement('div'); box.className = 'fit'; while (card.firstChild) box.appendChild(card.firstChild); card.appendChild(box); }
+  box.style.zoom = '';
+  box.querySelectorAll('.fit-more').forEach((e) => e.remove());
+  box.querySelectorAll('[data-fit-hidden]').forEach((e) => { e.hidden = false; delete e.dataset.fitHidden; });
+  const over = () => card.scrollHeight > card.clientHeight + 1;
+  if (!card.clientHeight || !over()) return 1;
+  let z = 1;
+  while (over() && z > min) { z = Math.max(min, Math.round((z - 0.05) * 100) / 100); box.style.zoom = String(z); }
+  const lists = box.querySelectorAll('ul.lines');
+  const ul = lists[lists.length - 1];
+  if (over() && ul) {
+    const lis = [...ul.children], more = card.ownerDocument.createElement('li');
+    more.className = 'fit-more'; ul.appendChild(more);
+    let n = 0;
+    for (let i = lis.length - 1; i > 0 && over(); i--) { lis[i].hidden = true; lis[i].dataset.fitHidden = '1'; n++; more.textContent = '+' + n + ' more in the Wolf Hall app'; }
+    if (!n) more.remove();
+    // With lines moved off, the rest may fit bigger again: grow back while it still fits.
+    while (n && z < 1) { const up = Math.min(1, Math.round((z + 0.05) * 100) / 100); box.style.zoom = String(up); if (over()) { box.style.zoom = String(z); break; } z = up; }
+  }
+  return z;
+}
+
+/**
  * The whole deck for one pass: information cards with slides, photos and commercials mixed in, exactly as the TV plays
  * it. Each item is { kind: 'info'|'slide'|'photo'|'commercial'|'live', key, name?, html }.
  */

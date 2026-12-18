@@ -1,6 +1,6 @@
 // The house TV (11/23). Loaded as a file: the Oracle's security policy blocks inline scripts. An ES module since 12/4,
 // so it shares the deck builder with the TV control room.
-import { buildDeck, mixIn, esc, withBackdrop } from './tv-deck.js';
+import { buildDeck, mixIn, esc, withBackdrop, fitCard } from './tv-deck.js';
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -121,8 +121,12 @@ import { buildDeck, mixIn, esc, withBackdrop } from './tv-deck.js';
     cards = deck.map((c) => c.html);
     $('cards').innerHTML = deck.map((c) => '<section class="card" data-key="' + esc(c.key || '') + '" data-kind="' + esc(c.kind || '') + '" data-name="' + esc(c.name || '') + '">' + c.html + '</section>').join('');
     routeAll();
+    fitAll(); // 12/18: shrink or trim a card that would be cut off (tv-deck.js fitCard)
     show(idx);
   }
+  function fitAll() { [...$('cards').children].forEach((c) => fitCard(c)); }
+  window.addEventListener('resize', fitAll);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
   async function load() {
     if (!token) { $('login').hidden = false; return; }
     if (playing) return; // never cut a commercial off mid-play; the next refresh picks it up
