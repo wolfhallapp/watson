@@ -192,9 +192,40 @@ export function plainWord(k) {
   return String(k).toLowerCase().replace(/['\u2019]s\b/g, '').replace(/s['\u2019](?=\s|-|$)/g, 's').trim();
 }
 
-export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
+// Folders under data/ that are not notes worth listing: the night files (searched above)
+// and the twice-daily bank reports (61+ files, money). Old backups are skipped by name.
+const NOTE_SKIP_DIRS = new Set(['night-ideas', 'night-reports', 'pool-check']);
+const NOTE_SKIP_FILES = new Set(['night-queue.md', 'INDEX.md']);
+
+// data/*.md, data/<folder>/*.md (one level) and knowledge/*.md, with the label shown for each.
+export function otherNoteDirs(dataDir, knowledgeDir) {
+  const dirs = [{ dir: dataDir, label: 'data/' }];
+  let subs = [];
+  try { subs = fs.readdirSync(dataDir, { withFileTypes: true }); } catch { /* none */ }
+  for (const e of subs) {
+    if (!e.isDirectory() || NOTE_SKIP_DIRS.has(e.name) || e.name.startsWith('backup') || e.name.startsWith('.')) continue;
+    dirs.push({ dir: path.join(dataDir, e.name), label: `data/${e.name}/` });
+  }
+  if (knowledgeDir) dirs.push({ dir: knowledgeDir, label: 'knowledge/' });
+  return dirs;
+}
+
+// The first heading of a file, reading only its start (some data notes are large).
+function firstHeading(file) {
+  let txt = '';
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(4096);
+      txt = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    } finally { fs.closeSync(fd); }
+  } catch { return ''; }
+  return txt.split('\n').find((l) => l.startsWith('#')) || '';
+}
+
+export function findDupes(dataDir, keywords, { limit = 15, knowledgeDir = path.join(path.dirname(path.resolve(dataDir)), 'knowledge') } = {}) {
   const words = [...new Set(keywords.map(plainWord).filter(Boolean))];
-  const out = { words, ideas: [], inside: [], queue: [], reports: [] };
+  const out = { words, ideas: [], inside: [], queue: [], reports: [], notes: [], totalNotes: 0 };
   if (!words.length) return out;
 
   // Ideas: the file name, its first heading and its INDEX.md line.
@@ -241,7 +272,23 @@ export function findDupes(dataDir, keywords, { limit = 15 } = {}) {
     }
   }
 
+  // Other notes: markdown outside the night files, by file name and first heading only
+  // (12/18: "linkedin" found no idea file, yet data/linkedin/ holds the whole LinkedIn rebuild,
+  // the Upwork profile and the side-work list, so a run could have researched it again).
+  for (const { dir, label } of otherNoteDirs(dataDir, knowledgeDir)) {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !NOTE_SKIP_FILES.has(f)); } catch { continue; }
+    for (const f of names) {
+      const head = firstHeading(path.join(dir, f));
+      const s = score(`${label}${f} ${head}`.replace(/[\/_]/g, ' '), words);
+      if (s) out.notes.push({ score: s, file: `${label}${f}`, title: clip(head.replace(/^#+\s*/, '')) });
+    }
+  }
+
   const byScore = (a, b) => b.score - a.score;
+  out.notes.sort((a, b) => byScore(a, b) || a.file.localeCompare(b.file));
+  out.totalNotes = out.notes.length;
+  out.notes = out.notes.slice(0, Math.min(limit, 8));
   out.ideas.sort((a, b) => byScore(a, b) || b.named - a.named || b.whole - a.whole || b.near - a.near || b.body - a.body || b.file.localeCompare(a.file));
   out.inside.sort((a, b) => byScore(a, b) || b.mentions - a.mentions || b.file.localeCompare(a.file));
   out.queue.sort(byScore);
@@ -267,7 +314,9 @@ export function formatDupes(r) {
     (i) => `${i.file}${i.title ? ' — ' + i.title : ''} (${i.mentions}x)`);
   sec('Queue lines', r.queue, r.total.queue, (q) => q.text);
   sec('Report headings', r.reports, r.total.reports, (h) => `${h.report}: ${h.text}`);
-  if (!r.total.ideas && !r.total.queue && !r.total.reports && !r.totalInside) lines.push('\nNothing found: the topic looks new.');
+  if (r.totalNotes) sec('Other notes (data/ and knowledge/; open them before calling the topic new)', r.notes, r.totalNotes,
+    (n) => `${n.file}${n.title ? ' — ' + n.title : ''}`);
+  if (!r.total.ideas && !r.total.queue && !r.total.reports && !r.totalInside && !r.totalNotes) lines.push('\nNothing found: the topic looks new.');
   return lines.join('\n');
 }
 

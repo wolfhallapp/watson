@@ -292,3 +292,25 @@ test('night-dupes: eyeglasses and C4 find their files (12/18)', () => {
   for (const k of [['eyeglasses'], ['vision']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-eye-care.md', k.join(' '));
   for (const k of [['c4'], ['energy drinks']]) assert.equal(findDupes(d, k).ideas[0]?.file, '2026-12-16-gas-station-buys.md', k.join(' '));
 });
+
+test('night-dupes lists matching notes outside the night files (data/ and knowledge/), name and title only', () => {
+  const d = fixture();
+  fs.mkdirSync(path.join(d, 'linkedin'));
+  fs.writeFileSync(path.join(d, 'linkedin', 'notes.md'), "# Horace's LinkedIn rebuild\nbody words goat\n");
+  fs.mkdirSync(path.join(d, 'pool-check'));
+  fs.writeFileSync(path.join(d, 'pool-check', 'linkedin-2026.md'), '# skipped bank report\n');
+  fs.mkdirSync(path.join(d, 'backup-1024'));
+  fs.writeFileSync(path.join(d, 'backup-1024', 'linkedin.md'), '# old backup\n');
+  const k = fs.mkdtempSync(path.join(os.tmpdir(), 'night-dupes-k-'));
+  fs.writeFileSync(path.join(k, 'kitchen.md'), '# The Wolf Hall kitchen\n');
+  const r = findDupes(d, ['linkedin'], { knowledgeDir: k });
+  assert.deepEqual(r.notes.map((n) => n.file), ['data/linkedin/notes.md']); // pool-check and backups skipped
+  assert.equal(r.notes[0].title, "Horace's LinkedIn rebuild");
+  const out = formatDupes(r);
+  assert.match(out, /Other notes .*: 1/);
+  assert.doesNotMatch(out, /looks new/);
+  assert.deepEqual(findDupes(d, ['kitchen'], { knowledgeDir: k }).notes.map((n) => n.file), ['knowledge/kitchen.md']);
+  assert.equal(findDupes(d, ['goat'], { knowledgeDir: k }).notes.length, 0); // body words are not read
+  assert.equal(findDupes(d, ['goat'], { knowledgeDir: k }).ideas.length, 1); // night files unchanged
+  assert.doesNotMatch(formatDupes(findDupes(d, ['zzqqx'], { knowledgeDir: k })), /Other notes/);
+});
