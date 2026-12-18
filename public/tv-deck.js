@@ -22,6 +22,7 @@ export const INFO_CARDS = [
   { key: 'space', label: 'Space picture of the day' },
   { key: 'fact2', label: 'Did you know? (fact 2)' },
   { key: 'birthdays', label: 'Birthdays coming up' },
+  { key: 'cup', label: 'Arcade Cup Race' },
   { key: 'countdowns', label: 'Coming up (countdowns)' },
   { key: 'church', label: 'Church this week' },
   { key: 'packing', label: 'Before we leave (trip list)' },
@@ -132,6 +133,14 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
     const head = b.today && b.today.length ? '<div class="bday-day">🎉 Happy birthday, ' + b.today.map(esc).join(' &amp; ') + '! 🎉</div>' : '';
     add('birthdays', '<h2>' + (head ? 'Birthday today!' : 'Birthdays coming up') + '</h2>' + head + '<ul class="lines bdays">' + b.items.filter((x) => x.days > 0 || !head).map((x) => '<li>' + esc(x.icon) + ' <b>' + esc(x.who) + '</b>' + turns(x)
       + ' <span class="bsub">' + (x.days === 0 ? 'today!' : 'in ' + esc(x.days) + (x.days === 1 ? ' day' : ' days')) + '</span></li>').join('') + '</ul>');
+  }
+  // 12/18 the Arcade Cup Race (server/tv.js cupCard): places, Cup points, days left; the champion once it's decided.
+  if (s.cup && ((s.cup.rows && s.cup.rows.length) || (s.cup.champ && s.cup.champ.length))) {
+    const c = s.cup, medal = (p) => ['🥇', '🥈', '🥉'][p - 1] || p + '.';
+    const top = c.final ? '<div class="cup-champ">🏆 ' + c.champ.map(esc).join(' &amp; ') + (c.champ.length > 1 ? ' win' : ' wins') + ' the Cup! 🏆</div>'
+      : '<div class="cup-left">' + (c.over ? 'The race is over: the winner is named soon' : esc(c.daysLeft) + (c.daysLeft === 1 ? ' day left' : ' days left')) + '</div>';
+    add('cup', '<h2>🏆 Arcade Cup Race</h2>' + top + '<ul class="lines cup">' + (c.rows || []).map((r) => '<li>' + medal(r.place) + ' <b>' + esc(r.who) + '</b> <span class="bsub">'
+      + esc(r.cup) + (r.cup === 1 ? ' Cup point' : ' Cup points') + '</span></li>').join('') + '</ul>' + (c.prize ? '<div class="cup-prize">Prize: ' + esc(c.prize) + '</div>' : ''));
   }
   if (s.countdowns && s.countdowns.length) add('countdowns', '<h2>Coming up</h2><div class="cd">' + s.countdowns.slice(0, 4).map((c) => '<div><div class="n">' + (c.days === 0 ? '🎉' : c.days) + '</div><div class="u">' + daysLabel(c.days) + '</div><div class="w">' + esc(c.icon + ' ' + c.name) + '</div></div>').join('') + '</div>');
   if (s.church && s.church.length) add('church', '<h2>Church this week</h2><ul class="lines">' + s.church.map((c) => '<li><b>' + esc(c.when) + ' · ' + esc(c.time) + '</b>' + esc(c.what) + '</li>').join('') + '</ul>');

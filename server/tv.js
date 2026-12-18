@@ -329,6 +329,28 @@ export function birthdaysCard(now = new Date(), { n = 3, within = 60, list = BIR
   return { items, today: items.filter((b) => b.days === 0).map((b) => b.who) };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) The Arcade Cup Race leaderboard, from Wolf Hall's GET /kid/games/race (v853,
+// read-only: names, Cup points, places, days left). The $50 prize line is Horace's one money exception (12/2: shown to
+// everyone, the girls too), so it is a fixed line here, shown only when the worker's prize is exactly that one; nothing
+// else about money ever reaches this card. Only the five Arcade players' names; top 5; the champion for 14 days after.
+export const CUP_PLAYERS = ['Horace', 'Taylor', 'Jake', 'Tatiyana', 'Katana'];
+export const CUP_PRIZE = '$50 and the Cup Trophy';
+export function cupCard(d, now = new Date(), n = 5) {
+  const r = d?.ok ? d.race : null;
+  if (!r || !Array.isArray(r.rows) || !/^\d{4}-\d{2}-\d{2}$/.test(r.end || '') || !/^\d{4}-\d{2}-\d{2}$/.test(r.start || '')) return null;
+  const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  if (today < r.start) return null;
+  const gone = Math.round((new Date(today + 'T12:00:00') - new Date(r.end + 'T12:00:00')) / 86400000);
+  if (gone > 14) return null; // the champion stays up two weeks, then the card goes quiet until a new race
+  const num = (x) => (Number.isFinite(+x) && +x >= 0 ? Math.floor(+x) : 0);
+  const rows = r.rows.filter((x) => x && CUP_PLAYERS.includes(x.who)).map((x) => ({ who: x.who, cup: num(x.cup), place: Math.max(1, num(x.place)) }))
+    .sort((a, b) => a.place - b.place || a.who.localeCompare(b.who)).slice(0, n);
+  const champ = r.final && Array.isArray(r.champ) ? r.champ.filter((w) => CUP_PLAYERS.includes(w)) : [];
+  if (!rows.length && !champ.length) return null;
+  const left = gone > 0 ? 0 : Math.round((new Date(r.end + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000) + 1;
+  return { rows, daysLeft: left, over: gone > 0, final: champ.length > 0, champ, ...(r.prize === CUP_PRIZE ? { prize: CUP_PRIZE } : {}) };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -425,6 +447,7 @@ const INFO_FIELDS = {
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
   chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, birthdays: (s) => { s.birthdays = null; },
+  cup: (s) => { s.cup = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -433,7 +456,7 @@ export function applyInfoControls(s, cardsOff = []) {
 
 export async function tvState({ get = workerGet, weather = houseWeather, now = new Date(), progress = () => fs.readFileSync(PROGRESS_FILE, 'utf8'), commercialsDir, slidesDir, slidesList, photosDir, sources, controls = null } = {}) {
   const allowed = (kind, names) => (controls?.allow?.[kind] ? names.filter((n) => controls.allow[kind].has(n)) : names);
-  const [wx, day, away, school, space, here, chores, dinner] = await Promise.all([
+  const [wx, day, away, school, space, here, chores, dinner, cuprace] = await Promise.all([
     cached('weather', 20 * 60000, async () => await weather()),
     cached('dayahead', 15 * 60000, async () => { const r = await get('/dayahead'); const d = JSON.parse(r.body); return d.ok ? d : null; }),
     cached('away', 15 * 60000, async () => { const r = await get('/away'); return JSON.parse(r.body); }),
@@ -445,6 +468,8 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     cached('chores', 5 * 60000, async () => { const r = await get('/chores'); return choresCard(JSON.parse(r.body)); }),
     // What's for dinner (12/18): the cooking rota and tonight's dish; a failed read leaves the card off.
     cached('dinner', 5 * 60000, async () => { const r = await get('/provisions/cook'); return dinnerCard(JSON.parse(r.body)); }),
+    // Arcade Cup Race (12/18): standings from GET /kid/games/race (Wolf Hall v853); a failed read (an older worker) leaves it off.
+    cached('cuprace', 10 * 60000, async () => { const r = await get('/kid/games/race'); return r.status === 200 ? JSON.parse(r.body) : null; }),
   ]);
   // 12/3: sports, On this day and traffic; each is optional (sources: false keeps tests off the network).
   const [sports, traffic] = sources === false ? [null, null] : await Promise.all([
@@ -465,6 +490,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     chores: chores || null,
     dinner: dinner || null,
     birthdays: birthdaysCard(now),
+    cup: cupCard(cuprace, now),
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),

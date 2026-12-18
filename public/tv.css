@@ -112,5 +112,10 @@ body.festive .card { border-color: #7a2b2b; box-shadow: 0 0 4vw rgba(255,80,80,.
 .bdays li .bsub { display: inline; font-size: 2.2vw; margin-left: 1vw; }
 .bday-day { font-size: 4.4vw; color: var(--gold); text-align: center; margin: 2vh 0; animation: bdaypop 1.6s ease-in-out infinite alternate; }
 @keyframes bdaypop { from { transform: scale(1); } to { transform: scale(1.05); } }
+.cup li { font-size: 3vw; }
+.cup li .bsub { display: inline; font-size: 2.4vw; margin-left: 1vw; }
+.cup-left { font-size: 2.6vw; color: var(--gold); margin: 1vh 0 2vh; }
+.cup-champ { font-size: 4.2vw; color: var(--gold); text-align: center; margin: 2vh 0; }
+.cup-prize { font-size: 2.4vw; margin-top: 2vh; opacity: .9; }
 .bsub { font-size: 2.2vw; color: var(--gold); margin: 1vh 0 1.5vh; opacity: .9; }
 @media (prefers-reduced-motion: reduce) { body.festive #snow, body.festive #lights, .bday-day { animation: none; } }
