@@ -21,6 +21,7 @@ export const INFO_CARDS = [
   { key: 'verse2', label: 'A word for today (verse 2)' },
   { key: 'space', label: 'Space picture of the day' },
   { key: 'fact2', label: 'Did you know? (fact 2)' },
+  { key: 'birthdays', label: 'Birthdays coming up' },
   { key: 'countdowns', label: 'Coming up (countdowns)' },
   { key: 'church', label: 'Church this week' },
   { key: 'packing', label: 'Before we leave (trip list)' },
@@ -125,6 +126,13 @@ export function infoCards(s, { token = '', now = new Date() } = {}) {
   if (verses[1]) add('verse2', verseCard(verses[1]));
   if (s.space) add('space', '<h2>Space picture of the day</h2><div class="space"><img src="tv/space.img?t=' + encodeURIComponent(token) + '" alt=""><div><b>' + esc(s.space.title) + '</b><p>' + esc(s.space.text) + '</p><small>NASA</small></div></div>');
   if (s.facts && s.facts[1]) add('fact2', factCard(s.facts[1]));
+  // 12/18 birthdays coming up (server/tv.js birthdaysCard): days to go and the age they turn; a party look on the day.
+  if (s.birthdays && s.birthdays.items && s.birthdays.items.length) {
+    const b = s.birthdays, turns = (x) => (x.turns ? (x.days === 0 ? ' is ' : ' turns ') + esc(x.turns) : '');
+    const head = b.today && b.today.length ? '<div class="bday-day">🎉 Happy birthday, ' + b.today.map(esc).join(' &amp; ') + '! 🎉</div>' : '';
+    add('birthdays', '<h2>' + (head ? 'Birthday today!' : 'Birthdays coming up') + '</h2>' + head + '<ul class="lines bdays">' + b.items.filter((x) => x.days > 0 || !head).map((x) => '<li>' + esc(x.icon) + ' <b>' + esc(x.who) + '</b>' + turns(x)
+      + ' <span class="bsub">' + (x.days === 0 ? 'today!' : 'in ' + esc(x.days) + (x.days === 1 ? ' day' : ' days')) + '</span></li>').join('') + '</ul>');
+  }
   if (s.countdowns && s.countdowns.length) add('countdowns', '<h2>Coming up</h2><div class="cd">' + s.countdowns.slice(0, 4).map((c) => '<div><div class="n">' + (c.days === 0 ? '🎉' : c.days) + '</div><div class="u">' + daysLabel(c.days) + '</div><div class="w">' + esc(c.icon + ' ' + c.name) + '</div></div>').join('') + '</div>');
   if (s.church && s.church.length) add('church', '<h2>Church this week</h2><ul class="lines">' + s.church.map((c) => '<li><b>' + esc(c.when) + ' · ' + esc(c.time) + '</b>' + esc(c.what) + '</li>').join('') + '</ul>');
   if (s.packing && s.packing.length) add('packing', '<h2>Before we leave</h2><ul class="lines">' + s.packing.map((t) => '<li>☐ ' + esc(t) + '</li>').join('') + '</ul>');

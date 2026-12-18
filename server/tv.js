@@ -305,6 +305,30 @@ export function dinnerCard(d) {
   return { tonight, week };
 }
 
+// 12/18 (Horace 12/17: kitchen TV slides) Birthdays coming up: family and pets, with days to go and the age they turn.
+// The dates are the household's own (CLAUDE.md, from the Kids and Pet Profiles); a birth year is kept only where it is
+// on record, so Horace's and Taylor's cards show no age. The next `n` within `within` days; on the day the TV puts on a
+// happy-birthday look. Names, ages and days only (the girls see this screen).
+export const BIRTHDAYS = [
+  { who: 'Horace', m: 9, d: 27 }, { who: 'Taylor', m: 5, d: 3 },
+  { who: 'Tatiyana', y: 2013, m: 3, d: 27 }, { who: 'Katana', y: 2014, m: 8, d: 24 },
+  { who: 'Jake', y: 2008, m: 2, d: 7 }, { who: 'Kai', y: 2021, m: 6, d: 22 },
+  { who: 'Leia', y: 2026, m: 2, d: 15, pet: '🐶' }, { who: 'Snowball', y: 2020, m: 4, d: 16, pet: '🐶' }, { who: 'Luke', y: 2022, m: 10, d: 24, pet: '🐱' },
+];
+export function birthdaysCard(now = new Date(), { n = 3, within = 60, list = BIRTHDAYS } = {}) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const items = list.map((b) => {
+    let y = today.getFullYear(), t = new Date(y, b.m - 1, b.d);
+    // Feb 29: kept on Feb 28 in other years (Date would roll it to Mar 1).
+    if (t.getMonth() !== b.m - 1) t = new Date(y, b.m - 1, 28);
+    if (t < today) { y += 1; t = new Date(y, b.m - 1, b.d); if (t.getMonth() !== b.m - 1) t = new Date(y, b.m - 1, 28); }
+    const days = Math.round((t - today) / 86400000);
+    return { who: b.who, icon: b.pet || '🎂', pet: !!b.pet, days, date: y + '-' + String(b.m).padStart(2, '0') + '-' + String(b.d).padStart(2, '0'), ...(b.y ? { turns: y - b.y } : {}) };
+  }).filter((b) => b.days <= within && (b.turns === undefined || b.turns > 0)).sort((a, b) => a.days - b.days || a.who.localeCompare(b.who)).slice(0, n);
+  if (!items.length) return null;
+  return { items, today: items.filter((b) => b.days === 0).map((b) => b.who) };
+}
+
 /** The trip countdown and freeze warnings from /away, with no checklist or addresses. */
 export function tripPanel(a) {
   if (!a?.ok || !a.on || a.expired) return null;
@@ -400,7 +424,7 @@ const INFO_FIELDS = {
   countdowns: (s) => { s.countdowns = []; }, church: (s) => { s.church = []; }, packing: (s) => { s.packing = []; }, shipped: (s) => { s.shipped = null; },
   onthisday: (s) => { s.onThisDay = null; }, sports: (s) => { s.sports = null; }, traffic: (s) => { s.traffic = null; },
   kitchen: (s) => { s.kitchenTip = null; }, pet: (s) => { s.petTip = null; }, christmas: (s) => { s.christmas = null; }, breakplan: (s) => { s.breakPlan = null; },
-  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; },
+  chores: (s) => { s.chores = null; }, dinner: (s) => { s.dinner = null; }, birthdays: (s) => { s.birthdays = null; },
 };
 export function applyInfoControls(s, cardsOff = []) {
   for (const k of cardsOff) INFO_FIELDS[k]?.(s);
@@ -440,6 +464,7 @@ export async function tvState({ get = workerGet, weather = houseWeather, now = n
     breakPlan: breakPlan(now, here),
     chores: chores || null,
     dinner: dinner || null,
+    birthdays: birthdaysCard(now),
     countdowns: countdowns(now),
     church: churchNext(now),
     verse: verseOfDay(now),
