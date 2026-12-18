@@ -142,6 +142,14 @@ export const RELATED = {
   telescope: ['stargazing', 'astronomy'],
   baking: ['bread', 'tortilla'],
   bake: ['bread', 'tortilla'],
+  // Desk comfort (12/18: "ergonomic" and "posture" found no idea file, yet
+  // 2026-12-16-desk-setup.md is the work-from-home desk and chair plan).
+  ergonomic: ['desk', 'chair'],
+  ergonomics: ['desk', 'chair'],
+  posture: ['desk', 'chair'],
+  'back pain': ['desk', 'chair'],
+  'neck pain': ['desk', 'chair'],
+  'home office': ['desk', 'chair'],
 };
 
 export function keywordScore(t, k) {
